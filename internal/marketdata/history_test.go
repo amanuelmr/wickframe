@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package marketdata_test
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+)
+
+const (
+	minute = int64(60_000)
+	listT  = int64(1_767_225_600_000) // the source's first bar
+)
+
+var (
+	aaa = marketdata.Instrument{ID: 1, Source: "src", Symbol: "AAA", Status: marketdata.StatusActive}
+	// 1000 bars after the first one, 30 s into a forming bar.
+	now = time.UnixMilli(listT + 1000*minute + 30_000)
+	all = marketdata.Range{From: 0, To: math.MaxInt64}
+)
+
+// source is a 1m series from listT up to the forming bar, recording requests.
+type source struct {
+	mu       sync.Mutex
+	requests []marketdata.Range
+	fail     error
+	block    chan struct{}
+}
+
+func (s *source) connector() *stubConnector {
+	return &stubConnector{history: func(_ context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+		if s.block != nil {
+			<-s.block
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.requests = append(s.requests, marketdata.Range{From: req.From, To: req.To})
+		if s.fail != nil {
+			return nil, s.fail
+		}
+		var out []marketdata.Candle
+		first := listT + max(0, (req.From-listT+minute-1)/minute)*minute // the first aligned open at or after From
+		for t := first; t < req.To && t+minute <= now.UnixMilli(); t += minute {
+			out = append(out, marketdata.Candle{TF: req.TF, T: t, O: 1, H: 1, L: 1, C: 1})
+		}
+		return out, nil
+	}}
+}
+
+func newHistory(store *memStore, src *source) *marketdata.History {
+	return marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": src.connector()})
+}
+
+func times(cs []marketdata.Candle) []int64 {
+	out := make([]int64, len(cs))
+	for i, c := range cs {
+		out[i] = (c.T - listT) / minute
+	}
+	return out
+}
+
+func span(from, to int64) []int64 {
+	var out []int64
+	for i := from; i <= to; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+func TestHistoryFetchesWhatTheStoreLacksOnceAndUpToTheLastClosedBar(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+
+	for range 2 {
+		got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Bar 1000 is forming; 990 to 999 have closed.
+		if diff := cmp.Diff(span(990, 999), times(got)); diff != "" {
+			t.Errorf("bars (-want +got):\n%s", diff)
+		}
+	}
+	end := listT + 999*minute + 30_000 + 1
+	if diff := cmp.Diff([]marketdata.Range{{From: end - 10*minute, To: end}}, src.requests); diff != "" {
+		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+
+	// A longer page fetches only the older part.
+	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 15)
+	if err != nil || len(got) != 15 {
+		t.Fatalf("Candles = %d bars, %v", len(got), err)
+	}
+	if want := (marketdata.Range{From: end - 15*minute, To: end - 10*minute}); src.requests[1] != want || len(src.requests) != 2 {
+		t.Errorf("requests = %+v, want a second one for %+v", src.requests, want)
+	}
+}
+
+func TestHistoryRecordsAPeriodWithoutBarsAsCovered(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	before := marketdata.Range{From: listT - 100*minute, To: listT + 5*minute}
+	for range 2 {
+		got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, before, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(span(0, 4), times(got)); diff != "" {
+			t.Errorf("bars (-want +got):\n%s", diff)
+		}
+	}
+	if len(src.requests) != 1 {
+		t.Errorf("sent %d requests, want 1: the empty period before the first bar is covered", len(src.requests))
+	}
+}
+
+func TestHistoryAsksTheSourceOnceForConcurrentRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{block: make(chan struct{})}
+		h := newHistory(store, src)
+		var wg sync.WaitGroup
+		results := make([][]marketdata.Candle, 3)
+		for i := range results {
+			wg.Go(func() {
+				got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+				if err != nil {
+					t.Error(err)
+				}
+				results[i] = got
+			})
+		}
+		synctest.Wait()
+		close(src.block)
+		wg.Wait()
+		if len(src.requests) != 1 {
+			t.Errorf("sent %d requests for three identical loads, want 1", len(src.requests))
+		}
+		for _, got := range results {
+			if !slices.Equal(times(got), span(990, 999)) {
+				t.Errorf("a waiting caller got bars %v", times(got))
+			}
+		}
+	})
+}
+
+func TestHistoryReportsASourceFailureAndRetriesLater(t *testing.T) {
+	store, src := newMemStore(), &source{fail: errors.New("HTTP 502")}
+	h := newHistory(store, src)
+	_, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+	var se *marketdata.SourceError
+	if !errors.As(err, &se) || se.Source != "src" {
+		t.Fatalf("Candles = %v, want a SourceError for src", err)
+	}
+	src.fail = nil
+	if got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10); err != nil || len(got) != 10 {
+		t.Fatalf("Candles after the source recovers = %d bars, %v", len(got), err)
+	}
+	if len(src.requests) != 2 {
+		t.Errorf("sent %d requests, want 2: a failed range is not covered", len(src.requests))
+	}
+}
+
+func TestHistoryServesTheStoreForASourceWithoutAConnector(t *testing.T) {
+	store := newMemStore()
+	_ = store.UpsertCandles(t.Context(), []marketdata.Candle{{InstrumentID: 1, TF: marketdata.TF1m, T: listT, O: 1, H: 1, L: 1, C: 1}})
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), nil)
+	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+	if err != nil || !slices.Equal(times(got), []int64{0}) {
+		t.Errorf("Candles = %v, %v; want the stored bar", times(got), err)
+	}
+}
