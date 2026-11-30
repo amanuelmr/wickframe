@@ -181,6 +181,33 @@ func TestHistoryServesTheStoreForASourceWithoutAConnector(t *testing.T) {
 	}
 }
 
+func TestHistoryAsksOnceForLoadsOfASeriesMomentsApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{block: make(chan struct{})}
+		// The bubble's clock, moved so the source's bars are in the past.
+		h := marketdata.NewHistory(store, store, offsetClock(time.Until(now)), map[string]marketdata.Connector{"src": src.connector()})
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				if _, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10); err != nil {
+					t.Error(err)
+				}
+			})
+			time.Sleep(3 * time.Millisecond)
+		}
+		synctest.Wait()
+		close(src.block)
+		wg.Wait()
+		if len(src.requests) != 1 {
+			t.Errorf("sent %d requests for two loads 3 ms apart, want 1", len(src.requests))
+		}
+	})
+}
+
+type offsetClock time.Duration
+
+func (o offsetClock) Now() time.Time { return time.Now().Add(time.Duration(o)) }
+
 func TestHistoryFetchesABarAsSoonAsItsCalendarPeriodEnds(t *testing.T) {
 	day := func(y int, m time.Month, d int) int64 { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).UnixMilli() }
 	at := time.Date(2026, 3, 2, 0, 0, 30, 0, time.UTC) // a Monday, 30 s in
@@ -206,4 +233,28 @@ func TestHistoryFetchesABarAsSoonAsItsCalendarPeriodEnds(t *testing.T) {
 			t.Errorf("%v requests (-want +got):\n%s", tt.tf, diff)
 		}
 	}
+}
+
+func TestHistoryLoadThatWaitedStillFetchesWhatItsWindowLacks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{block: make(chan struct{})}
+		h := newHistory(store, src)
+		var wg sync.WaitGroup
+		got := make([]int, 2)
+		for i, limit := range []int{10, 20} {
+			wg.Go(func() {
+				cs, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, limit)
+				if err != nil {
+					t.Error(err)
+				}
+				got[i] = len(cs)
+			})
+			synctest.Wait()
+		}
+		close(src.block)
+		wg.Wait()
+		if !slices.Equal(got, []int{10, 20}) || len(src.requests) != 2 {
+			t.Errorf("got %v bars with %d requests, want [10 20] with 2: the second asks only for the older part", got, len(src.requests))
+		}
+	})
 }
