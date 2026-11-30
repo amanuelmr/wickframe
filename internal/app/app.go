@@ -65,13 +65,9 @@ func Run(ctx context.Context, ln net.Listener, dataDir string, log *slog.Logger)
 		ids[in.Symbol] = in.ID
 	}
 	subs := marketdata.StreamSubs(listed, marketdata.TF1m)
-	series := make([]marketdata.Series, len(subs))
-	for i, sub := range subs {
-		series[i] = marketdata.Series{InstrumentID: ids[sub.Symbol], TF: sub.TF}
-	}
 
 	hub := bus.New[marketdata.CandleUpdate]()
-	persister := marketdata.NewPersister(store, hub, series...)
+	persister := marketdata.NewPersister(store, hub)
 	history := marketdata.NewHistory(store, store, clk, map[string]marketdata.Connector{fakeSource: connector})
 	gateway := ws.New(hub, store, store.LastCandleT)
 
@@ -103,9 +99,11 @@ func (p publisher) Candle(u marketdata.CandleUpdate) {
 		p.log.Warn("dropped an invalid candle update", logx.KeyErr, err, "symbol", u.Sub.Symbol, "tf", u.Sub.TF.String(), "update", u)
 		return
 	}
-	topic := marketdata.CandleTopic(p.ids[u.Sub.Symbol], u.Sub.TF)
+	u.InstrumentID = p.ids[u.Sub.Symbol]
+	topic := marketdata.CandleTopic(u.InstrumentID, u.Sub.TF)
 	if u.Closed {
 		p.hub.Publish(topic, u)
+		p.hub.Publish(marketdata.ClosedTopic, u)
 	} else {
 		p.hub.PublishConflatable(topic, u)
 	}

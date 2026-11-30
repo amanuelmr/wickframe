@@ -43,7 +43,7 @@ func (r *recordingRepo) UpsertCandles(_ context.Context, cs []marketdata.Candle)
 }
 
 func closedBar(t int64) marketdata.CandleUpdate {
-	return marketdata.CandleUpdate{Sub: demo, T: t * 60_000, O: 1, H: 1, L: 1, C: 1, Closed: true}
+	return marketdata.CandleUpdate{InstrumentID: 1, Sub: demo, T: t * 60_000, O: 1, H: 1, L: 1, C: 1, Closed: true}
 }
 
 // runPersister runs p until the returned stop is called, which waits for Run
@@ -66,8 +66,8 @@ func TestSlowWriteDoesNotHoldThePublisherBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hub := bus.New[marketdata.CandleUpdate]()
 		repo := &recordingRepo{block: make(chan struct{})}
-		stop := runPersister(t, marketdata.NewPersister(repo, hub, demoSeries))
-		topic := marketdata.CandleTopic(1, marketdata.TF1m)
+		stop := runPersister(t, marketdata.NewPersister(repo, hub))
+		topic := marketdata.ClosedTopic
 
 		hub.Publish(topic, closedBar(0))
 		time.Sleep(time.Second)
@@ -106,10 +106,10 @@ func TestPersisterWritesFullBatchesAtOnceAndTheRestAfterTheDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hub := bus.New[marketdata.CandleUpdate]()
 		repo := &recordingRepo{}
-		stop := runPersister(t, marketdata.NewPersister(repo, hub, demoSeries))
+		stop := runPersister(t, marketdata.NewPersister(repo, hub))
 		start := time.Now()
 		for i := range 501 {
-			hub.Publish(marketdata.CandleTopic(1, marketdata.TF1m), closedBar(int64(i)))
+			hub.Publish(marketdata.ClosedTopic, closedBar(int64(i)))
 		}
 		time.Sleep(time.Second)
 		stop()
@@ -132,12 +132,12 @@ func TestOneBatchSpansSeries(t *testing.T) {
 		hub := bus.New[marketdata.CandleUpdate]()
 		repo := &recordingRepo{}
 		hourly := marketdata.Series{InstrumentID: 2, TF: marketdata.TF1h}
-		stop := runPersister(t, marketdata.NewPersister(repo, hub, demoSeries, hourly))
+		stop := runPersister(t, marketdata.NewPersister(repo, hub))
 		for i := range 300 {
-			hub.Publish(marketdata.CandleTopic(1, marketdata.TF1m), closedBar(int64(i)))
+			hub.Publish(marketdata.ClosedTopic, closedBar(int64(i)))
 			u := closedBar(int64(i) * 60)
-			u.Sub.TF = marketdata.TF1h
-			hub.Publish(marketdata.CandleTopic(2, marketdata.TF1h), u)
+			u.InstrumentID, u.Sub.TF = 2, marketdata.TF1h
+			hub.Publish(marketdata.ClosedTopic, u)
 		}
 		time.Sleep(time.Second)
 		stop()
@@ -163,7 +163,7 @@ func TestLaggingSeriesEndsRunAfterStoringWhatWasRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hub := bus.New[marketdata.CandleUpdate]()
 		repo := &recordingRepo{block: make(chan struct{})}
-		p := marketdata.NewPersister(repo, hub, demoSeries)
+		p := marketdata.NewPersister(repo, hub)
 		done := make(chan error, 1)
 		go func() { done <- p.Run(t.Context()) }()
 
@@ -171,7 +171,7 @@ func TestLaggingSeriesEndsRunAfterStoringWhatWasRead(t *testing.T) {
 		// first write is stuck, so the hub cuts the subscription off.
 		n := 2*bus.LosslessQueue + 2*500 + 10
 		for i := range n {
-			hub.Publish(marketdata.CandleTopic(1, marketdata.TF1m), closedBar(int64(i)))
+			hub.Publish(marketdata.ClosedTopic, closedBar(int64(i)))
 		}
 		close(repo.block)
 		err := <-done

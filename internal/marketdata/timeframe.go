@@ -31,6 +31,10 @@ func ParseTimeframe(code string) (Timeframe, bool) {
 	return 0, false
 }
 
+// ClosedTopic is the bus topic carrying every closed and corrected candle,
+// with its InstrumentID set.
+const ClosedTopic = "candle.closed"
+
 // CandleTopic is the bus topic for an instrument's candles in one timeframe.
 func CandleTopic(instrumentID int32, tf Timeframe) string {
 	return fmt.Sprintf("candle.%d.%s", instrumentID, tf)
