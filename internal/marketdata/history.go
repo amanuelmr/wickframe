@@ -55,11 +55,11 @@ func NewHistory(candles CandleRepository, coverage CoverageRepository, clk clock
 func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Range, limit int) ([]Candle, error) {
 	s := Series{InstrumentID: in.ID, TF: tf}
 	if c := h.connectors[in.Source]; c != nil {
-		length := maxBarLength(tf).Milliseconds()
-		// A bar opening before this has closed.
-		end := min(r.To, h.clk.Now().UnixMilli()-length+1)
-		window := Range{From: max(r.From, end-int64(limit)*length), To: end}
-		if window.From < window.To {
+		// Bars opening before the forming bar have closed.
+		end := min(r.To, barOpen(h.clk.Now(), tf).UnixMilli())
+		if end > r.From {
+			last := barOpen(time.UnixMilli(end-1), tf)
+			window := Range{From: max(r.From, barsBefore(last, tf, limit-1).UnixMilli()), To: end}
 			if err := h.once(ctx, flightKey{s, window}, func(ctx context.Context) error {
 				return h.fill(ctx, c, in, tf, window)
 			}); err != nil {
@@ -142,18 +142,35 @@ func missing(r Range, covered []Range) []Range {
 	return gaps
 }
 
-// maxBarLength is a timeframe's longest bar: its fixed length, or the longest
-// day, week or month.
-func maxBarLength(tf Timeframe) time.Duration {
+// barOpen returns the open time of the bar of tf containing t. Days start at
+// midnight UTC, weeks on Monday and months on the 1st: the daily boundary of
+// crypto markets, the only ones so far.
+func barOpen(t time.Time, tf Timeframe) time.Time {
 	if d, ok := BarLength(tf); ok {
-		return d
+		ms := t.UnixMilli()
+		return time.UnixMilli(ms - ms%d.Milliseconds()).UTC()
 	}
-	day := 25 * time.Hour // a day that gains an hour at a DST change
-	if tf == TF1D {
-		return day
+	y, m, d := t.UTC().Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	if tf == TF1W {
+		return day.AddDate(0, 0, -(int(day.Weekday())+6)%7)
+	}
+	if tf == TF1M {
+		return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return day
+}
+
+// barsBefore returns the open time n bars of tf before the bar opening at open.
+func barsBefore(open time.Time, tf Timeframe, n int) time.Time {
+	if d, ok := BarLength(tf); ok {
+		return open.Add(-time.Duration(n) * d)
 	}
 	if tf == TF1W {
-		return 7 * day
+		return open.AddDate(0, 0, -7*n)
 	}
-	return 31 * day
+	if tf == TF1M {
+		return open.AddDate(0, -n, 0)
+	}
+	return open.AddDate(0, 0, -n)
 }
