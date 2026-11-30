@@ -23,8 +23,16 @@ func newStore(t *testing.T) *Store {
 	return s
 }
 
-func TestCandleContract(t *testing.T) {
-	storetest.TestCandles(t, func(t *testing.T) marketdata.CandleRepository { return newStore(t) })
+func TestContract(t *testing.T) {
+	t.Run("candles", func(t *testing.T) {
+		storetest.TestCandles(t, func(t *testing.T) marketdata.CandleRepository { return newStore(t) })
+	})
+	t.Run("instruments", func(t *testing.T) {
+		storetest.TestInstruments(t, func(t *testing.T) marketdata.InstrumentRepository { return newStore(t) })
+	})
+	t.Run("coverage", func(t *testing.T) {
+		storetest.TestCoverage(t, func(t *testing.T) marketdata.CoverageRepository { return newStore(t) })
+	})
 }
 
 func TestConnectionSettings(t *testing.T) {
