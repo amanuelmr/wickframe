@@ -30,12 +30,7 @@ type History struct {
 	connectors map[string]Connector // by source slug
 
 	mu      sync.Mutex
-	flights map[flightKey]*flight
-}
-
-type flightKey struct {
-	s Series
-	r Range
+	flights map[Series]*flight
 }
 
 type flight struct {
@@ -45,7 +40,7 @@ type flight struct {
 
 // NewHistory returns a History that fetches from connectors by source slug.
 func NewHistory(candles CandleRepository, coverage CoverageRepository, clk clock.Clock, connectors map[string]Connector) *History {
-	return &History{candles: candles, coverage: coverage, clk: clk, connectors: connectors, flights: make(map[flightKey]*flight)}
+	return &History{candles: candles, coverage: coverage, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
 }
 
 // Candles returns the newest limit candles of an instrument with
@@ -60,7 +55,7 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 		if end > r.From {
 			last := barOpen(time.UnixMilli(end-1), tf)
 			window := Range{From: max(r.From, barsBefore(last, tf, limit-1).UnixMilli()), To: end}
-			if err := h.once(ctx, flightKey{s, window}, func(ctx context.Context) error {
+			if err := h.once(ctx, s, func(ctx context.Context) error {
 				return h.fill(ctx, c, in, tf, window)
 			}); err != nil {
 				return nil, err
@@ -74,28 +69,35 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	return cs, nil
 }
 
-// once runs fill for a key, or waits for the run already in flight. The run
-// is detached from ctx, so one caller leaving does not fail the others.
-func (h *History) once(ctx context.Context, key flightKey, fill func(context.Context) error) error {
-	h.mu.Lock()
-	f := h.flights[key]
-	if f == nil {
-		f = &flight{done: make(chan struct{})}
-		h.flights[key] = f
-		go func() {
-			f.err = fill(context.WithoutCancel(ctx))
-			h.mu.Lock()
-			delete(h.flights, key)
-			h.mu.Unlock()
-			close(f.done)
-		}()
-	}
-	h.mu.Unlock()
-	select {
-	case <-f.done:
-		return f.err
-	case <-ctx.Done():
-		return fmt.Errorf("history: %w", ctx.Err())
+// once runs fill after any fill of the same series already in flight, so
+// concurrent loads of a series ask the source once: the later ones find the
+// range covered. A fill is detached from ctx, so one caller leaving does not
+// fail the others.
+func (h *History) once(ctx context.Context, s Series, fill func(context.Context) error) error {
+	for {
+		h.mu.Lock()
+		f := h.flights[s]
+		mine := f == nil
+		if mine {
+			f = &flight{done: make(chan struct{})}
+			h.flights[s] = f
+			go func() {
+				f.err = fill(context.WithoutCancel(ctx))
+				h.mu.Lock()
+				delete(h.flights, s)
+				h.mu.Unlock()
+				close(f.done)
+			}()
+		}
+		h.mu.Unlock()
+		select {
+		case <-f.done:
+		case <-ctx.Done():
+			return fmt.Errorf("history: %w", ctx.Err())
+		}
+		if mine {
+			return f.err
+		}
 	}
 }
 
