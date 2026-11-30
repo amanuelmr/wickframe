@@ -92,7 +92,7 @@ func TestHistoryFetchesWhatTheStoreLacksOnceAndUpToTheLastClosedBar(t *testing.T
 			t.Errorf("bars (-want +got):\n%s", diff)
 		}
 	}
-	end := listT + 999*minute + 30_000 + 1
+	end := listT + 1000*minute // the forming bar's open time
 	if diff := cmp.Diff([]marketdata.Range{{From: end - 10*minute, To: end}}, src.requests); diff != "" {
 		t.Errorf("requests (-want +got):\n%s", diff)
 	}
@@ -178,5 +178,32 @@ func TestHistoryServesTheStoreForASourceWithoutAConnector(t *testing.T) {
 	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
 	if err != nil || !slices.Equal(times(got), []int64{0}) {
 		t.Errorf("Candles = %v, %v; want the stored bar", times(got), err)
+	}
+}
+
+func TestHistoryFetchesABarAsSoonAsItsCalendarPeriodEnds(t *testing.T) {
+	day := func(y int, m time.Month, d int) int64 { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).UnixMilli() }
+	at := time.Date(2026, 3, 2, 0, 0, 30, 0, time.UTC) // a Monday, 30 s in
+	for _, tt := range []struct {
+		tf   marketdata.Timeframe
+		want marketdata.Range // three bars, ending at the forming bar's open
+	}{
+		{marketdata.TF1D, marketdata.Range{From: day(2026, 2, 27), To: day(2026, 3, 2)}},
+		{marketdata.TF1W, marketdata.Range{From: day(2026, 2, 9), To: day(2026, 3, 2)}},
+		{marketdata.TF1M, marketdata.Range{From: day(2025, 12, 1), To: day(2026, 3, 1)}},
+	} {
+		var got []marketdata.Range
+		c := &stubConnector{history: func(_ context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+			got = append(got, marketdata.Range{From: req.From, To: req.To})
+			return nil, nil
+		}}
+		store := newMemStore()
+		h := marketdata.NewHistory(store, store, clock.NewFake(at), map[string]marketdata.Connector{"src": c})
+		if _, err := h.Candles(t.Context(), aaa, tt.tf, all, 3); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]marketdata.Range{tt.want}, got); diff != "" {
+			t.Errorf("%v requests (-want +got):\n%s", tt.tf, diff)
+		}
 	}
 }
