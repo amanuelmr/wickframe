@@ -67,6 +67,7 @@ export const ProblemType = {
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
+  'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
 } as const;
 
 export interface Problem {
@@ -155,7 +156,7 @@ export const getGetCandlesUrl = (params: GetCandlesParams,) => {
 }
 
 /**
- * Returns stored closed bars, paged backwards in time with nextTo.
+ * Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.
  * @summary Candle history
  */
 export const getCandles = async (params: GetCandlesParams, options?: Parameters<typeof apiFetch>[1]): Promise<CandlePage> => {
@@ -203,7 +204,7 @@ export type GetCandlesQueryError = ErrorType<Problem>
 
 
 /**
- * Returns stored closed bars, paged backwards in time with nextTo.
+ * Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.
  * @summary Candle history
  */
 export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TError = ErrorType<Problem>>(
@@ -217,7 +218,7 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns stored closed bars, paged backwards in time with nextTo.
+ * Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.
  * @summary Candle history
  */
 export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TError = ErrorType<Problem>>(
@@ -231,7 +232,7 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns stored closed bars, paged backwards in time with nextTo.
+ * Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.
  * @summary Candle history
  */
 export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TError = ErrorType<Problem>>(
@@ -239,7 +240,7 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns stored closed bars, paged backwards in time with nextTo.
+ * Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.
  * @summary Candle history
  */
 export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TError = ErrorType<Problem>>(

@@ -90,6 +90,7 @@ components:
             - urn:wickframe:problem:not-found
             - urn:wickframe:problem:validation-error
             - urn:wickframe:problem:internal-error
+            - urn:wickframe:problem:source-error
           type: string
       required:
         - type
@@ -103,7 +104,7 @@ openapi: 3.1.0
 paths:
   /api/v1/candles:
     get:
-      description: Returns stored closed bars, paged backwards in time with nextTo.
+      description: Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.
       operationId: getCandles
       parameters:
         - description: Instrument key, such as binance:BTCUSDT.
@@ -192,6 +193,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Internal Server Error
+        "502":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Gateway
       summary: Candle history
       tags:
         - Candles

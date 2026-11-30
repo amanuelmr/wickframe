@@ -24,7 +24,7 @@ var demo = marketdata.CandleTopic(1, marketdata.TF1m)
 func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, stop func()) {
 	t.Helper()
 	hub = bus.New[marketdata.CandleUpdate]()
-	g := New(hub, map[string]int32{"fake:DEMO": 1, "fake:BROKEN": 2}, lastClosedT)
+	g := New(hub, catalogue{}, lastClosedT)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	srv := httptest.NewUnstartedServer(g)
 	srv.Config.BaseContext = func(net.Listener) context.Context { return ctx }
@@ -35,6 +35,24 @@ func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, sto
 		g.Wait()
 	})
 	return hub, "ws" + strings.TrimPrefix(srv.URL, "http"), cancel
+}
+
+// catalogue holds fake:DEMO as instrument 1 and fake:BROKEN as 2, and fails
+// for fake:FAILING.
+type catalogue struct {
+	marketdata.InstrumentRepository
+}
+
+func (catalogue) Instrument(_ context.Context, source, symbol string) (marketdata.Instrument, error) {
+	switch source + ":" + symbol {
+	case "fake:DEMO":
+		return marketdata.Instrument{ID: 1, Source: source, Symbol: symbol}, nil
+	case "fake:BROKEN":
+		return marketdata.Instrument{ID: 2, Source: source, Symbol: symbol}, nil
+	case "fake:FAILING":
+		return marketdata.Instrument{}, errors.New("database is locked")
+	}
+	return marketdata.Instrument{}, marketdata.ErrNotFound
 }
 
 // lastClosedT is a store holding the demo series up to 2 minutes, which fails
@@ -141,13 +159,15 @@ func TestShutdownClosesWith1001(t *testing.T) {
 }
 
 func TestStoreFailureClosesWith1011(t *testing.T) {
-	_, url, _ := start(t)
-	c := dial(t, url, Protocol)
-	write(t, c, `{"type":"subscribe","sub":"c1","channel":"candles","instrument":"fake:BROKEN","tf":"1m"}`)
+	for _, key := range []string{"fake:BROKEN", "fake:FAILING"} {
+		_, url, _ := start(t)
+		c := dial(t, url, Protocol)
+		write(t, c, `{"type":"subscribe","sub":"c1","channel":"candles","instrument":"`+key+`","tf":"1m"}`)
 
-	_, _, err := c.Read(t.Context())
-	if got := websocket.CloseStatus(err); got != websocket.StatusInternalError {
-		t.Fatalf("close status = %v (%v), want 1011", got, err)
+		_, _, err := c.Read(t.Context())
+		if got := websocket.CloseStatus(err); got != websocket.StatusInternalError {
+			t.Fatalf("%s: close status = %v (%v), want 1011", key, got, err)
+		}
 	}
 }
 
