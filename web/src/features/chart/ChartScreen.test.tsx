@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { SourceAttribution } from './SourceAttribution';
+import { SymbolSearch } from './SymbolSearch';
+import { parseChartSearch } from './search';
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** Answers API requests with fixed JSON bodies by path. */
+function stubAPI(bodies: Record<string, unknown>) {
+  const fetch = vi.fn(async (url: string) => {
+    const path = url.split('?')[0] ?? url;
+    return new Response(JSON.stringify(bodies[path]), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+function withQueries(ui: ReactNode) {
+  return render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
+
+test('chart search params fall back to the demo market in 1m', () => {
+  expect(parseChartSearch({})).toEqual({ symbol: 'fake:DEMO', tf: '1m' });
+  expect(parseChartSearch({ symbol: 'binance:BTCUSDT', tf: '4h' })).toEqual({
+    symbol: 'binance:BTCUSDT',
+    tf: '4h',
+  });
+  expect(parseChartSearch({ symbol: 'BTCUSDT', tf: '7m' })).toEqual({
+    symbol: 'fake:DEMO',
+    tf: '1m',
+  });
+});
+
+test('symbol search queries the catalogue and selects a result by key', async () => {
+  const fetch = stubAPI({
+    '/api/v1/instruments': {
+      items: [
+        { key: 'binance:BTCUSDT', display: 'BTC/USDT', status: 'active' },
+        { key: 'binance:BTCUP', display: 'BTCUP/USDT', status: 'delisted' },
+      ],
+    },
+  });
+  const onSelect = vi.fn();
+  withQueries(<SymbolSearch onSelect={onSelect} />);
+
+  fireEvent.change(screen.getByLabelText('Search symbols'), { target: { value: ' btc ' } });
+  const btc = await screen.findByRole('button', { name: /BTC\/USDT\s*binance:BTCUSDT$/ });
+  expect(screen.getByRole('button', { name: /binance:BTCUP · delisted/ })).toBeDefined();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0]?.[0]).toBe('/api/v1/instruments?query=btc&pageSize=20');
+
+  fireEvent.click(btc);
+  expect(onSelect).toHaveBeenCalledWith('binance:BTCUSDT');
+  await waitFor(() => expect(screen.queryByLabelText('Matching instruments')).toBeNull());
+});
+
+test("source attribution names the instrument's source and links its terms", async () => {
+  stubAPI({
+    '/api/v1/sources': {
+      items: [
+        {
+          slug: 'binance',
+          name: 'Binance',
+          termsURL: 'https://www.binance.com/en/terms',
+          freshness: 'realtime',
+        },
+      ],
+    },
+  });
+  withQueries(<SourceAttribution instrument="binance:BTCUSDT" />);
+  const link = await screen.findByRole('link', { name: 'Terms of use' });
+  expect(link.getAttribute('href')).toBe('https://www.binance.com/en/terms');
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(screen.getByText(/Data from Binance/)).toBeDefined();
+});
