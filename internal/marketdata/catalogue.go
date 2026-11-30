@@ -63,16 +63,3 @@ func SyncCatalogue(ctx context.Context, repo InstrumentRepository, source string
 	slices.Sort(diff.Changed)
 	return diff, nil
 }
-
-// StreamSubs returns subscriptions in tf for the active instruments. Halted
-// and delisted ones send nothing, and a connection carrying only those would
-// be taken for dead.
-func StreamSubs(instruments []Instrument, tf Timeframe) []StreamSub {
-	var subs []StreamSub
-	for _, in := range instruments {
-		if in.Status == StatusActive {
-			subs = append(subs, StreamSub{Symbol: in.Symbol, TF: tf})
-		}
-	}
-	return subs
-}

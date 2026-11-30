@@ -17,7 +17,6 @@ import (
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
-	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/platform/supervise"
@@ -28,19 +27,31 @@ import (
 // DefaultAddr is where serve listens unless told otherwise.
 const DefaultAddr = "127.0.0.1:7317"
 
-// fakeSource is the slug of the fake connector's source, the only one for now.
-const fakeSource = "fake"
-
 const shutdownTimeout = 30 * time.Second
 
-// Run serves the web UI and the WebSocket API on ln until ctx is done, with
-// live candles from the fake connector's demo market. Closed candles are stored
-// in a SQLite database in dataDir.
-func Run(ctx context.Context, ln net.Listener, dataDir string, log *slog.Logger) (err error) {
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+// Options configure Run.
+type Options struct {
+	DataDir string
+	Sources []string // the connectors to enable, by slug: fake, binance
+}
+
+// Run serves the web UI and the APIs on ln until ctx is done, with market
+// data from the enabled sources. Closed candles of streamed series are stored
+// in a SQLite database in the data directory.
+func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
+	clk := clock.System{}
+	limiters := marketdata.NewHostLimiters(clk)
+	connectors := make(map[string]marketdata.Connector, len(opts.Sources))
+	for _, slug := range opts.Sources {
+		if connectors[slug], err = newConnector(slug, clk, limiters); err != nil {
+			return err
+		}
+	}
+
+	if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
 	}
-	store, err := sqlite.Open(ctx, filepath.Join(dataDir, "wickframe.db"))
+	store, err := sqlite.Open(ctx, filepath.Join(opts.DataDir, "wickframe.db"))
 	if err != nil {
 		return err
 	}
@@ -48,49 +59,50 @@ func Run(ctx context.Context, ln net.Listener, dataDir string, log *slog.Logger)
 	if err := store.Migrate(ctx); err != nil {
 		return err
 	}
-
-	clk := clock.System{}
-	connector := fake.New(fake.Demo(), clk)
-	diff, err := marketdata.SyncCatalogue(ctx, store, fakeSource, connector)
-	if err != nil {
-		return err
+	for _, slug := range opts.Sources {
+		syncCatalogue(ctx, store, slug, connectors[slug], log)
 	}
-	log.Info("synced the instrument catalogue", "source", fakeSource, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
-	listed, err := store.SourceInstruments(ctx, fakeSource)
-	if err != nil {
-		return err
-	}
-	ids := make(map[string]int32, len(listed))
-	for _, in := range listed {
-		ids[in.Symbol] = in.ID
-	}
-	subs := marketdata.StreamSubs(listed, marketdata.TF1m)
 
 	hub := bus.New[marketdata.CandleUpdate]()
 	persister := marketdata.NewPersister(store, hub)
-	history := marketdata.NewHistory(store, store, clk, map[string]marketdata.Connector{fakeSource: connector})
-	gateway := ws.New(hub, store, store.LastCandleT)
+	children := []supervise.Child{{Name: "persister", Run: persister.Run}}
+	streams := make(map[string]*marketdata.Streams, len(connectors))
+	infos := make(map[string]marketdata.ConnectorInfo, len(connectors))
+	for _, slug := range opts.Sources {
+		streams[slug] = marketdata.NewStreams(connectors[slug], publisher{hub, log}, clk, log)
+		infos[slug] = connectors[slug].Info()
+		children = append(children, supervise.Child{Name: "streams " + slug, Run: streams[slug].Run})
+	}
+	acquire := func(in marketdata.Instrument, tf marketdata.Timeframe) func() {
+		if s := streams[in.Source]; s != nil {
+			return s.Acquire(in, tf)
+		}
+		return func() {}
+	}
+	history := marketdata.NewHistory(store, store, clk, connectors)
+	gateway := ws.New(hub, store, store.LastCandleT, acquire)
 
 	mux := http.NewServeMux()
-	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Log: log})
+	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Sources: infos, Log: log})
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
 
-	return supervise.New(log, clk,
-		supervise.Child{Name: "persister", Run: persister.Run},
-		supervise.Child{Name: "connector", Run: func(ctx context.Context) error {
-			return connector.Stream(ctx, subs, nil, publisher{hub, ids, log}) //nolint:wrapcheck // the supervisor logs it with the child's name
+	children = append(children,
+		supervise.Child{Name: "catalogue", Run: func(ctx context.Context) error {
+			return refreshCatalogues(ctx, store, opts.Sources, connectors, log)
 		}},
 		supervise.Child{Name: "http", Run: func(ctx context.Context) error {
 			return serveHTTP(ctx, ln, mux, gateway)
 		}},
-	).Run(ctx)
+	)
+	// Children stop in reverse: the API first, the persister last.
+	return supervise.New(log, clk, children...).Run(ctx)
 }
 
-// publisher validates a connector's updates and publishes the valid ones.
+// publisher validates the updates of streamed series, which carry their
+// InstrumentID, and publishes the valid ones.
 type publisher struct {
 	hub *bus.Hub[marketdata.CandleUpdate]
-	ids map[string]int32 // instrument IDs by symbol
 	log *slog.Logger
 }
 
@@ -99,7 +111,6 @@ func (p publisher) Candle(u marketdata.CandleUpdate) {
 		p.log.Warn("dropped an invalid candle update", logx.KeyErr, err, "symbol", u.Sub.Symbol, "tf", u.Sub.TF.String(), "update", u)
 		return
 	}
-	u.InstrumentID = p.ids[u.Sub.Symbol]
 	topic := marketdata.CandleTopic(u.InstrumentID, u.Sub.TF)
 	if u.Closed {
 		p.hub.Publish(topic, u)

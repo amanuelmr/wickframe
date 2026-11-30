@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ var demo = marketdata.CandleTopic(1, marketdata.TF1m)
 func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, stop func()) {
 	t.Helper()
 	hub = bus.New[marketdata.CandleUpdate]()
-	g := New(hub, catalogue{}, lastClosedT)
+	g := New(hub, catalogue{}, lastClosedT, users.acquire)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	srv := httptest.NewUnstartedServer(g)
 	srv.Config.BaseContext = func(net.Listener) context.Context { return ctx }
@@ -35,6 +36,32 @@ func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, sto
 		g.Wait()
 	})
 	return hub, "ws" + strings.TrimPrefix(srv.URL, "http"), cancel
+}
+
+// seriesUsers counts the users the gateway holds per series.
+type seriesUsers struct {
+	mu    sync.Mutex
+	count map[string]int
+}
+
+var users = &seriesUsers{count: map[string]int{}}
+
+func (u *seriesUsers) acquire(in marketdata.Instrument, tf marketdata.Timeframe) func() {
+	key := in.Key() + "/" + tf.String()
+	u.mu.Lock()
+	u.count[key]++
+	u.mu.Unlock()
+	return func() {
+		u.mu.Lock()
+		u.count[key]--
+		u.mu.Unlock()
+	}
+}
+
+func (u *seriesUsers) of(key string) int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.count[key]
 }
 
 // catalogue holds fake:DEMO as instrument 1 and fake:BROKEN as 2, and fails
@@ -58,7 +85,7 @@ func (catalogue) Instrument(_ context.Context, source, symbol string) (marketdat
 // lastClosedT is a store holding the demo series up to 2 minutes, which fails
 // for any other series.
 func lastClosedT(_ context.Context, id int32, tf marketdata.Timeframe) (int64, error) {
-	if id != 1 || tf != marketdata.TF1m {
+	if id != 1 || tf != marketdata.TF1m && tf != marketdata.TF5m {
 		return 0, errors.New("disk I/O error")
 	}
 	return 120_000, nil
@@ -167,6 +194,25 @@ func TestStoreFailureClosesWith1011(t *testing.T) {
 		_, _, err := c.Read(t.Context())
 		if got := websocket.CloseStatus(err); got != websocket.StatusInternalError {
 			t.Fatalf("%s: close status = %v (%v), want 1011", key, got, err)
+		}
+	}
+}
+
+func TestASubscriptionHoldsItsSeriesUntilTheConnectionEnds(t *testing.T) {
+	_, url, _ := start(t)
+	c := dial(t, url, Protocol)
+	write(t, c, `{"type":"subscribe","sub":"c1","channel":"candles","instrument":"fake:DEMO","tf":"5m"}`)
+	expect(t, c, `{"type":"subscribed","sub":"c1","seq":0,"lastClosedT":120000}`)
+	if n := users.of("fake:DEMO/5m"); n != 1 {
+		t.Fatalf("fake:DEMO 5m has %d users while subscribed, want 1", n)
+	}
+	_ = c.Close(websocket.StatusNormalClosure, "")
+	deadline := time.After(5 * time.Second)
+	for users.of("fake:DEMO/5m") != 0 {
+		select {
+		case <-deadline:
+			t.Fatalf("fake:DEMO 5m still has %d users after the connection closed", users.of("fake:DEMO/5m"))
+		case <-time.After(10 * time.Millisecond):
 		}
 	}
 }

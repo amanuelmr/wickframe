@@ -162,6 +162,19 @@ func TestStreamsStopASeriesLingerAfterItsLastUserLeaves(t *testing.T) {
 	}
 }
 
+func TestStreamsNeverStreamAnInstrumentThatDoesNotTrade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stub := &streamStub{}
+		s := running(t, stub, nil)
+		for _, status := range []marketdata.InstrumentStatus{marketdata.StatusHalted, marketdata.StatusDelisted} {
+			in := instA
+			in.Status = status
+			s.Acquire(in, marketdata.TF1m)()
+		}
+		expectEvents(t, stub, "halted and delisted instruments")
+	})
+}
+
 func TestStreamsKeepStreamingForAUserWhoReturnsWithinTheLinger(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stub := &streamStub{}

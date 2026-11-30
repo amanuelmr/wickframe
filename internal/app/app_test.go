@@ -43,7 +43,9 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, ln, dataDir, slog.New(slog.DiscardHandler)) }()
+	go func() {
+		done <- Run(ctx, ln, Options{DataDir: dataDir, Sources: DefaultSources}, slog.New(slog.DiscardHandler))
+	}()
 	addr := ln.Addr().String()
 
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/", nil)
@@ -140,6 +142,18 @@ func openStore(t *testing.T, dataDir string) *sqlite.Store {
 	return store
 }
 
+func TestRunRefusesAnUnknownSource(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	err = Run(t.Context(), ln, Options{DataDir: t.TempDir(), Sources: []string{"fake", "nyse"}}, slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), `unknown source "nyse"`) {
+		t.Errorf("Run = %v, want an unknown source error", err)
+	}
+}
+
 func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	hub := bus.New[marketdata.CandleUpdate]()
 	s := hub.Subscribe(marketdata.CandleTopic(demoID, marketdata.TF1m))
@@ -147,12 +161,12 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	closed := hub.SubscribeLossless(marketdata.ClosedTopic)
 	defer closed.Close()
 	var logs bytes.Buffer
-	p := publisher{hub, map[string]int32{"DEMO": demoID}, slog.New(slog.NewTextHandler(&logs, nil))}
+	p := publisher{hub, slog.New(slog.NewTextHandler(&logs, nil))}
 	sub := marketdata.StreamSub{Symbol: "DEMO", TF: marketdata.TF1m}
 
-	p.Candle(marketdata.CandleUpdate{Sub: sub, T: 0, O: 1, H: 2, L: 1, C: 2, Closed: true})
-	p.Candle(marketdata.CandleUpdate{Sub: sub, T: 60_000, O: 2, H: 1, L: 1, C: 2}) // high below open
-	p.Candle(marketdata.CandleUpdate{Sub: sub, T: 60_000, O: 2, H: 3, L: 2, C: 3})
+	p.Candle(marketdata.CandleUpdate{InstrumentID: demoID, Sub: sub, T: 0, O: 1, H: 2, L: 1, C: 2, Closed: true})
+	p.Candle(marketdata.CandleUpdate{InstrumentID: demoID, Sub: sub, T: 60_000, O: 2, H: 1, L: 1, C: 2}) // high below open
+	p.Candle(marketdata.CandleUpdate{InstrumentID: demoID, Sub: sub, T: 60_000, O: 2, H: 3, L: 2, C: 3})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

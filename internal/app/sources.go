@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"time"
+
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/binance"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/logx"
+)
+
+// DefaultSources are the sources enabled unless told otherwise.
+var DefaultSources = []string{"fake"}
+
+// catalogueRefresh is how often catalogues are synced again; each wait adds
+// up to an hour of jitter, so installations do not all ask at once.
+const catalogueRefresh = 24 * time.Hour
+
+func newConnector(slug string, clk clock.Clock, limiters *marketdata.HostLimiters) (marketdata.Connector, error) {
+	switch slug {
+	case "fake":
+		return fake.New(fake.Demo(), clk), nil
+	case "binance":
+		return binance.New(binance.Options{Clock: clk, Limiters: limiters}), nil
+	}
+	return nil, fmt.Errorf("unknown source %q: the sources are fake and binance", slug)
+}
+
+// syncCatalogue syncs a source's catalogue and logs the outcome. A failure
+// leaves the stored catalogue in use, so serve starts without the network.
+func syncCatalogue(ctx context.Context, repo marketdata.InstrumentRepository, slug string, c marketdata.Connector, log *slog.Logger) {
+	diff, err := marketdata.SyncCatalogue(ctx, repo, slug, c)
+	if err != nil {
+		log.Error("could not sync the instrument catalogue", "source", slug, logx.KeyErr, err)
+		return
+	}
+	log.Info("synced the instrument catalogue", "source", slug, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
+}
+
+func refreshCatalogues(ctx context.Context, repo marketdata.InstrumentRepository, slugs []string, connectors map[string]marketdata.Connector, log *slog.Logger) error {
+	for {
+		timer := time.NewTimer(catalogueRefresh + rand.N(time.Hour)) //nolint:gosec // jitter, not security
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		for _, slug := range slugs {
+			syncCatalogue(ctx, repo, slug, connectors[slug], log)
+		}
+	}
+}
