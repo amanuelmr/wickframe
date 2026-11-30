@@ -8,6 +8,7 @@ The files follow the wire format in Binance's spot API documentation, read on
 
 | File | Format |
 |---|---|
+| `exchange_info.json` | `GET /api/v3/exchangeInfo?showPermissionSets=false` response, trimmed to three symbols: trading, halted and delisted (`BREAK`) |
 | `klines.json` | `GET /api/v3/klines` response: arrays of open time, open, high, low, close, volume, close time, quote volume, trades, taker buy base volume, taker buy quote volume, ignore |
 | `error_429.json` | Body of a `429` (request weight exceeded), sent with `Retry-After` |
 | `error_418.json` | Body of a `418` (IP banned), sent with `Retry-After` |

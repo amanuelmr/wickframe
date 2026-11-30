@@ -33,6 +33,7 @@ type Fixture struct {
 // count can show leaks.
 func Run(t *testing.T, f Fixture) {
 	t.Run("metadata is complete", func(t *testing.T) { checkInfo(t, f) })
+	t.Run("instruments are complete", func(t *testing.T) { checkInstruments(t, f) })
 	t.Run("history covers the range in order", func(t *testing.T) { checkHistory(t, f) })
 	t.Run("history stops with the context", func(t *testing.T) { checkHistoryCancel(t, f) })
 	t.Run("stream goes from forming to closed and stops with the context", func(t *testing.T) { checkStream(t, f) })
@@ -60,6 +61,45 @@ func checkInfo(t *testing.T, f Fixture) {
 	}
 	if !slices.Contains(info.StreamTimeframes, f.Stream.TF) {
 		t.Errorf("StreamTimeframes %v do not include the fixture's %v", info.StreamTimeframes, f.Stream.TF)
+	}
+}
+
+func checkInstruments(t *testing.T, f Fixture) {
+	list, err := f.New(t).Instruments(t.Context())
+	if err != nil {
+		t.Fatalf("Instruments: %v", err)
+	}
+	kinds := []marketdata.InstrumentKind{
+		marketdata.KindCryptoSpot, marketdata.KindCryptoPerp, marketdata.KindEquity,
+		marketdata.KindETF, marketdata.KindFX, marketdata.KindIndex,
+	}
+	statuses := []marketdata.InstrumentStatus{marketdata.StatusActive, marketdata.StatusHalted, marketdata.StatusDelisted}
+	symbols := map[string]bool{}
+	active := false
+	for _, in := range list {
+		if in.ID != 0 || in.Source != "" {
+			t.Errorf("%s: ID and Source are the caller's to set, got %d and %q", in.Symbol, in.ID, in.Source)
+		}
+		if in.Symbol == "" || in.Display == "" || in.Base == "" || in.Quote == "" || in.Session == "" {
+			t.Errorf("instrument %+v lacks a symbol, display name, base, quote or session", in)
+		}
+		if symbols[in.Symbol] {
+			t.Errorf("%s is listed twice", in.Symbol)
+		}
+		symbols[in.Symbol] = true
+		if !slices.Contains(kinds, in.Kind) || !slices.Contains(statuses, in.Status) {
+			t.Errorf("%s: unknown kind %q or status %q", in.Symbol, in.Kind, in.Status)
+		}
+		if !(in.TickSize > 0) || !(in.LotSize > 0) {
+			t.Errorf("%s: tick size %v and lot size %v must be positive", in.Symbol, in.TickSize, in.LotSize)
+		}
+		if _, err := time.LoadLocation(in.Timezone); err != nil || in.Timezone == "" {
+			t.Errorf("%s: time zone %q is not an IANA name", in.Symbol, in.Timezone)
+		}
+		active = active || in.Status == marketdata.StatusActive
+	}
+	if !symbols[f.Stream.Symbol] || !active {
+		t.Errorf("the instruments must include the fixture's stream symbol %s and at least one active instrument", f.Stream.Symbol)
 	}
 }
 

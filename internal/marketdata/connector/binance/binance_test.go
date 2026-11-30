@@ -67,6 +67,13 @@ func (s *source) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("round trip: %w", err)
 	}
 	s.requests = append(s.requests, req.URL.RawQuery)
+	if req.URL.Path == "/api/v3/exchangeInfo" {
+		b, err := os.ReadFile(filepath.Join(fixtures, "exchange_info.json")) //nolint:gosec // a fixed fixture path
+		if err != nil {
+			return nil, fmt.Errorf("round trip: %w", err)
+		}
+		return response(http.StatusOK, string(b)), nil
+	}
 	if len(s.queued) > 0 {
 		res := s.queued[0]
 		s.queued = s.queued[1:]
@@ -402,7 +409,7 @@ func TestStreamTranslatesTheFixtureInOrder(t *testing.T) {
 }
 
 func TestFixturesAreValidJSON(t *testing.T) {
-	for _, name := range []string{"klines.json", "error_429.json", "error_418.json"} {
+	for _, name := range []string{"exchange_info.json", "klines.json", "error_429.json", "error_418.json"} {
 		if !jsontext.Value(fixture(t, name)).IsValid() {
 			t.Errorf("%s is not valid JSON", name)
 		}
@@ -490,5 +497,30 @@ func TestStreamEndsWhenTheServerGoesQuiet(t *testing.T) {
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Stream = %v, want the read deadline's error", err)
+	}
+}
+
+func TestInstrumentsReadPrecisionAndStatusFromExchangeInfo(t *testing.T) {
+	src := &source{}
+	got, err := newConnector(src, time.UnixMilli(t0), "").Instruments(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	instrument := func(symbol, base, quote string, tick, lot float64, status marketdata.InstrumentStatus) marketdata.Instrument {
+		return marketdata.Instrument{
+			Symbol: symbol, Display: base + "/" + quote, Kind: marketdata.KindCryptoSpot, Base: base, Quote: quote,
+			TickSize: tick, LotSize: lot, Session: "24x7", Timezone: "UTC", Status: status,
+		}
+	}
+	want := []marketdata.Instrument{
+		instrument("BTCUSDT", "BTC", "USDT", 0.01, 0.00001, marketdata.StatusActive),
+		instrument("ETHBTC", "ETH", "BTC", 0.00001, 0.0001, marketdata.StatusHalted),
+		instrument("OLDUSDT", "OLD", "USDT", 0.0001, 1, marketdata.StatusDelisted),
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("instruments (-want +got):\n%s", diff)
+	}
+	if want := []string{"showPermissionSets=false"}; !slices.Equal(src.requests, want) {
+		t.Errorf("requests = %q, want %q", src.requests, want)
 	}
 }

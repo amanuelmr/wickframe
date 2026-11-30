@@ -12,6 +12,10 @@ import (
 type Connector interface {
 	Info() ConnectorInfo
 
+	// Instruments lists the source's instruments, with their precision and
+	// status. ID and Source are left for the caller to set.
+	Instruments(ctx context.Context) ([]Instrument, error)
+
 	// History returns the closed candles of one series with From <= T < To,
 	// oldest first. It pages through the source as needed. The candles'
 	// InstrumentID is left zero for the caller to set.
