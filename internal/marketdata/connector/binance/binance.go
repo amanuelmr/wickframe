@@ -52,6 +52,9 @@ type Options struct {
 	Clock              clock.Clock
 	// Limiters shares rate limits with other connectors on the same hosts.
 	Limiters *marketdata.HostLimiters
+	// SilenceTimeout is how long a stream may go without a message before it
+	// counts as dead; the default is 10 s.
+	SilenceTimeout time.Duration
 }
 
 // Connector reads Binance spot klines.
@@ -61,13 +64,17 @@ type Connector struct {
 	clk          clock.Clock
 	weight       *marketdata.Limiter // REST request weight per IP
 	dials        *marketdata.Limiter // stream connection attempts per IP
+	silence      time.Duration
 }
 
 var _ marketdata.Connector = (*Connector)(nil)
 
 // New returns a Connector.
 func New(o Options) *Connector {
-	c := &Connector{rest: o.RESTURL, stream: o.StreamURL, http: o.HTTPClient, clk: o.Clock}
+	c := &Connector{rest: o.RESTURL, stream: o.StreamURL, http: o.HTTPClient, clk: o.Clock, silence: o.SilenceTimeout}
+	if c.silence == 0 {
+		c.silence = silenceTimeout
+	}
 	if c.rest == "" {
 		c.rest = DefaultRESTURL
 	}
