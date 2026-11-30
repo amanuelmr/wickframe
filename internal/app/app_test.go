@@ -101,6 +101,17 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 		t.Fatalf("GET history = %d %s, want %s", res.StatusCode, body, want)
 	}
 
+	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/api/v1/instruments?query=dem", nil)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET instruments: %v", err)
+	}
+	body, _ = io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"fake:DEMO"`) || !strings.Contains(string(body), `"status":"active"`) {
+		t.Fatalf("GET instruments = %d %s, want the synced fake:DEMO", res.StatusCode, body)
+	}
+
 	cancel()
 	if _, _, err := c.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusGoingAway {
 		t.Errorf("connection ended with %v, want close code 1001", err)

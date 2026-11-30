@@ -55,6 +55,56 @@ export interface ErrorDetail {
   value?: unknown;
 }
 
+export type InstrumentKind = typeof InstrumentKind[keyof typeof InstrumentKind];
+
+
+export const InstrumentKind = {
+  crypto_spot: 'crypto_spot',
+  crypto_perp: 'crypto_perp',
+  equity: 'equity',
+  etf: 'etf',
+  fx: 'fx',
+  index: 'index',
+} as const;
+
+export type InstrumentStatus = typeof InstrumentStatus[keyof typeof InstrumentStatus];
+
+
+export const InstrumentStatus = {
+  active: 'active',
+  halted: 'halted',
+  delisted: 'delisted',
+} as const;
+
+export interface Instrument {
+  base: string;
+  /** Display name, such as BTC/USDT. */
+  display: string;
+  /** Source slug and symbol, such as binance:BTCUSDT. */
+  key: string;
+  kind: InstrumentKind;
+  /** Minimum quantity increment. */
+  lotSize: number;
+  quote: string;
+  /** 24x7 or a session spec reference. */
+  session: string;
+  source: string;
+  status: InstrumentStatus;
+  /** The source's own symbol. */
+  symbol: string;
+  /** Minimum price increment. */
+  tickSize: number;
+  /** IANA time zone name. */
+  timezone: string;
+}
+
+export interface InstrumentPage {
+  /** Instruments ordered by key. */
+  items: Instrument[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
+}
+
 /**
  * Stable identifier of the problem; clients branch on it, never on title or detail.
  */
@@ -119,6 +169,33 @@ export const GetCandlesTf = {
   '1D': '1D',
   '1W': '1W',
   '1M': '1M',
+} as const;
+
+export type SearchInstrumentsParams = {
+  /** Case-insensitive prefix of the symbol or display name. */
+  query?: string;
+  /** Source slug, such as binance. */
+  source?: string;
+  kind?: SearchInstrumentsKind;
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  pageSize?: number;
+  /** The nextPageToken of the previous page. */
+  pageToken?: string;
+};
+
+export type SearchInstrumentsKind = typeof SearchInstrumentsKind[keyof typeof SearchInstrumentsKind];
+
+
+export const SearchInstrumentsKind = {
+  crypto_spot: 'crypto_spot',
+  crypto_perp: 'crypto_perp',
+  equity: 'equity',
+  etf: 'etf',
+  fx: 'fx',
+  index: 'index',
 } as const;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -249,6 +326,228 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCandlesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSearchInstrumentsUrl = (params?: SearchInstrumentsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/instruments?${stringifiedParams}` : `/api/v1/instruments`
+}
+
+/**
+ * Searches the local instrument catalogue; it never calls the source.
+ * @summary Search instruments
+ */
+export const searchInstruments = async (params?: SearchInstrumentsParams, options?: Parameters<typeof apiFetch>[1]): Promise<InstrumentPage> => {
+
+  return apiFetch<InstrumentPage>(getSearchInstrumentsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchInstrumentsQueryKey = (params?: SearchInstrumentsParams,) => {
+    return [
+    `/api/v1/instruments`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchInstrumentsQueryOptions = <TData = Awaited<ReturnType<typeof searchInstruments>>, TError = ErrorType<Problem>>(params?: SearchInstrumentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchInstruments>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchInstrumentsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchInstruments>>> = ({ signal }) => searchInstruments(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchInstruments>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SearchInstrumentsQueryResult = NonNullable<Awaited<ReturnType<typeof searchInstruments>>>
+export type SearchInstrumentsQueryError = ErrorType<Problem>
+
+
+/**
+ * Searches the local instrument catalogue; it never calls the source.
+ * @summary Search instruments
+ */
+export function useSearchInstruments<TData = Awaited<ReturnType<typeof searchInstruments>>, TError = ErrorType<Problem>>(
+ params: undefined |  SearchInstrumentsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchInstruments>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchInstruments>>,
+          TError,
+          Awaited<ReturnType<typeof searchInstruments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Searches the local instrument catalogue; it never calls the source.
+ * @summary Search instruments
+ */
+export function useSearchInstruments<TData = Awaited<ReturnType<typeof searchInstruments>>, TError = ErrorType<Problem>>(
+ params?: SearchInstrumentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchInstruments>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchInstruments>>,
+          TError,
+          Awaited<ReturnType<typeof searchInstruments>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Searches the local instrument catalogue; it never calls the source.
+ * @summary Search instruments
+ */
+export function useSearchInstruments<TData = Awaited<ReturnType<typeof searchInstruments>>, TError = ErrorType<Problem>>(
+ params?: SearchInstrumentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchInstruments>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Searches the local instrument catalogue; it never calls the source.
+ * @summary Search instruments
+ */
+export function useSearchInstruments<TData = Awaited<ReturnType<typeof searchInstruments>>, TError = ErrorType<Problem>>(
+ params?: SearchInstrumentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchInstruments>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSearchInstrumentsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetInstrumentUrl = (key: string,) => {
+
+
+
+
+  return `/api/v1/instruments/${key}`
+}
+
+/**
+ * @summary Get an instrument
+ */
+export const getInstrument = async (key: string, options?: Parameters<typeof apiFetch>[1]): Promise<Instrument> => {
+
+  return apiFetch<Instrument>(getGetInstrumentUrl(key),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetInstrumentQueryKey = (key: string,) => {
+    return [
+    `/api/v1/instruments/${key}`
+    ] as const;
+    }
+
+
+export const getGetInstrumentQueryOptions = <TData = Awaited<ReturnType<typeof getInstrument>>, TError = ErrorType<Problem>>(key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstrument>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetInstrumentQueryKey(key);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getInstrument>>> = ({ signal }) => getInstrument(key, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: key !== null && key !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInstrument>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetInstrumentQueryResult = NonNullable<Awaited<ReturnType<typeof getInstrument>>>
+export type GetInstrumentQueryError = ErrorType<Problem>
+
+
+/** @summary Get an instrument */
+export function useGetInstrument<TData = Awaited<ReturnType<typeof getInstrument>>, TError = ErrorType<Problem>>(
+ key: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstrument>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInstrument>>,
+          TError,
+          Awaited<ReturnType<typeof getInstrument>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get an instrument */
+export function useGetInstrument<TData = Awaited<ReturnType<typeof getInstrument>>, TError = ErrorType<Problem>>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstrument>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInstrument>>,
+          TError,
+          Awaited<ReturnType<typeof getInstrument>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get an instrument */
+export function useGetInstrument<TData = Awaited<ReturnType<typeof getInstrument>>, TError = ErrorType<Problem>>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstrument>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get an instrument */
+export function useGetInstrument<TData = Awaited<ReturnType<typeof getInstrument>>, TError = ErrorType<Problem>>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstrument>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetInstrumentQueryOptions(key,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

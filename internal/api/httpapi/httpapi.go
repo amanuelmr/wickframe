@@ -35,6 +35,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	config.CreateHooks = nil
 	api := humago.New(mux, config)
 	registerCandles(api, s)
+	registerInstruments(api, s)
 	return api
 }
 
