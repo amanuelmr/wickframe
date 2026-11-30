@@ -83,7 +83,7 @@ func Run(ctx context.Context, ln net.Listener, dataDir string, log *slog.Logger)
 	return supervise.New(log, clk,
 		supervise.Child{Name: "persister", Run: persister.Run},
 		supervise.Child{Name: "connector", Run: func(ctx context.Context) error {
-			return connector.Stream(ctx, subs, publisher{hub, ids, log}) //nolint:wrapcheck // the supervisor logs it with the child's name
+			return connector.Stream(ctx, subs, nil, publisher{hub, ids, log}) //nolint:wrapcheck // the supervisor logs it with the child's name
 		}},
 		supervise.Child{Name: "http", Run: func(ctx context.Context) error {
 			return serveHTTP(ctx, ln, mux, gateway)

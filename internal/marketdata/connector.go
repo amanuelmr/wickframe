@@ -22,8 +22,9 @@ type Connector interface {
 	History(ctx context.Context, req HistoryRequest) ([]Candle, error)
 
 	// Stream sends updates for subs to sink until ctx is done or the stream
-	// fails. Reconnecting is the caller's job.
-	Stream(ctx context.Context, subs []StreamSub, sink StreamSink) error
+	// fails. Each set received from changes replaces subs, on the same
+	// connection where the source allows it. Reconnecting is the caller's job.
+	Stream(ctx context.Context, subs []StreamSub, changes <-chan []StreamSub, sink StreamSink) error
 }
 
 // HistoryRequest selects a range of one series by the source's own symbol.

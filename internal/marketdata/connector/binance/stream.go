@@ -6,7 +6,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -23,21 +26,12 @@ const (
 	subscribePace = 250 * time.Millisecond
 )
 
-// Stream implements marketdata.Connector. It uses one connection for all subs.
-func (c *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sink marketdata.StreamSink) error {
-	if len(subs) > limits.MaxStreamsPerConnection {
-		return fmt.Errorf("binance stream: %d subscriptions, at most %d per connection", len(subs), limits.MaxStreamsPerConnection)
-	}
-	byName := make(map[string]marketdata.StreamSub, len(subs))
-	names := make([]string, 0, len(subs))
-	for _, s := range subs {
-		interval, ok := intervals[s.TF]
-		if !ok {
-			return fmt.Errorf("binance stream: timeframe %v is not available", s.TF)
-		}
-		name := strings.ToLower(s.Symbol) + "@kline_" + interval
-		byName[name] = s
-		names = append(names, name)
+// Stream implements marketdata.Connector. It uses one connection, and applies
+// each set from changes to it with SUBSCRIBE and UNSUBSCRIBE messages.
+func (c *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, changes <-chan []marketdata.StreamSub, sink marketdata.StreamSink) error {
+	routes, err := streamNames(subs)
+	if err != nil {
+		return fmt.Errorf("binance stream: %w", err)
 	}
 	if err := c.dials.Reserve(ctx, 1); err != nil {
 		return fmt.Errorf("binance stream: %w", err)
@@ -48,17 +42,28 @@ func (c *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sin
 	}
 	defer conn.CloseNow() //nolint:errcheck // the stream is over either way
 	conn.SetReadLimit(1 << 20)
-	if err := subscribe(ctx, conn, names); err != nil {
-		return fmt.Errorf("binance stream: %w", err)
-	}
+
+	// The writer subscribes while the read loop runs, so pings are answered
+	// while it paces its messages; it ends the read loop if it fails.
+	rctx, cancel := context.WithCancelCause(ctx)
+	var mu sync.Mutex // guards routes
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := manage(rctx, conn, routes, &mu, changes); err != nil {
+			cancel(err)
+		}
+	}()
+	defer func() { <-done }()
+	defer cancel(nil)
 
 	for {
-		rctx, cancel := context.WithTimeout(ctx, c.silence)
-		_, data, err := conn.Read(rctx)
-		cancel()
+		readCtx, stop := context.WithTimeout(rctx, c.silence)
+		_, data, err := conn.Read(readCtx)
+		stop()
 		if err != nil {
-			if ctx.Err() != nil {
-				err = ctx.Err()
+			if cause := context.Cause(rctx); cause != nil {
+				err = cause
 			}
 			return fmt.Errorf("binance stream: %w", err)
 		}
@@ -67,9 +72,11 @@ func (c *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sin
 			return fmt.Errorf("binance stream: %w", err)
 		}
 		if msg.Error != nil {
-			return fmt.Errorf("binance stream: subscribe %d: %s (code %d)", msg.ID, msg.Error.Msg, msg.Error.Code)
+			return fmt.Errorf("binance stream: request %d: %s (code %d)", msg.ID, msg.Error.Msg, msg.Error.Code)
 		}
-		sub, ok := byName[msg.Stream]
+		mu.Lock()
+		sub, ok := routes[msg.Stream]
+		mu.Unlock()
 		if !ok || msg.Data.Event != "kline" {
 			continue
 		}
@@ -81,27 +88,102 @@ func (c *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sin
 	}
 }
 
-// subscribe sends SUBSCRIBE messages for names in paced batches. Binance
-// answers each by its id, which Stream checks as it reads.
-func subscribe(ctx context.Context, conn *websocket.Conn, names []string) error {
-	for i := 0; i*subscribeBatch < len(names); i++ {
-		if i > 0 {
+// streamNames maps the stream name of each sub to it.
+func streamNames(subs []marketdata.StreamSub) (map[string]marketdata.StreamSub, error) {
+	if len(subs) > limits.MaxStreamsPerConnection {
+		return nil, fmt.Errorf("%d subscriptions, at most %d per connection", len(subs), limits.MaxStreamsPerConnection)
+	}
+	names := make(map[string]marketdata.StreamSub, len(subs))
+	for _, s := range subs {
+		interval, ok := intervals[s.TF]
+		if !ok {
+			return nil, fmt.Errorf("timeframe %v is not available", s.TF)
+		}
+		names[strings.ToLower(s.Symbol)+"@kline_"+interval] = s
+	}
+	return names, nil
+}
+
+// manage subscribes to routes' streams, then applies each set from changes.
+// A stream joins routes before it is subscribed and leaves after it is
+// unsubscribed, so no message for a subscribed stream is dropped.
+func manage(ctx context.Context, conn *websocket.Conn, routes map[string]marketdata.StreamSub, mu *sync.Mutex, changes <-chan []marketdata.StreamSub) error {
+	w := &requests{conn: conn}
+	if err := w.send(ctx, "SUBSCRIBE", slices.Sorted(maps.Keys(routes))); err != nil {
+		return err
+	}
+	for {
+		var subs []marketdata.StreamSub
+		var ok bool
+		select {
+		case <-ctx.Done():
+			return nil
+		case subs, ok = <-changes:
+			if !ok {
+				return nil
+			}
+		}
+		want, err := streamNames(subs)
+		if err != nil {
+			return err
+		}
+		mu.Lock()
+		var added, removed []string
+		for name, s := range want {
+			if _, ok := routes[name]; !ok {
+				added = append(added, name)
+				routes[name] = s
+			}
+		}
+		for name := range routes {
+			if _, ok := want[name]; !ok {
+				removed = append(removed, name)
+			}
+		}
+		mu.Unlock()
+		slices.Sort(added)
+		slices.Sort(removed)
+		if err := w.send(ctx, "UNSUBSCRIBE", removed); err != nil {
+			return err
+		}
+		if err := w.send(ctx, "SUBSCRIBE", added); err != nil {
+			return err
+		}
+		mu.Lock()
+		for _, name := range removed {
+			delete(routes, name)
+		}
+		mu.Unlock()
+	}
+}
+
+// requests sends SUBSCRIBE and UNSUBSCRIBE messages, at most subscribeBatch
+// names each and one per subscribePace.
+type requests struct {
+	conn *websocket.Conn
+	id   int
+}
+
+func (w *requests) send(ctx context.Context, method string, names []string) error {
+	for start := 0; start < len(names); start += subscribeBatch {
+		if w.id > 0 {
 			timer := time.NewTimer(subscribePace)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return fmt.Errorf("subscribe: %w", ctx.Err())
+				return nil
 			case <-timer.C:
 			}
 		}
+		w.id++
 		msg, err := json.Marshal(subscribeMessage{
-			Method: "SUBSCRIBE", Params: names[i*subscribeBatch : min((i+1)*subscribeBatch, len(names))], ID: i + 1,
+			Method: method, Params: names[start:min(start+subscribeBatch, len(names))], ID: w.id,
 		})
 		if err != nil {
-			return fmt.Errorf("subscribe: %w", err)
+			return fmt.Errorf("%s: %w", strings.ToLower(method), err)
 		}
-		if err := conn.Write(ctx, websocket.MessageText, msg); err != nil {
-			return fmt.Errorf("subscribe: %w", err)
+		if err := w.conn.Write(ctx, websocket.MessageText, msg); err != nil && ctx.Err() == nil {
+			return fmt.Errorf("%s: %w", strings.ToLower(method), err)
 		}
 	}
 	return nil
