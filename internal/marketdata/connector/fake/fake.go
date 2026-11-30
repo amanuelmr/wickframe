@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
@@ -73,14 +74,22 @@ type series struct {
 	closed []bar
 }
 
-// Connector plays a Scenario. Calls to Stream and History must not overlap.
+// Connector plays a Scenario. Calls to Stream must not overlap; History may
+// run alongside them.
 type Connector struct {
-	sc     Scenario
-	clk    clock.Clock
-	rng    *rand.Rand
-	next   int
+	sc   Scenario
+	clk  clock.Clock
+	rng  *rand.Rand
+	next int
+
+	mu     sync.Mutex
 	series map[marketdata.StreamSub]*series
 }
+
+// buffer holds a step's updates, which are sent after the lock is released.
+type buffer []marketdata.CandleUpdate
+
+func (b *buffer) Candle(u marketdata.CandleUpdate) { *b = append(*b, u) }
 
 var _ marketdata.Connector = (*Connector)(nil)
 
@@ -130,6 +139,8 @@ func (f *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("fake history: %w", err)
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var out []marketdata.Candle
 	if s := f.series[marketdata.StreamSub{Symbol: req.Symbol, TF: req.TF}]; s != nil {
 		for _, b := range s.closed {
@@ -145,18 +156,19 @@ func (f *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 // does not loop ends.
 func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sink marketdata.StreamSink) error {
 	for _, sub := range subs {
-		if f.series[sub] != nil {
-			continue
-		}
-		d, ok := marketdata.BarLength(sub.TF)
-		if !ok {
+		if _, ok := marketdata.BarLength(sub.TF); !ok {
 			return fmt.Errorf("fake connector does not stream timeframe %d", sub.TF)
 		}
-		length := d.Milliseconds()
-		now := f.clk.Now().UnixMilli()
-		p := f.sc.Price
-		f.series[sub] = &series{length: length, cur: bar{t: now - now%length, o: p, h: p, l: p, c: p}}
 	}
+	f.mu.Lock()
+	for _, sub := range subs {
+		if f.series[sub] == nil {
+			d, _ := marketdata.BarLength(sub.TF)
+			length, now, p := d.Milliseconds(), f.clk.Now().UnixMilli(), f.sc.Price
+			f.series[sub] = &series{length: length, cur: bar{t: now - now%length, o: p, h: p, l: p, c: p}}
+		}
+	}
+	f.mu.Unlock()
 	for {
 		if f.next == len(f.sc.Steps) {
 			if !f.sc.Loop || f.next == 0 {
@@ -174,8 +186,14 @@ func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sin
 		if step.Kind == Disconnect {
 			return ErrDisconnected
 		}
+		var updates buffer
+		f.mu.Lock()
 		for _, sub := range subs {
-			f.apply(step.Kind, sub, f.series[sub], sink)
+			f.apply(step.Kind, sub, f.series[sub], &updates)
+		}
+		f.mu.Unlock()
+		for _, u := range updates {
+			sink.Candle(u)
 		}
 	}
 }

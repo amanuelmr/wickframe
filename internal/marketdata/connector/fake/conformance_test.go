@@ -4,6 +4,7 @@ package fake_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -49,4 +50,19 @@ func TestConformance(t *testing.T) {
 		History: marketdata.HistoryRequest{Symbol: "DEMO", TF: marketdata.TF1m, From: t0, To: t0 + 5*60_000},
 		Stream:  demo,
 	})
+}
+
+func TestHistoryRunsAlongsideStream(t *testing.T) {
+	c := fake.New(fake.Scenario{Seed: 1, Price: 100, Loop: true, Steps: []fake.Step{{Kind: fake.Close, Wait: time.Millisecond}}}, clock.NewFake(start))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- c.Stream(ctx, []marketdata.StreamSub{demo}, &closeCounter{n: 50, cancel: cancel}) }()
+	for ctx.Err() == nil {
+		if _, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "DEMO", TF: marketdata.TF1m, From: 0, To: 1 << 62}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Stream = %v, want context.Canceled", err)
+	}
 }
