@@ -21,6 +21,7 @@ import (
 type Services struct {
 	Instruments marketdata.InstrumentRepository
 	History     *marketdata.History
+	Sources     map[string]marketdata.ConnectorInfo // the enabled sources by slug
 	Log         *slog.Logger
 }
 
@@ -36,6 +37,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	api := humago.New(mux, config)
 	registerCandles(api, s)
 	registerInstruments(api, s)
+	registerSources(api, s)
 	return api
 }
 

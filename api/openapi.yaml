@@ -172,6 +172,42 @@ components:
         - title
         - status
       type: object
+    Source:
+      additionalProperties: false
+      properties:
+        connector:
+          description: The connector type, such as binance.
+          type: string
+        freshness:
+          description: realtime, eod or delayed(<duration>).
+          type: string
+        name:
+          description: Display name.
+          type: string
+        slug:
+          description: The source's slug, the part of an instrument key before the colon.
+          type: string
+        termsURL:
+          description: The source's terms of use, shown wherever its data is.
+          type: string
+      required:
+        - slug
+        - connector
+        - name
+        - termsURL
+        - freshness
+      type: object
+    SourceList:
+      additionalProperties: false
+      properties:
+        items:
+          description: Enabled sources, ordered by slug.
+          items:
+            $ref: "#/components/schemas/Source"
+          type: array
+      required:
+        - items
+      type: object
 info:
   title: Wickframe API
   version: "1"
@@ -393,3 +429,22 @@ paths:
       summary: Get an instrument
       tags:
         - Instruments
+  /api/v1/sources:
+    get:
+      operationId: listSources
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceList"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+      summary: List the enabled data sources
+      tags:
+        - Sources
