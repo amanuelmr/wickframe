@@ -37,6 +37,36 @@ flowchart LR
     hist -- "fill missing ranges" --> lim
 ```
 
+### 1.1 On-demand streaming
+
+A series (an instrument in one timeframe) is streamed only while something uses
+it. A WebSocket subscription is a user today; alert rules will be users later.
+Streaming every active instrument in every timeframe would mean thousands of
+Binance streams that nobody watches.
+
+* **Use counts.** One stream manager per enabled source counts the users of each
+  series. The first user starts the series. When the count falls to zero, the
+  series stops after **60 s**, unless a user returns first. A chart that switches
+  timeframe and back, a page reload, or a client reconnecting with backoff (capped
+  at 30 s, [real-time §2.6](05-realtime.md#26-close-codes)) then finds the series
+  still streaming, instead of making the source unsubscribe and subscribe again.
+  The cost is at most a minute of one unwatched stream.
+* **Connections.** A source's series are packed onto connections of at most
+  `Limits.MaxStreamsPerConnection` streams (Binance: 1024). A new series joins the
+  first connection with room, or opens a new one; a connection whose last series
+  stops is closed.
+* **Changing a running connection.** The manager hands each connection's stream
+  its new set of series, and the connector changes the subscriptions on the open
+  connection (Binance: paced `SUBSCRIBE` and `UNSUBSCRIBE` messages). Adding or
+  removing one series never reconnects the others, so they lose no updates.
+* **Reconnects.** When a connection fails, the manager restarts it with its
+  current series after exponential backoff with full jitter (1 s to 1 min),
+  satisfying FR-DATA-09; backfilling the missed bars is gap tracking's job (§7).
+* **Persistence.** The publisher also publishes every closed bar on the
+  `candle.closed` topic, and the persister holds one lossless subscription to it
+  (§5.4). Only streamed series are persisted; the history of any other series
+  comes from the source through cache-first loading (§6) when a chart asks.
+
 ## 2. Connector contract
 
 Every connector implements `marketdata.Connector`
@@ -152,7 +182,8 @@ candles are always published; forming updates may be conflated for UI subscriber
 
 ### 5.4 Persistence
 
-The persister holds a lossless subscription and **batch-upserts** (up to 500 rows
+The persister holds a lossless subscription to the `candle.closed` topic, which
+carries the closed bars of every streamed series (§1.1), and **batch-upserts** (up to 500 rows
 or 250 ms, whichever comes first) using `INSERT … ON CONFLICT (instrument_id, tf, t)
 DO UPDATE`. Only closed bars are persisted by default. The forming bar lives in
 memory and is re-derived after a restart from the source plus a REST
