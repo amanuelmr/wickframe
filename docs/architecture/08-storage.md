@@ -18,7 +18,7 @@ Types are logical: `uuid` = UUIDv7 (SQLite `BLOB(16)`, PostgreSQL `uuid`); `ms` 
 | Table | Columns | Keys and indexes |
 |---|---|---|
 | `data_sources` | `id uuid`, `connector text`, `name text`, `settings json`, `credentials enc NULL`, `enabled bool`, `created_at ms`, `updated_at ms` | PK `id` |
-| `instruments` | `id int`, `source_id uuid`, `symbol text`, `display text`, `kind text`, `base text`, `quote text`, `tick_size double`, `lot_size double`, `session text`, `timezone text`, `status text`, `meta json`, `updated_at ms` | PK `id`; UNIQUE `(source_id, symbol)`; index on `display` for search |
+| `instruments` | `id int`, `source text` (the source's slug, the part of an instrument key before `:`; becomes a reference to `data_sources` when that table exists), `symbol text`, `display text`, `kind text`, `base text`, `quote text`, `tick_size double`, `lot_size double`, `session text`, `timezone text`, `status text`, `meta json`, `updated_at ms` | PK `id`; UNIQUE `(source, symbol)`; index on `display` for search |
 | `candles` | `instrument_id int`, `tf smallint`, `t ms`, `o`, `h`, `l`, `c`, `v double`, `qv double NULL`, `n int NULL`, `rev smallint`, `derived bool` | **PK `(instrument_id, tf, t)`**; SQLite `WITHOUT ROWID` |
 | `candle_coverage` | `instrument_id`, `tf`, `from_t ms`, `to_t ms` | PK `(instrument_id, tf, from_t)`; non-overlapping ranges known complete |
 | `candle_gaps` | `id uuid`, `instrument_id`, `tf`, `from_t`, `to_t`, `reason text`, `status text`, `updated_at ms` | index `(instrument_id, tf, status)` |
