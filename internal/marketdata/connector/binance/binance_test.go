@@ -380,7 +380,7 @@ func TestStreamTranslatesTheFixtureInOrder(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	go func() {
-		done <- c.Stream(ctx, []marketdata.StreamSub{btc1m, {Symbol: "ETHUSDT", TF: marketdata.TF1h}}, sinkFunc(func(u marketdata.CandleUpdate) { updates <- u }))
+		done <- c.Stream(ctx, []marketdata.StreamSub{btc1m, {Symbol: "ETHUSDT", TF: marketdata.TF1h}}, nil, sinkFunc(func(u marketdata.CandleUpdate) { updates <- u }))
 	}()
 	var got []marketdata.CandleUpdate
 	for range 4 {
@@ -430,7 +430,7 @@ func runStream(t *testing.T, c *binance.Connector, subs []marketdata.StreamSub, 
 	defer stop()
 	updates := make(chan marketdata.CandleUpdate, want)
 	done := make(chan error, 1)
-	go func() { done <- c.Stream(ctx, subs, sinkFunc(func(u marketdata.CandleUpdate) { updates <- u })) }()
+	go func() { done <- c.Stream(ctx, subs, nil, sinkFunc(func(u marketdata.CandleUpdate) { updates <- u })) }()
 	var got []marketdata.CandleUpdate
 	for len(got) < want {
 		select {
@@ -473,7 +473,7 @@ func TestStreamSubscribesTheMaximumStreamsInPacedBatches(t *testing.T) {
 	if !slices.Equal(sizes, []int{200, 200, 200, 200, 200, 24}) {
 		t.Errorf("SUBSCRIBE batches of %v names, want [200 200 200 200 200 24]", sizes)
 	}
-	if err := c.Stream(t.Context(), make([]marketdata.StreamSub, 1025), nil); err == nil {
+	if err := c.Stream(t.Context(), make([]marketdata.StreamSub, 1025), nil, nil); err == nil {
 		t.Error("Stream of 1025 subscriptions succeeded")
 	}
 }
@@ -522,5 +522,102 @@ func TestInstrumentsReadPrecisionAndStatusFromExchangeInfo(t *testing.T) {
 	}
 	if want := []string{"showPermissionSets=false"}; !slices.Equal(src.requests, want) {
 		t.Errorf("requests = %q, want %q", src.requests, want)
+	}
+}
+
+type request struct {
+	Method string   `json:"method"`
+	Params []string `json:"params"`
+	ID     int      `json:"id"`
+}
+
+// requestServer accepts one client on /stream, acknowledges and passes on each
+// request it gets, and sends the client what the test puts on send.
+func requestServer(t *testing.T) (url string, got <-chan request, send chan<- string) {
+	t.Helper()
+	requests, outgoing := make(chan request, 16), make(chan string, 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow() //nolint:errcheck // test server
+		go func(ctx context.Context) {
+			for m := range outgoing {
+				if c.Write(ctx, websocket.MessageText, []byte(m)) != nil {
+					return
+				}
+			}
+		}(r.Context())
+		for {
+			_, data, err := c.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var req request
+			if json.Unmarshal(data, &req) != nil {
+				return
+			}
+			requests <- req
+			outgoing <- fmt.Sprintf(`{"result":null,"id":%d}`, req.ID)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), requests, outgoing
+}
+
+func TestStreamChangesSubscriptionsOnTheOpenConnection(t *testing.T) {
+	url, got, send := requestServer(t)
+	c := newConnector(&source{}, time.UnixMilli(t0), url)
+	eth1h := marketdata.StreamSub{Symbol: "ETHUSDT", TF: marketdata.TF1h}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	changes := make(chan []marketdata.StreamSub)
+	updates := make(chan marketdata.CandleUpdate, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Stream(ctx, []marketdata.StreamSub{btc1m}, changes, sinkFunc(func(u marketdata.CandleUpdate) { updates <- u }))
+	}()
+	next := func() request {
+		t.Helper()
+		select {
+		case r := <-got:
+			return r
+		case <-time.After(5 * time.Second):
+			t.Fatal("no request within 5s")
+		}
+		return request{}
+	}
+
+	first := next()
+	changes <- []marketdata.StreamSub{btc1m, eth1h}
+	second := next()
+	changes <- []marketdata.StreamSub{eth1h}
+	third := next()
+	want := []request{
+		{Method: "SUBSCRIBE", Params: []string{"btcusdt@kline_1m"}, ID: 1},
+		{Method: "SUBSCRIBE", Params: []string{"ethusdt@kline_1h"}, ID: 2},
+		{Method: "UNSUBSCRIBE", Params: []string{"btcusdt@kline_1m"}, ID: 3},
+	}
+	if diff := cmp.Diff(want, []request{first, second, third}); diff != "" {
+		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+
+	kline := `{"stream":%q,"data":{"e":"kline","k":{"t":%d,"o":"1","h":"1","l":"1","c":"1","v":"0","x":false}}}`
+	send <- fmt.Sprintf(kline, "btcusdt@kline_1m", t0) // late, after the unsubscribe
+	send <- fmt.Sprintf(kline, "ethusdt@kline_1h", t0)
+	select {
+	case u := <-updates:
+		if u.Sub != eth1h {
+			t.Errorf("got an update for %+v, want only ETHUSDT 1h after the change", u.Sub)
+		}
+	case err := <-done:
+		t.Fatalf("Stream returned %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no update within 5s")
+	}
+	stop()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Stream = %v, want context.Canceled", err)
 	}
 }

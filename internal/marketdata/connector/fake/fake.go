@@ -133,6 +133,25 @@ func (f *Connector) Instruments(ctx context.Context) ([]marketdata.Instrument, e
 	}}, nil
 }
 
+// start sets up the series of subs that have not streamed before.
+func (f *Connector) start(subs []marketdata.StreamSub) error {
+	for _, sub := range subs {
+		if _, ok := marketdata.BarLength(sub.TF); !ok {
+			return fmt.Errorf("fake connector does not stream timeframe %d", sub.TF)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, sub := range subs {
+		if f.series[sub] == nil {
+			d, _ := marketdata.BarLength(sub.TF)
+			length, now, p := d.Milliseconds(), f.clk.Now().UnixMilli(), f.sc.Price
+			f.series[sub] = &series{length: length, cur: bar{t: now - now%length, o: p, h: p, l: p, c: p}}
+		}
+	}
+	return nil
+}
+
 // History implements marketdata.Connector. The fake market's history is the
 // bars its streams have closed, with their corrections.
 func (f *Connector) History(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
@@ -154,21 +173,10 @@ func (f *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 
 // Stream implements marketdata.Connector. It returns nil when a scenario that
 // does not loop ends.
-func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sink marketdata.StreamSink) error {
-	for _, sub := range subs {
-		if _, ok := marketdata.BarLength(sub.TF); !ok {
-			return fmt.Errorf("fake connector does not stream timeframe %d", sub.TF)
-		}
+func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, changes <-chan []marketdata.StreamSub, sink marketdata.StreamSink) error {
+	if err := f.start(subs); err != nil {
+		return err
 	}
-	f.mu.Lock()
-	for _, sub := range subs {
-		if f.series[sub] == nil {
-			d, _ := marketdata.BarLength(sub.TF)
-			length, now, p := d.Milliseconds(), f.clk.Now().UnixMilli(), f.sc.Price
-			f.series[sub] = &series{length: length, cur: bar{t: now - now%length, o: p, h: p, l: p, c: p}}
-		}
-	}
-	f.mu.Unlock()
 	for {
 		if f.next == len(f.sc.Steps) {
 			if !f.sc.Loop || f.next == 0 {
@@ -177,10 +185,24 @@ func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sin
 			f.next = 0
 		}
 		step := f.sc.Steps[f.next]
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("fake stream: %w", ctx.Err())
-		case <-time.After(step.Wait):
+		timer := time.NewTimer(step.Wait)
+		for waiting := true; waiting; {
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return fmt.Errorf("fake stream: %w", ctx.Err())
+			case next, ok := <-changes:
+				if !ok {
+					changes = nil
+					continue
+				}
+				if err := f.start(next); err != nil {
+					return err
+				}
+				subs = next
+			case <-timer.C:
+				waiting = false
+			}
 		}
 		f.next++
 		if step.Kind == Disconnect {

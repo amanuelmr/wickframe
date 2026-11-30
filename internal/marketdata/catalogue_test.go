@@ -30,7 +30,7 @@ func (s *stubConnector) History(ctx context.Context, req marketdata.HistoryReque
 	return s.history(ctx, req)
 }
 
-func (s *stubConnector) Stream(context.Context, []marketdata.StreamSub, marketdata.StreamSink) error {
+func (s *stubConnector) Stream(context.Context, []marketdata.StreamSub, <-chan []marketdata.StreamSub, marketdata.StreamSink) error {
 	return nil
 }
 

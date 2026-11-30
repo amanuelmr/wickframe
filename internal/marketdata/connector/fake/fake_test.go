@@ -47,10 +47,10 @@ func TestScenarioPlaysExactlyForASeed(t *testing.T) {
 		r := &recorder{start: time.Now()}
 		subs := []marketdata.StreamSub{btc}
 
-		if err := f.Stream(t.Context(), subs, r); !errors.Is(err, ErrDisconnected) {
+		if err := f.Stream(t.Context(), subs, nil, r); !errors.Is(err, ErrDisconnected) {
 			t.Fatalf("first Stream = %v, want ErrDisconnected", err)
 		}
-		if err := f.Stream(t.Context(), subs, r); err != nil {
+		if err := f.Stream(t.Context(), subs, nil, r); err != nil {
 			t.Fatalf("second Stream = %v, want nil at the end of the scenario", err)
 		}
 
@@ -80,7 +80,7 @@ func TestDemoRunsUntilCancelled(t *testing.T) {
 		defer cancel()
 		r := &recorder{start: time.Now()}
 
-		err := New(Demo(), clock.System{}).Stream(ctx, []marketdata.StreamSub{btc}, r)
+		err := New(Demo(), clock.System{}).Stream(ctx, []marketdata.StreamSub{btc}, nil, r)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Stream = %v, want context.DeadlineExceeded", err)
 		}

@@ -153,7 +153,7 @@ func checkStream(t *testing.T, f Fixture) {
 	defer cancel()
 	updates := make(sink)
 	done := make(chan error, 1)
-	go func() { done <- c.Stream(ctx, []marketdata.StreamSub{f.Stream}, updates) }()
+	go func() { done <- c.Stream(ctx, []marketdata.StreamSub{f.Stream}, nil, updates) }()
 
 	formed := map[int64]bool{}
 	closed := map[int64]bool{}
