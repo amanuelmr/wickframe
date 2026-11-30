@@ -28,17 +28,17 @@ const (
 // updates.
 type Gateway struct {
 	hub         *bus.Hub[marketdata.CandleUpdate]
-	instruments map[string]int32
+	instruments marketdata.InstrumentRepository
 	lastClosedT func(context.Context, int32, marketdata.Timeframe) (int64, error)
 	conns       sync.WaitGroup
 }
 
-// New returns a Gateway that resolves instrument keys such as "fake:DEMO" to
-// instrument IDs with instruments, and reads the open time of a series' newest
-// stored candle with lastClosedT.
+// New returns a Gateway that resolves instrument keys such as "fake:DEMO" in
+// the catalogue, and reads the open time of a series' newest stored candle with
+// lastClosedT.
 func New(
 	hub *bus.Hub[marketdata.CandleUpdate],
-	instruments map[string]int32,
+	instruments marketdata.InstrumentRepository,
 	lastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error),
 ) *Gateway {
 	return &Gateway{hub: hub, instruments: instruments, lastClosedT: lastClosedT}
@@ -100,11 +100,16 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			_ = send(conn, c, problem{"error", m.ID, m.Sub, "invalid_message", "only subscribe to the candles channel is supported"})
 			continue
 		}
-		id, ok := g.instruments[m.Instrument]
-		if !ok {
+		in, err := g.instrument(conn, m.Instrument)
+		if errors.Is(err, marketdata.ErrNotFound) {
 			_ = send(conn, c, problem{"error", m.ID, m.Sub, "unknown_instrument", "unknown instrument " + m.Instrument})
 			continue
 		}
+		if err != nil {
+			_ = c.Close(websocket.StatusInternalError, "could not read the instrument catalogue")
+			return
+		}
+		id := in.ID
 		tf, ok := marketdata.ParseTimeframe(m.TF)
 		if !ok {
 			_ = send(conn, c, problem{"error", m.ID, m.Sub, "invalid_message", "unknown timeframe " + m.TF})
@@ -137,6 +142,14 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			}
 		})
 	}
+}
+
+func (g *Gateway) instrument(ctx context.Context, key string) (marketdata.Instrument, error) {
+	source, symbol, ok := marketdata.ParseInstrumentKey(key)
+	if !ok {
+		return marketdata.Instrument{}, marketdata.ErrNotFound
+	}
+	return g.instruments.Instrument(ctx, source, symbol)
 }
 
 func send(ctx context.Context, c *websocket.Conn, msg any) error {

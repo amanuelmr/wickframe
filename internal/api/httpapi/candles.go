@@ -4,7 +4,7 @@ package httpapi
 
 import (
 	"context"
-	"log/slog"
+	"errors"
 	"math"
 	"net/http"
 
@@ -42,19 +42,19 @@ type bar struct {
 	Rev int16   `json:"rev" doc:"Revision; a correction has a higher one."`
 }
 
-func registerCandles(api huma.API, repo marketdata.CandleRepository, instruments map[string]int32, log *slog.Logger) {
+func registerCandles(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "getCandles",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/candles",
 		Summary:     "Candle history",
-		Description: "Returns stored closed bars, paged backwards in time with nextTo.",
+		Description: "Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.",
 		Tags:        []string{"Candles"},
-		Errors:      []int{http.StatusNotFound, http.StatusUnprocessableEntity},
+		Errors:      []int{http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusBadGateway},
 	}, func(ctx context.Context, in *candlesInput) (*candlesOutput, error) {
-		id, ok := instruments[in.Instrument]
-		if !ok {
-			return nil, huma.Error404NotFound("unknown instrument " + in.Instrument)
+		instrument, err := instrumentByKey(ctx, s, in.Instrument)
+		if err != nil {
+			return nil, err
 		}
 		tf, _ := marketdata.ParseTimeframe(in.TF) // validated by the enum
 		end := int64(math.MaxInt64)
@@ -62,11 +62,13 @@ func registerCandles(api huma.API, repo marketdata.CandleRepository, instruments
 			end = in.To + 1
 		}
 		// One bar more than asked for tells whether older bars remain.
-		cs, err := repo.Candles(ctx, marketdata.CandleRange{
-			InstrumentID: id, TF: tf, From: in.From, To: end, Limit: in.Limit + 1,
-		})
+		cs, err := s.History.Candles(ctx, instrument, tf, marketdata.Range{From: in.From, To: end}, in.Limit+1)
+		if source := (*marketdata.SourceError)(nil); errors.As(err, &source) {
+			s.Log.WarnContext(ctx, "load history from the source", logx.KeyErr, err)
+			return nil, huma.Error502BadGateway("source " + source.Source + " failed")
+		}
 		if err != nil {
-			log.ErrorContext(ctx, "read candles", logx.KeyErr, err)
+			s.Log.ErrorContext(ctx, "read candles", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
 		}
 		out := &candlesOutput{}

@@ -11,18 +11,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 )
 
-// serve returns a handler for the API over a store holding storetest bars 0
-// to 9 of instrument test:X.
-func serve(t *testing.T) http.Handler {
+// newStore returns a store whose catalogue holds test:X, with storetest bars 0
+// to 9, and src:Y, which has no bars.
+func newStore(t *testing.T) *sqlite.Store {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "wickframe.db"))
 	if err != nil {
@@ -32,19 +34,42 @@ func serve(t *testing.T) http.Handler {
 	if err := store.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	listed := []marketdata.Instrument{
+		{Source: "test", Symbol: "X", Display: "X/USD", Kind: marketdata.KindCryptoSpot, Base: "X", Quote: "USD", TickSize: 0.01, LotSize: 0.1, Session: "24x7", Timezone: "UTC", Status: marketdata.StatusActive},
+		{Source: "src", Symbol: "Y", Display: "Y/USD", Kind: marketdata.KindCryptoSpot, Base: "Y", Quote: "USD", TickSize: 0.01, LotSize: 0.1, Session: "24x7", Timezone: "UTC", Status: marketdata.StatusActive},
+	}
+	if err := store.UpsertInstruments(t.Context(), listed); err != nil {
+		t.Fatal(err)
+	}
+	x, err := store.Instrument(t.Context(), "test", "X")
+	if err != nil {
+		t.Fatal(err)
+	}
 	bars := make([]marketdata.Candle, 10)
 	for i := range bars {
 		bars[i] = storetest.Bar(int64(i))
+		bars[i].InstrumentID = x.ID
 	}
 	if err := store.UpsertCandles(t.Context(), bars); err != nil {
 		t.Fatal(err)
 	}
-	return handler(store)
+	return store
 }
 
-func handler(repo marketdata.CandleRepository) http.Handler {
+// serve returns a handler for the API over newStore, with no sources.
+func serve(t *testing.T) http.Handler {
+	t.Helper()
+	store := newStore(t)
+	return handler(store, store, nil)
+}
+
+func handler(candles marketdata.CandleRepository, store *sqlite.Store, connectors map[string]marketdata.Connector) http.Handler {
 	mux := http.NewServeMux()
-	New(mux, repo, map[string]int32{"test:X": 42}, slog.New(slog.DiscardHandler))
+	New(mux, Services{
+		Instruments: store,
+		History:     marketdata.NewHistory(candles, store, clock.System{}, connectors),
+		Log:         slog.New(slog.DiscardHandler),
+	})
 	return mux
 }
 
@@ -131,8 +156,16 @@ func (failingRepo) Candles(context.Context, marketdata.CandleRange) ([]marketdat
 	return nil, errors.New("disk I/O error at /secret/path")
 }
 
+// failingSource is a connector whose History always fails.
+type failingSource struct{ marketdata.Connector }
+
+func (failingSource) History(context.Context, marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+	return nil, errors.New("dial tcp: connection refused")
+}
+
 func TestCandlesErrorsAreProblemDetails(t *testing.T) {
-	h := serve(t)
+	store := newStore(t)
+	h := handler(store, store, nil)
 	for _, tt := range []struct {
 		h          http.Handler
 		query      string
@@ -146,7 +179,8 @@ func TestCandlesErrorsAreProblemDetails(t *testing.T) {
 		{h, "instrument=test:X&tf=7m", 422, "urn:wickframe:problem:validation-error", true},
 		{h, "instrument=test:X", 422, "urn:wickframe:problem:validation-error", true},
 		{h, "instrument=test:X&tf=1h&to=soon", 422, "urn:wickframe:problem:validation-error", true},
-		{handler(failingRepo{}), "instrument=test:X&tf=1h", 500, "urn:wickframe:problem:internal-error", false},
+		{handler(failingRepo{}, store, nil), "instrument=test:X&tf=1h", 500, "urn:wickframe:problem:internal-error", false},
+		{handler(store, store, map[string]marketdata.Connector{"src": failingSource{}}), "instrument=src:Y&tf=1h", 502, "urn:wickframe:problem:source-error", true},
 	} {
 		rec := get(t, tt.h, tt.query)
 		var p Problem
@@ -155,6 +189,9 @@ func TestCandlesErrorsAreProblemDetails(t *testing.T) {
 		}
 		if rec.Code != tt.status || p.Status != tt.status || p.Type != tt.typ || (p.Detail != "") != tt.withDetail {
 			t.Errorf("?%s = %d %s, want %d with type %s", tt.query, rec.Code, rec.Body, tt.status, tt.typ)
+		}
+		if body := rec.Body.String(); strings.Contains(body, "/secret/path") || strings.Contains(body, "refused") {
+			t.Errorf("?%s leaks the cause: %s", tt.query, body)
 		}
 		if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
 			t.Errorf("?%s Content-Type = %q", tt.query, ct)

@@ -4,6 +4,8 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -11,11 +13,20 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
+
+// Services are what the API's operations use. The zero value is enough to
+// generate the OpenAPI document.
+type Services struct {
+	Instruments marketdata.InstrumentRepository
+	History     *marketdata.History
+	Log         *slog.Logger
+}
 
 // New registers the API's operations on mux and returns the API, whose
 // OpenAPI document is also served at /api/v1/openapi.json.
-func New(mux *http.ServeMux, candles marketdata.CandleRepository, instruments map[string]int32, log *slog.Logger) huma.API {
+func New(mux *http.ServeMux, s Services) huma.API {
 	config := huma.DefaultConfig("Wickframe API", "1")
 	config.OpenAPIPath = "/api/v1/openapi"
 	config.DocsPath = ""
@@ -23,13 +34,13 @@ func New(mux *http.ServeMux, candles marketdata.CandleRepository, instruments ma
 	// The default hook adds a $schema field to every response body.
 	config.CreateHooks = nil
 	api := humago.New(mux, config)
-	registerCandles(api, candles, instruments, log)
+	registerCandles(api, s)
 	return api
 }
 
 // Problem is an RFC 9457 Problem Details error response.
 type Problem struct {
-	Type   string              `json:"type" doc:"Stable identifier of the problem; clients branch on it, never on title or detail." enum:"about:blank,urn:wickframe:problem:bad-request,urn:wickframe:problem:not-found,urn:wickframe:problem:validation-error,urn:wickframe:problem:internal-error"`
+	Type   string              `json:"type" doc:"Stable identifier of the problem; clients branch on it, never on title or detail." enum:"about:blank,urn:wickframe:problem:bad-request,urn:wickframe:problem:not-found,urn:wickframe:problem:validation-error,urn:wickframe:problem:internal-error,urn:wickframe:problem:source-error"`
 	Title  string              `json:"title"`
 	Status int                 `json:"status"`
 	Detail string              `json:"detail,omitempty"`
@@ -49,6 +60,7 @@ var problemTypes = map[int]string{
 	http.StatusNotFound:            "urn:wickframe:problem:not-found",
 	http.StatusUnprocessableEntity: "urn:wickframe:problem:validation-error",
 	http.StatusInternalServerError: "urn:wickframe:problem:internal-error",
+	http.StatusBadGateway:          "urn:wickframe:problem:source-error",
 }
 
 func init() {
@@ -58,7 +70,7 @@ func init() {
 		if t, ok := problemTypes[status]; ok {
 			p.Type = t
 		}
-		if status >= http.StatusInternalServerError {
+		if status == http.StatusInternalServerError {
 			// Never leak internals; the handler logs the cause.
 			p.Detail = ""
 		}
@@ -71,4 +83,22 @@ func init() {
 		}
 		return p
 	}
+}
+
+// instrumentByKey returns the instrument with a key, or a problem: 404 for an
+// unknown key and 500 for a store failure.
+func instrumentByKey(ctx context.Context, s Services, key string) (marketdata.Instrument, error) {
+	source, symbol, ok := marketdata.ParseInstrumentKey(key)
+	if !ok {
+		return marketdata.Instrument{}, huma.Error404NotFound("unknown instrument " + key)
+	}
+	in, err := s.Instruments.Instrument(ctx, source, symbol)
+	if errors.Is(err, marketdata.ErrNotFound) {
+		return marketdata.Instrument{}, huma.Error404NotFound("unknown instrument " + key)
+	}
+	if err != nil {
+		s.Log.ErrorContext(ctx, "read instrument", logx.KeyErr, err)
+		return marketdata.Instrument{}, huma.Error500InternalServerError("")
+	}
+	return in, nil
 }

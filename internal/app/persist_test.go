@@ -58,7 +58,7 @@ func TestClosedBarsFromTheFakeConnectorAreStoredAcrossARestart(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- persister.Run(ctx) }()
 
-		r := &recorder{publisher: publisher{hub, demoID, slog.New(slog.DiscardHandler)}}
+		r := &recorder{publisher: publisher{hub, map[string]int32{"DEMO": demoID}, slog.New(slog.DiscardHandler)}}
 		_ = conn.Stream(t.Context(), []marketdata.StreamSub{demo}, r)
 		cancel()
 		if err := <-done; err != nil {

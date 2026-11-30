@@ -28,11 +28,8 @@ import (
 // DefaultAddr is where serve listens unless told otherwise.
 const DefaultAddr = "127.0.0.1:7317"
 
-// The fake connector's demo market is the only instrument for now.
-const (
-	demoKey = "fake:DEMO"
-	demoID  = 1
-)
+// fakeSource is the slug of the fake connector's source, the only one for now.
+const fakeSource = "fake"
 
 const shutdownTimeout = 30 * time.Second
 
@@ -53,22 +50,40 @@ func Run(ctx context.Context, ln net.Listener, dataDir string, log *slog.Logger)
 	}
 
 	clk := clock.System{}
-	hub := bus.New[marketdata.CandleUpdate]()
-	persister := marketdata.NewPersister(store, hub, marketdata.Series{InstrumentID: demoID, TF: marketdata.TF1m})
 	connector := fake.New(fake.Demo(), clk)
-	instruments := map[string]int32{demoKey: demoID}
-	gateway := ws.New(hub, instruments, store.LastCandleT)
+	diff, err := marketdata.SyncCatalogue(ctx, store, fakeSource, connector)
+	if err != nil {
+		return err
+	}
+	log.Info("synced the instrument catalogue", "source", fakeSource, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
+	listed, err := store.SourceInstruments(ctx, fakeSource)
+	if err != nil {
+		return err
+	}
+	ids := make(map[string]int32, len(listed))
+	for _, in := range listed {
+		ids[in.Symbol] = in.ID
+	}
+	subs := marketdata.StreamSubs(listed, marketdata.TF1m)
+	series := make([]marketdata.Series, len(subs))
+	for i, sub := range subs {
+		series[i] = marketdata.Series{InstrumentID: ids[sub.Symbol], TF: sub.TF}
+	}
+
+	hub := bus.New[marketdata.CandleUpdate]()
+	persister := marketdata.NewPersister(store, hub, series...)
+	history := marketdata.NewHistory(store, store, clk, map[string]marketdata.Connector{fakeSource: connector})
+	gateway := ws.New(hub, store, store.LastCandleT)
 
 	mux := http.NewServeMux()
-	httpapi.New(mux, store, instruments, log)
+	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Log: log})
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
 
-	subs := []marketdata.StreamSub{{Symbol: "DEMO", TF: marketdata.TF1m}}
 	return supervise.New(log, clk,
 		supervise.Child{Name: "persister", Run: persister.Run},
 		supervise.Child{Name: "connector", Run: func(ctx context.Context) error {
-			return connector.Stream(ctx, subs, publisher{hub, demoID, log}) //nolint:wrapcheck // the supervisor logs it with the child's name
+			return connector.Stream(ctx, subs, publisher{hub, ids, log}) //nolint:wrapcheck // the supervisor logs it with the child's name
 		}},
 		supervise.Child{Name: "http", Run: func(ctx context.Context) error {
 			return serveHTTP(ctx, ln, mux, gateway)
@@ -78,9 +93,9 @@ func Run(ctx context.Context, ln net.Listener, dataDir string, log *slog.Logger)
 
 // publisher validates a connector's updates and publishes the valid ones.
 type publisher struct {
-	hub          *bus.Hub[marketdata.CandleUpdate]
-	instrumentID int32
-	log          *slog.Logger
+	hub *bus.Hub[marketdata.CandleUpdate]
+	ids map[string]int32 // instrument IDs by symbol
+	log *slog.Logger
 }
 
 func (p publisher) Candle(u marketdata.CandleUpdate) {
@@ -88,7 +103,7 @@ func (p publisher) Candle(u marketdata.CandleUpdate) {
 		p.log.Warn("dropped an invalid candle update", logx.KeyErr, err, "symbol", u.Sub.Symbol, "tf", u.Sub.TF.String(), "update", u)
 		return
 	}
-	topic := marketdata.CandleTopic(p.instrumentID, u.Sub.TF)
+	topic := marketdata.CandleTopic(p.ids[u.Sub.Symbol], u.Sub.TF)
 	if u.Closed {
 		p.hub.Publish(topic, u)
 	} else {
@@ -121,7 +136,7 @@ func serveHTTP(ctx context.Context, ln net.Listener, h http.Handler, gateway *ws
 
 // OpenAPI returns the HTTP API's OpenAPI document as YAML.
 func OpenAPI() ([]byte, error) {
-	doc, err := httpapi.New(http.NewServeMux(), nil, nil, nil).OpenAPI().YAML()
+	doc, err := httpapi.New(http.NewServeMux(), httpapi.Services{}).OpenAPI().YAML()
 	if err != nil {
 		return nil, fmt.Errorf("openapi: %w", err)
 	}

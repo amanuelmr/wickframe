@@ -25,6 +25,9 @@ import (
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 )
 
+// demoID is fake:DEMO's ID: the first instrument a new store holds.
+const demoID = 1
+
 func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -131,7 +134,7 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	s := hub.Subscribe(marketdata.CandleTopic(demoID, marketdata.TF1m))
 	defer s.Close()
 	var logs bytes.Buffer
-	p := publisher{hub, demoID, slog.New(slog.NewTextHandler(&logs, nil))}
+	p := publisher{hub, map[string]int32{"DEMO": demoID}, slog.New(slog.NewTextHandler(&logs, nil))}
 	sub := marketdata.StreamSub{Symbol: "DEMO", TF: marketdata.TF1m}
 
 	p.Candle(marketdata.CandleUpdate{Sub: sub, T: 0, O: 1, H: 2, L: 1, C: 2, Closed: true})
