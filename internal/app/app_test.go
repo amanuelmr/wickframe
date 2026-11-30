@@ -144,6 +144,8 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	hub := bus.New[marketdata.CandleUpdate]()
 	s := hub.Subscribe(marketdata.CandleTopic(demoID, marketdata.TF1m))
 	defer s.Close()
+	closed := hub.SubscribeLossless(marketdata.ClosedTopic)
+	defer closed.Close()
 	var logs bytes.Buffer
 	p := publisher{hub, map[string]int32{"DEMO": demoID}, slog.New(slog.NewTextHandler(&logs, nil))}
 	sub := marketdata.StreamSub{Symbol: "DEMO", TF: marketdata.TF1m}
@@ -164,6 +166,13 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	}
 	if want := []int64{0, 60_000}; !slices.Equal(got, want) {
 		t.Errorf("published bar times %v, want %v", got, want)
+	}
+	u, err := closed.Next(ctx)
+	if err != nil || u.T != 0 || u.InstrumentID != demoID {
+		t.Errorf("closed topic got %+v, %v; want bar 0 of instrument %d", u, err, demoID)
+	}
+	if u, err := closed.Next(ctx); err == nil {
+		t.Errorf("closed topic got a second update %+v, want only the closed bar", u)
 	}
 	if !strings.Contains(logs.String(), "level=WARN msg=\"dropped an invalid candle update\" err=\"high and low do not contain open and close\"") {
 		t.Errorf("missing the warning for the invalid update, logs:\n%s", logs.String())

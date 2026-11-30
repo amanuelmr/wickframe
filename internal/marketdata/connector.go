@@ -105,6 +105,7 @@ type StreamSink interface {
 // CandleUpdate is a forming or closed candle from a source. A closed candle
 // sent again with a higher Rev is a correction.
 type CandleUpdate struct {
+	InstrumentID  int32 // set by the core; connectors leave it zero
 	Sub           StreamSub
 	T             int64 // open time, Unix ms UTC
 	O, H, L, C, V float64
