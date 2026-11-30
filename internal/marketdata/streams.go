@@ -66,8 +66,12 @@ func NewStreams(c Connector, sink StreamSink, clk clock.Clock, log *slog.Logger)
 
 // Acquire adds a user of an instrument's series and returns the function that
 // removes it. The first user starts the series; Linger after the last one
-// leaves, it stops.
+// leaves, it stops. Instruments that are not active are never streamed: they
+// send nothing, and a connection carrying only those would be taken for dead.
 func (s *Streams) Acquire(in Instrument, tf Timeframe) (release func()) {
+	if in.Status != StatusActive {
+		return func() {}
+	}
 	sub := StreamSub{Symbol: in.Symbol, TF: tf}
 	s.mu.Lock()
 	defer s.mu.Unlock()

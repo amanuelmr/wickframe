@@ -93,14 +93,3 @@ func TestSyncCatalogueStoresNothingWhenTheSourceFails(t *testing.T) {
 		t.Errorf("stored %d instruments, want none", len(got))
 	}
 }
-
-func TestStreamSubsSkipsInstrumentsThatDoNotTrade(t *testing.T) {
-	got := marketdata.StreamSubs([]marketdata.Instrument{
-		listed("AAA", 1, marketdata.StatusActive), listed("BBB", 1, marketdata.StatusHalted),
-		listed("CCC", 1, marketdata.StatusDelisted), listed("DDD", 1, marketdata.StatusActive),
-	}, marketdata.TF1m)
-	want := []marketdata.StreamSub{{Symbol: "AAA", TF: marketdata.TF1m}, {Symbol: "DDD", TF: marketdata.TF1m}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("subs (-want +got):\n%s", diff)
-	}
-}

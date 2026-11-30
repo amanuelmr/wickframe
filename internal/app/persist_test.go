@@ -24,6 +24,7 @@ type recorder struct {
 }
 
 func (r *recorder) Candle(u marketdata.CandleUpdate) {
+	u.InstrumentID = demoID // what Streams sets for a streamed series
 	if u.Closed {
 		r.closed = append(r.closed, u)
 	}
@@ -58,7 +59,7 @@ func TestClosedBarsFromTheFakeConnectorAreStoredAcrossARestart(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- persister.Run(ctx) }()
 
-		r := &recorder{publisher: publisher{hub, map[string]int32{"DEMO": demoID}, slog.New(slog.DiscardHandler)}}
+		r := &recorder{publisher: publisher{hub, slog.New(slog.DiscardHandler)}}
 		_ = conn.Stream(t.Context(), []marketdata.StreamSub{demo}, nil, r)
 		cancel()
 		if err := <-done; err != nil {
