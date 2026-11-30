@@ -53,7 +53,7 @@ func (c *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, sin
 	}
 
 	for {
-		rctx, cancel := context.WithTimeout(ctx, silenceTimeout)
+		rctx, cancel := context.WithTimeout(ctx, c.silence)
 		_, data, err := conn.Read(rctx)
 		cancel()
 		if err != nil {

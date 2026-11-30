@@ -480,3 +480,15 @@ func TestStreamEndsWhenASubscribeFails(t *testing.T) {
 		t.Errorf("Stream = %v, want Binance's subscribe error", err)
 	}
 }
+
+func TestStreamEndsWhenTheServerGoesQuiet(t *testing.T) {
+	url, _ := streamServer(t, streamScript{streams: []string{"btcusdt@kline_1m"}, then: fixtureLines(t)[:1]})
+	c := binance.New(binance.Options{StreamURL: url, SilenceTimeout: 200 * time.Millisecond})
+	got, err := runStream(t, c, []marketdata.StreamSub{btc1m}, 2)
+	if len(got) != 1 || err == nil || errors.Is(err, context.Canceled) {
+		t.Fatalf("Stream = %d updates, %v; want 1 update, then an error for the silence", len(got), err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Stream = %v, want the read deadline's error", err)
+	}
+}
