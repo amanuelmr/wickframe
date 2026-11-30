@@ -69,9 +69,9 @@ func startPostgres(t *testing.T) func(t *testing.T) string {
 	}
 }
 
-func TestCandleContract(t *testing.T) {
+func TestContract(t *testing.T) {
 	newDatabase := startPostgres(t)
-	storetest.TestCandles(t, func(t *testing.T) marketdata.CandleRepository {
+	newStore := func(t *testing.T) *postgres.Store {
 		s, err := postgres.Open(t.Context(), newDatabase(t))
 		if err != nil {
 			t.Fatal(err)
@@ -81,5 +81,14 @@ func TestCandleContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		return s
+	}
+	t.Run("candles", func(t *testing.T) {
+		storetest.TestCandles(t, func(t *testing.T) marketdata.CandleRepository { return newStore(t) })
+	})
+	t.Run("instruments", func(t *testing.T) {
+		storetest.TestInstruments(t, func(t *testing.T) marketdata.InstrumentRepository { return newStore(t) })
+	})
+	t.Run("coverage", func(t *testing.T) {
+		storetest.TestCoverage(t, func(t *testing.T) marketdata.CoverageRepository { return newStore(t) })
 	})
 }

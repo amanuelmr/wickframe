@@ -18,3 +18,26 @@ type Candle struct {
 	Rev          int16
 	Derived      bool
 }
+
+type CandleCoverage struct {
+	InstrumentID int32
+	Tf           int16
+	FromT        int64
+	ToT          int64
+}
+
+type Instrument struct {
+	ID        int32
+	Source    string
+	Symbol    string
+	Display   string
+	Kind      string
+	Base      string
+	Quote     string
+	TickSize  float64
+	LotSize   float64
+	Session   string
+	Timezone  string
+	Status    string
+	UpdatedAt int64
+}
