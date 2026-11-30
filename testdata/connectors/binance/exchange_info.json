@@ -1,0 +1,46 @@
+{
+  "timezone": "UTC",
+  "serverTime": 1767225600000,
+  "rateLimits": [
+    {"rateLimitType": "REQUEST_WEIGHT", "interval": "MINUTE", "intervalNum": 1, "limit": 6000},
+    {"rateLimitType": "ORDERS", "interval": "SECOND", "intervalNum": 10, "limit": 100},
+    {"rateLimitType": "RAW_REQUESTS", "interval": "MINUTE", "intervalNum": 5, "limit": 300000}
+  ],
+  "exchangeFilters": [],
+  "symbols": [
+    {
+      "symbol": "BTCUSDT", "status": "TRADING", "baseAsset": "BTC", "baseAssetPrecision": 8,
+      "quoteAsset": "USDT", "quotePrecision": 8, "quoteAssetPrecision": 8,
+      "orderTypes": ["LIMIT", "MARKET"], "icebergAllowed": true, "ocoAllowed": true,
+      "isSpotTradingAllowed": true, "isMarginTradingAllowed": false,
+      "filters": [
+        {"filterType": "PRICE_FILTER", "minPrice": "0.01000000", "maxPrice": "1000000.00000000", "tickSize": "0.01000000"},
+        {"filterType": "LOT_SIZE", "minQty": "0.00001000", "maxQty": "9000.00000000", "stepSize": "0.00001000"},
+        {"filterType": "NOTIONAL", "minNotional": "5.00000000", "applyMinToMarket": true, "maxNotional": "9000000.00000000", "applyMaxToMarket": false, "avgPriceMins": 5}
+      ],
+      "permissions": []
+    },
+    {
+      "symbol": "ETHBTC", "status": "HALT", "baseAsset": "ETH", "baseAssetPrecision": 8,
+      "quoteAsset": "BTC", "quotePrecision": 8, "quoteAssetPrecision": 8,
+      "orderTypes": ["LIMIT"], "icebergAllowed": true, "ocoAllowed": true,
+      "isSpotTradingAllowed": true, "isMarginTradingAllowed": false,
+      "filters": [
+        {"filterType": "PRICE_FILTER", "minPrice": "0.00001000", "maxPrice": "922327.00000000", "tickSize": "0.00001000"},
+        {"filterType": "LOT_SIZE", "minQty": "0.00010000", "maxQty": "100000.00000000", "stepSize": "0.00010000"}
+      ],
+      "permissions": []
+    },
+    {
+      "symbol": "OLDUSDT", "status": "BREAK", "baseAsset": "OLD", "baseAssetPrecision": 8,
+      "quoteAsset": "USDT", "quotePrecision": 8, "quoteAssetPrecision": 8,
+      "orderTypes": ["LIMIT"], "icebergAllowed": false, "ocoAllowed": false,
+      "isSpotTradingAllowed": false, "isMarginTradingAllowed": false,
+      "filters": [
+        {"filterType": "PRICE_FILTER", "minPrice": "0.00010000", "maxPrice": "1000.00000000", "tickSize": "0.00010000"},
+        {"filterType": "LOT_SIZE", "minQty": "1.00000000", "maxQty": "9000000.00000000", "stepSize": "1.00000000"}
+      ],
+      "permissions": []
+    }
+  ]
+}

@@ -112,6 +112,18 @@ func (f *Connector) Info() marketdata.ConnectorInfo {
 	}
 }
 
+// Instruments implements marketdata.Connector. The fake market has one
+// instrument, DEMO; its prices have two decimals and its volumes four.
+func (f *Connector) Instruments(ctx context.Context) ([]marketdata.Instrument, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fake instruments: %w", err)
+	}
+	return []marketdata.Instrument{{
+		Symbol: "DEMO", Display: "DEMO/USD", Kind: marketdata.KindCryptoSpot, Base: "DEMO", Quote: "USD",
+		TickSize: 0.01, LotSize: 0.0001, Session: "24x7", Timezone: "UTC", Status: marketdata.StatusActive,
+	}}, nil
+}
+
 // History implements marketdata.Connector. The fake market's history is the
 // bars its streams have closed, with their corrections.
 func (f *Connector) History(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {

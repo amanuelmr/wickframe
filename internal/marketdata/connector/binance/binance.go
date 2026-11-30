@@ -124,13 +124,70 @@ func (c *Connector) Info() marketdata.ConnectorInfo {
 }
 
 const (
-	klinesWeight    = 2
-	maxAttempts     = 5
-	maxResponseSize = 4 << 20
-	defaultBan      = 2 * time.Minute // Binance's shortest ban
+	klinesWeight       = 2
+	exchangeInfoWeight = 20
+	maxAttempts        = 5
+	maxKlinesSize      = 4 << 20
+	// The full exchangeInfo is about 7 MB without permission sets.
+	maxExchangeInfoSize = 32 << 20
+	defaultBan          = 2 * time.Minute // Binance's shortest ban
 )
 
 var limitBackoff = retry.Backoff{Base: time.Second, Max: 5 * time.Minute}
+
+// Instruments implements marketdata.Connector. Binance lists delisted pairs
+// with status BREAK.
+func (c *Connector) Instruments(ctx context.Context) ([]marketdata.Instrument, error) {
+	body, err := c.get(ctx, "/api/v3/exchangeInfo", url.Values{"showPermissionSets": {"false"}}, exchangeInfoWeight, maxExchangeInfoSize)
+	if err != nil {
+		return nil, fmt.Errorf("binance instruments: %w", err)
+	}
+	var info exchangeInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		return nil, fmt.Errorf("binance instruments: %w", err)
+	}
+	out := make([]marketdata.Instrument, 0, len(info.Symbols))
+	for _, s := range info.Symbols {
+		in := marketdata.Instrument{
+			Symbol: s.Symbol, Display: s.BaseAsset + "/" + s.QuoteAsset, Kind: marketdata.KindCryptoSpot,
+			Base: s.BaseAsset, Quote: s.QuoteAsset, Session: "24x7", Timezone: "UTC", Status: marketdata.StatusHalted,
+		}
+		switch s.Status {
+		case "TRADING":
+			in.Status = marketdata.StatusActive
+		case "BREAK":
+			in.Status = marketdata.StatusDelisted
+		}
+		var tick, step string
+		for _, f := range s.Filters {
+			switch f.FilterType {
+			case "PRICE_FILTER":
+				tick = f.TickSize
+			case "LOT_SIZE":
+				step = f.StepSize
+			}
+		}
+		if err := parseDecimals([]string{tick, step}, &in.TickSize, &in.LotSize); err != nil {
+			return nil, fmt.Errorf("binance instruments %s: %w", s.Symbol, err)
+		}
+		out = append(out, in)
+	}
+	return out, nil
+}
+
+type exchangeInfo struct {
+	Symbols []struct {
+		Symbol     string `json:"symbol"`
+		Status     string `json:"status"`
+		BaseAsset  string `json:"baseAsset"`
+		QuoteAsset string `json:"quoteAsset"`
+		Filters    []struct {
+			FilterType string `json:"filterType"`
+			TickSize   string `json:"tickSize"`
+			StepSize   string `json:"stepSize"`
+		} `json:"filters"`
+	} `json:"symbols"`
+}
 
 // History implements marketdata.Connector.
 func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
@@ -147,7 +204,7 @@ func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 			"endTime": {strconv.FormatInt(req.To-1, 10)},
 			"limit":   {strconv.Itoa(limits.MaxBarsPerRequest)},
 		}
-		body, err := c.get(ctx, "/api/v3/klines", q, klinesWeight)
+		body, err := c.get(ctx, "/api/v3/klines", q, klinesWeight, maxKlinesSize)
 		if err != nil {
 			return nil, fmt.Errorf("binance history %s %s: %w", req.Symbol, interval, err)
 		}
@@ -173,7 +230,7 @@ func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 // get sends a weighted GET to the REST host. A 429 pauses every request to
 // the host for its Retry-After, then this one is sent again; a 418 refuses
 // every request until the ban ends.
-func (c *Connector) get(ctx context.Context, path string, q url.Values, weight int) ([]byte, error) {
+func (c *Connector) get(ctx context.Context, path string, q url.Values, weight int, maxSize int64) ([]byte, error) {
 	for attempt := 1; ; attempt++ {
 		if err := c.weight.Reserve(ctx, weight); err != nil {
 			return nil, err //nolint:wrapcheck // the caller adds the request
@@ -186,7 +243,7 @@ func (c *Connector) get(ctx context.Context, path string, q url.Values, weight i
 		if err != nil {
 			return nil, fmt.Errorf("send request: %w", err)
 		}
-		body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseSize))
+		body, err := io.ReadAll(io.LimitReader(res.Body, maxSize))
 		_ = res.Body.Close()
 		if err != nil {
 			return nil, fmt.Errorf("read response: %w", err)
