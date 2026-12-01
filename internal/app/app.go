@@ -42,6 +42,10 @@ type Options struct {
 // data from the enabled sources. Closed candles of streamed series are stored
 // in a SQLite database in the data directory.
 func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
+	names, err := newSite(opts.PublicURL, ln.Addr())
+	if err != nil {
+		return err
+	}
 	clk := clock.System{}
 	limiters := marketdata.NewHostLimiters(clk)
 	connectors := make(map[string]marketdata.Connector, len(opts.Sources))
@@ -83,12 +87,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return func() {}
 	}
 	history := marketdata.NewHistory(store, store, clk, connectors)
-	origins, err := allowedOrigins(opts.PublicURL, ln.Addr())
-	if err != nil {
-		return err
-	}
 	gateway := ws.New(ws.Config{
-		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: origins, Clock: clk,
+		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: names.origins, Clock: clk,
 	})
 
 	mux := http.NewServeMux()
@@ -101,7 +101,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 			return refreshCatalogues(ctx, store, opts.Sources, connectors, log)
 		}},
 		supervise.Child{Name: "http", Run: func(ctx context.Context) error {
-			return serveHTTP(ctx, ln, mux, gateway)
+			return serveHTTP(ctx, ln, names.check(mux), gateway)
 		}},
 	)
 	// Children stop in reverse: the API first, the persister last.
