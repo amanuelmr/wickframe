@@ -23,8 +23,9 @@ type site struct {
 	origins []string // the origins that may open a WebSocket
 }
 
-// newSite works out the site from the public URL, or from the listen
-// address.
+// newSite works out the site from the public URL, or on loopback from the
+// listen address. Any other address needs a public URL: the server cannot
+// know the name browsers use for it.
 func newSite(publicURL string, addr net.Addr) (site, error) {
 	if publicURL != "" {
 		origin := webaddr.Origin(publicURL)
@@ -38,11 +39,8 @@ func newSite(publicURL string, addr net.Addr) (site, error) {
 		return site{hosts: []string{webaddr.Host(u.Host)}, origins: []string{origin}}, nil
 	}
 	tcp, ok := addr.(*net.TCPAddr)
-	if !ok {
-		return site{}, fmt.Errorf("listening on %s, not TCP", addr)
-	}
-	if !tcp.IP.IsLoopback() {
-		return site{hosts: []string{webaddr.Host(addr.String())}, origins: []string{"http://" + addr.String()}}, nil
+	if !ok || !tcp.IP.IsLoopback() {
+		return site{}, fmt.Errorf("listening on %s, which is not loopback: set --public-url to the URL browsers use to reach the server", addr)
 	}
 	var s site
 	for _, port := range []int{tcp.Port, viteDevPort} {
