@@ -48,7 +48,10 @@ the last closed bar, or it has the same `t` with a lower `rev`.
     against the configured public origin (`--public-url`; cross-site WebSocket
     hijacking protection) and refuses any other with `403` before the upgrade, so
     a cross-site page never gets a socket. In personal mode on loopback, the
-    server's own origin and the Vite dev server's are allowed. A request without
+    server's own origin and the Vite dev server's are allowed. Origins compare
+    without case or default ports. Every request, the upgrade included, must also
+    carry one of the server's own names in `Host` (DNS rebinding protection);
+    others get `421`. A request without
     `Origin` does not come from a browser page and is allowed.
   * Programmatic clients send `Authorization: Bearer <token>` on the upgrade
     request.

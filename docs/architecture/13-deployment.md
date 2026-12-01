@@ -44,7 +44,7 @@ with `knadh/koanf` v2; the CLI uses `spf13/cobra`.
 mode: personal              # personal | server
 server:
   listen: "127.0.0.1:7317"  # personal default; server mode default ":7317"
-  publicURL: ""             # required in server mode (used for Origin checks, links in notifications)
+  publicURL: ""             # required off loopback (`--public-url`); the only Host answered and Origin allowed
   trustedProxies: []        # CIDRs allowed to set X-Forwarded-*
   targets: ["all"]          # ADR-0003 roles
   admin:
