@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -55,6 +57,21 @@ func TestSiteNames(t *testing.T) {
 	for _, bad := range []string{"charts.example.com", "ftp://charts.example.com", "https://"} {
 		if _, err := newSite(bad, loopback); err == nil {
 			t.Errorf("newSite(%q) succeeded, want an error", bad)
+		}
+	}
+}
+
+func TestSiteNeedsAPublicURLOffLoopback(t *testing.T) {
+	for _, addr := range []net.Addr{
+		&net.TCPAddr{IP: net.IPv4(192, 168, 1, 20), Port: 7317},
+		&net.TCPAddr{IP: net.IPv4zero, Port: 7317},
+	} {
+		_, err := newSite("", addr)
+		if err == nil || !strings.Contains(err.Error(), "--public-url") {
+			t.Errorf("newSite on %s = %v, want an error naming --public-url", addr, err)
+		}
+		if _, err := newSite("https://charts.example.com", addr); err != nil {
+			t.Errorf("newSite on %s with a public URL: %v", addr, err)
 		}
 	}
 }
@@ -122,5 +139,24 @@ func TestARebindingRequestIsRefusedBeforeTheSourceIsAsked(t *testing.T) {
 		if rec := get(host, "/"); rec.Code != http.StatusMisdirectedRequest {
 			t.Errorf("GET with Host %s = %d, want 421", host, rec.Code)
 		}
+	}
+}
+
+func TestRunRefusesANonLoopbackAddressWithoutAPublicURL(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	dataDir := t.TempDir()
+	// A server that starts instead of refusing fails here rather than hanging.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err = Run(ctx, ln, Options{DataDir: dataDir, Sources: DefaultSources}, slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "set --public-url") {
+		t.Fatalf("Run = %v, want an error naming --public-url", err)
+	}
+	if entries, _ := os.ReadDir(dataDir); len(entries) != 0 {
+		t.Errorf("Run created %d files before refusing to start, want none", len(entries))
 	}
 }

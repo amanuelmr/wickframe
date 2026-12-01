@@ -84,7 +84,6 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("listen: %w", err)
 			}
-			log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", dataDir, "sources", sources)
 			if err := app.Run(ctx, ln, app.Options{DataDir: dataDir, Sources: sources, PublicURL: publicURL}, log); err != nil {
 				return err //nolint:wrapcheck // app errors carry their own context
 			}
@@ -92,9 +91,9 @@ func newServeCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&addr, "addr", app.DefaultAddr, "address to listen on")
+	cmd.Flags().StringVar(&addr, "addr", app.DefaultAddr, "address to listen on; any address but loopback needs --public-url")
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "directory for the database (default: the user's data directory)")
-	cmd.Flags().StringVar(&publicURL, "public-url", "", "URL browsers use to reach the server, such as https://charts.example.com; the only host the server then answers")
+	cmd.Flags().StringVar(&publicURL, "public-url", "", "URL browsers use to reach the server, such as https://charts.example.com; required unless --addr is loopback, and the only host the server then answers")
 	cmd.Flags().StringSliceVar(&sources, "sources", app.DefaultSources, "market data sources to enable: fake, binance")
 	return cmd
 }
