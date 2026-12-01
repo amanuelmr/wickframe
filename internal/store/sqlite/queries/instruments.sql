@@ -23,11 +23,16 @@ WHERE source = sqlc.arg(source)
 ORDER BY symbol;
 
 -- name: SearchInstruments :many
-SELECT *
+-- The rank expression is repeated because sqlc cannot read the columns of a
+-- subquery; it must match marketdata.InstrumentQuery.Rank.
+SELECT id, source, symbol, display, kind, base, quote, tick_size, lot_size, session, timezone, status,
+    CASE WHEN upper(symbol) = upper(CAST(sqlc.arg(text) AS TEXT)) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END AS search_rank
 FROM instruments
 WHERE (symbol LIKE sqlc.arg(prefix) OR display LIKE sqlc.arg(prefix))
     AND (CAST(sqlc.arg(source) AS TEXT) = '' OR source = sqlc.arg(source))
     AND (CAST(sqlc.arg(kind) AS TEXT) = '' OR kind = sqlc.arg(kind))
-    AND (source > sqlc.arg(after_source) OR (source = sqlc.arg(after_source) AND symbol > sqlc.arg(after_symbol)))
-ORDER BY source, symbol
+    AND (CASE WHEN upper(symbol) = upper(CAST(sqlc.arg(text) AS TEXT)) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END > CAST(sqlc.arg(after_rank) AS INTEGER)
+        OR (CASE WHEN upper(symbol) = upper(CAST(sqlc.arg(text) AS TEXT)) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END = CAST(sqlc.arg(after_rank) AS INTEGER)
+            AND (source > sqlc.arg(after_source) OR (source = sqlc.arg(after_source) AND symbol > sqlc.arg(after_symbol)))))
+ORDER BY search_rank, source, symbol
 LIMIT sqlc.arg(row_limit);

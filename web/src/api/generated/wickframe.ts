@@ -99,7 +99,7 @@ export interface Instrument {
 }
 
 export interface InstrumentPage {
-  /** Instruments ordered by key. */
+  /** The exact symbol match first, then active, halted and delisted instruments, each by key. */
   items: Instrument[];
   /** Absent on the last page. */
   nextPageToken?: string;

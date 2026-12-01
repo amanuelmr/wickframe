@@ -80,6 +80,10 @@ func TestInstruments(t *testing.T, newRepo func(t *testing.T) marketdata.Instrum
 		}
 	})
 
+	t.Run("ranks the exact symbol first, then active, halted and delisted instruments", func(t *testing.T) {
+		testSearchRanking(t, newRepo)
+	})
+
 	t.Run("searches by symbol or display prefix, filters and pages by key", func(t *testing.T) {
 		repo := newRepo(t)
 		upsert(t, repo, eth, xbt, perp, btc)
@@ -95,7 +99,7 @@ func TestInstruments(t *testing.T, newRepo func(t *testing.T) marketdata.Instrum
 			{"source", marketdata.InstrumentQuery{Source: "kraken"}, []string{"kraken:XBTUSD"}},
 			{"kind", marketdata.InstrumentQuery{Kind: marketdata.KindCryptoPerp}, []string{"binance:BTCUSDT_PERP"}},
 			{"first page", marketdata.InstrumentQuery{Limit: 2}, []string{"binance:BTCUSDT", "binance:BTCUSDT_PERP"}},
-			{"next page", marketdata.InstrumentQuery{After: "binance:BTCUSDT_PERP", Limit: 2}, []string{"binance:ETHBTC", "kraken:XBTUSD"}},
+			{"next page", marketdata.InstrumentQuery{After: "binance:BTCUSDT_PERP", AfterRank: 1, Limit: 2}, []string{"binance:ETHBTC", "kraken:XBTUSD"}},
 		} {
 			q := tt.q
 			if q.Limit == 0 {
@@ -110,6 +114,50 @@ func TestInstruments(t *testing.T, newRepo func(t *testing.T) marketdata.Instrum
 			}
 		}
 	})
+}
+
+func testSearchRanking(t *testing.T, newRepo func(t *testing.T) marketdata.InstrumentRepository) {
+	repo := newRepo(t)
+	with := func(in marketdata.Instrument, status marketdata.InstrumentStatus) marketdata.Instrument {
+		in.Status = status
+		return in
+	}
+	if err := repo.UpsertInstruments(t.Context(), []marketdata.Instrument{
+		with(instrument("binance", "ETHAEUR", "ETH/AEUR", marketdata.KindCryptoSpot), marketdata.StatusDelisted),
+		with(instrument("binance", "ETHBTC", "ETH/BTC", marketdata.KindCryptoSpot), marketdata.StatusHalted),
+		with(instrument("binance", "ETHUSDT", "ETH/USDT", marketdata.KindCryptoSpot), marketdata.StatusActive),
+		with(instrument("kraken", "ETHUSD", "ETH/USD", marketdata.KindCryptoSpot), marketdata.StatusActive),
+		with(instrument("kraken", "ETH", "ETH", marketdata.KindIndex), marketdata.StatusDelisted),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Pages of two, each starting after the last result's rank and key.
+	var pages [][]string
+	q := marketdata.InstrumentQuery{Text: "eth", Limit: 2}
+	for range 4 {
+		got, err := repo.SearchInstruments(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) == 0 {
+			break
+		}
+		page := make([]string, len(got))
+		for i, in := range got {
+			page[i] = in.Key()
+		}
+		pages = append(pages, page)
+		last := got[len(got)-1]
+		q.After, q.AfterRank = last.Key(), q.Rank(last)
+	}
+	want := [][]string{
+		{"kraken:ETH", "binance:ETHUSDT"},   // the exact symbol, then active
+		{"kraken:ETHUSD", "binance:ETHBTC"}, // active, then halted
+		{"binance:ETHAEUR"},                 // delisted
+	}
+	if diff := cmp.Diff(want, pages); diff != "" {
+		t.Errorf("pages (-want +got):\n%s", diff)
+	}
 }
 
 // TestCoverage runs the CoverageRepository contract. newRepo must return an

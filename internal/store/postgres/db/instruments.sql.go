@@ -42,30 +42,55 @@ func (q *Queries) Instrument(ctx context.Context, arg InstrumentParams) (Instrum
 }
 
 const searchInstruments = `-- name: SearchInstruments :many
-SELECT id, source, symbol, display, kind, base, quote, tick_size, lot_size, session, timezone, status, updated_at
+SELECT id, source, symbol, display, kind, base, quote, tick_size, lot_size, session, timezone, status,
+    CASE WHEN upper(symbol) = upper($1::text) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END AS search_rank
 FROM instruments
-WHERE (symbol ILIKE $1 OR display ILIKE $1)
-    AND ($2::text = '' OR source = $2)
-    AND ($3::text = '' OR kind = $3)
-    AND (source > $4 OR (source = $4 AND symbol > $5))
-ORDER BY source, symbol
-LIMIT $6
+WHERE (symbol ILIKE $2 OR display ILIKE $2)
+    AND ($3::text = '' OR source = $3)
+    AND ($4::text = '' OR kind = $4)
+    AND (CASE WHEN upper(symbol) = upper($1::text) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END > $5::integer
+        OR (CASE WHEN upper(symbol) = upper($1::text) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END = $5::integer
+            AND (source > $6 OR (source = $6 AND symbol > $7))))
+ORDER BY search_rank, source, symbol
+LIMIT $8
 `
 
 type SearchInstrumentsParams struct {
+	Text        string
 	Prefix      string
 	Source      string
 	Kind        string
+	AfterRank   int32
 	AfterSource string
 	AfterSymbol string
 	RowLimit    int32
 }
 
-func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsParams) ([]Instrument, error) {
+type SearchInstrumentsRow struct {
+	ID         int32
+	Source     string
+	Symbol     string
+	Display    string
+	Kind       string
+	Base       string
+	Quote      string
+	TickSize   float64
+	LotSize    float64
+	Session    string
+	Timezone   string
+	Status     string
+	SearchRank int32
+}
+
+// The rank expression is repeated because sqlc cannot read the columns of a
+// subquery; it must match marketdata.InstrumentQuery.Rank.
+func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsParams) ([]SearchInstrumentsRow, error) {
 	rows, err := q.db.Query(ctx, searchInstruments,
+		arg.Text,
 		arg.Prefix,
 		arg.Source,
 		arg.Kind,
+		arg.AfterRank,
 		arg.AfterSource,
 		arg.AfterSymbol,
 		arg.RowLimit,
@@ -74,9 +99,9 @@ func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsPa
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Instrument
+	var items []SearchInstrumentsRow
 	for rows.Next() {
-		var i Instrument
+		var i SearchInstrumentsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Source,
@@ -90,7 +115,7 @@ func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsPa
 			&i.Session,
 			&i.Timezone,
 			&i.Status,
-			&i.UpdatedAt,
+			&i.SearchRank,
 		); err != nil {
 			return nil, err
 		}

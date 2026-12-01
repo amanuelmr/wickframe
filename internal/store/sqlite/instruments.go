@@ -66,14 +66,25 @@ func (s *Store) SourceInstruments(ctx context.Context, source string) ([]marketd
 // SearchInstruments implements marketdata.InstrumentRepository.
 func (s *Store) SearchInstruments(ctx context.Context, q marketdata.InstrumentQuery) ([]marketdata.Instrument, error) {
 	afterSource, afterSymbol, _ := marketdata.ParseInstrumentKey(q.After)
+	afterRank := q.AfterRank
+	if q.After == "" {
+		afterRank = -1
+	}
 	rows, err := s.r.SearchInstruments(ctx, db.SearchInstrumentsParams{
-		Prefix: strings.ReplaceAll(q.Text, "%", "") + "%", Source: q.Source, Kind: string(q.Kind),
-		AfterSource: afterSource, AfterSymbol: afterSymbol, RowLimit: int64(q.Limit),
+		Text: q.Text, Prefix: strings.ReplaceAll(q.Text, "%", "") + "%", Source: q.Source, Kind: string(q.Kind),
+		AfterRank: int64(afterRank), AfterSource: afterSource, AfterSymbol: afterSymbol, RowLimit: int64(q.Limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search instruments: %w", err)
 	}
-	return instruments(rows), nil
+	out := make([]marketdata.Instrument, len(rows))
+	for i, r := range rows {
+		out[i] = instrument(db.Instrument{
+			ID: r.ID, Source: r.Source, Symbol: r.Symbol, Display: r.Display, Kind: r.Kind, Base: r.Base, Quote: r.Quote,
+			TickSize: r.TickSize, LotSize: r.LotSize, Session: r.Session, Timezone: r.Timezone, Status: r.Status,
+		})
+	}
+	return out, nil
 }
 
 func instrument(r db.Instrument) marketdata.Instrument {
