@@ -17,15 +17,31 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 )
 
 var demo = marketdata.CandleTopic(1, marketdata.TF1m)
 
+func config(clk clock.Clock) Config {
+	return Config{
+		Hub: bus.New[marketdata.CandleUpdate](), Instruments: catalogue{}, LastClosedT: lastClosedT,
+		Acquire: users.acquire, Clock: clk,
+	}
+}
+
 // start serves a Gateway whose request contexts end when stop is called.
 func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, stop func()) {
 	t.Helper()
-	hub = bus.New[marketdata.CandleUpdate]()
-	g := New(hub, catalogue{}, lastClosedT, users.acquire)
+	cfg := config(clock.System{})
+	url, stop = serveGateway(t, cfg)
+	return cfg.Hub, url, stop
+}
+
+// serveGateway serves a Gateway with cfg and returns its ws:// URL and the
+// function that ends its request contexts, as shutdown does.
+func serveGateway(t *testing.T, cfg Config) (url string, stop func()) {
+	t.Helper()
+	g := New(cfg)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	srv := httptest.NewUnstartedServer(g)
 	srv.Config.BaseContext = func(net.Listener) context.Context { return ctx }
@@ -35,7 +51,7 @@ func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, sto
 		srv.Close()
 		g.Wait()
 	})
-	return hub, "ws" + strings.TrimPrefix(srv.URL, "http"), cancel
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), cancel
 }
 
 // seriesUsers counts the users the gateway holds per series.
@@ -58,10 +74,11 @@ func (u *seriesUsers) acquire(in marketdata.Instrument, tf marketdata.Timeframe)
 	}
 }
 
-func (u *seriesUsers) of(key string) int {
+// demo5m returns the users of fake:DEMO in 5m, the series the tests count.
+func (u *seriesUsers) demo5m() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.count[key]
+	return u.count["fake:DEMO/5m"]
 }
 
 // catalogue holds fake:DEMO as instrument 1 and fake:BROKEN as 2, and fails
@@ -152,8 +169,11 @@ func TestInvalidMessagesGetAnErrorAndKeepTheConnection(t *testing.T) {
 
 	for _, tt := range []struct{ msg, want string }{
 		{`not json`, `{"type":"error","code":"invalid_message","message":"message is not valid JSON"}`},
-		{`{"type":"ping","id":"p"}`, `{"type":"error","id":"p","code":"invalid_message","message":"only subscribe to the candles channel is supported"}`},
-		{`{"type":"subscribe","sub":"s","channel":"status"}`, `{"type":"error","sub":"s","code":"invalid_message","message":"only subscribe to the candles channel is supported"}`},
+		{`{"type":"ping","id":"p"}`, `{"type":"pong","id":"p"}`},
+		{`{"type":"ping"}`, `{"type":"pong"}`},
+		{`{"type":"hello","id":"h"}`, `{"type":"error","id":"h","code":"invalid_message","message":"unknown message type hello"}`},
+		{`{"type":"subscribe","sub":"s","channel":"status"}`, `{"type":"error","sub":"s","code":"invalid_message","message":"only the candles channel is supported, with a sub id"}`},
+		{`{"type":"unsubscribe","sub":"nope"}`, `{"type":"error","sub":"nope","code":"invalid_message","message":"no subscription nope"}`},
 		{`{"type":"subscribe","sub":"s","channel":"candles","instrument":"x:Y","tf":"1m"}`, `{"type":"error","sub":"s","code":"unknown_instrument","message":"unknown instrument x:Y"}`},
 		{`{"type":"subscribe","sub":"s","channel":"candles","instrument":"fake:DEMO","tf":"7m"}`, `{"type":"error","sub":"s","code":"invalid_message","message":"unknown timeframe 7m"}`},
 	} {
@@ -203,15 +223,15 @@ func TestASubscriptionHoldsItsSeriesUntilTheConnectionEnds(t *testing.T) {
 	c := dial(t, url, Protocol)
 	write(t, c, `{"type":"subscribe","sub":"c1","channel":"candles","instrument":"fake:DEMO","tf":"5m"}`)
 	expect(t, c, `{"type":"subscribed","sub":"c1","seq":0,"lastClosedT":120000}`)
-	if n := users.of("fake:DEMO/5m"); n != 1 {
+	if n := users.demo5m(); n != 1 {
 		t.Fatalf("fake:DEMO 5m has %d users while subscribed, want 1", n)
 	}
 	_ = c.Close(websocket.StatusNormalClosure, "")
 	deadline := time.After(5 * time.Second)
-	for users.of("fake:DEMO/5m") != 0 {
+	for users.demo5m() != 0 {
 		select {
 		case <-deadline:
-			t.Fatalf("fake:DEMO 5m still has %d users after the connection closed", users.of("fake:DEMO/5m"))
+			t.Fatalf("fake:DEMO 5m still has %d users after the connection closed", users.demo5m())
 		case <-time.After(10 * time.Millisecond):
 		}
 	}

@@ -80,7 +80,9 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return func() {}
 	}
 	history := marketdata.NewHistory(store, store, clk, connectors)
-	gateway := ws.New(hub, store, store.LastCandleT, acquire)
+	gateway := ws.New(ws.Config{
+		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Clock: clk,
+	})
 
 	mux := http.NewServeMux()
 	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Sources: infos, Log: log})
