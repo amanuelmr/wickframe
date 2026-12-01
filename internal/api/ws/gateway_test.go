@@ -22,10 +22,12 @@ import (
 
 var demo = marketdata.CandleTopic(1, marketdata.TF1m)
 
+const allowedOrigin = "http://charts.example.test"
+
 func config(clk clock.Clock) Config {
 	return Config{
 		Hub: bus.New[marketdata.CandleUpdate](), Instruments: catalogue{}, LastClosedT: lastClosedT,
-		Acquire: users.acquire, Clock: clk,
+		Acquire: users.acquire, Origins: []string{allowedOrigin}, Clock: clk,
 	}
 }
 

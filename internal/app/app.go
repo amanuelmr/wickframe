@@ -33,6 +33,9 @@ const shutdownTimeout = 30 * time.Second
 type Options struct {
 	DataDir string
 	Sources []string // the connectors to enable, by slug: fake, binance
+	// PublicURL is where browsers reach the server, such as
+	// "https://charts.example.com"; empty for personal mode on loopback.
+	PublicURL string
 }
 
 // Run serves the web UI and the APIs on ln until ctx is done, with market
@@ -80,8 +83,12 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return func() {}
 	}
 	history := marketdata.NewHistory(store, store, clk, connectors)
+	origins, err := allowedOrigins(opts.PublicURL, ln.Addr())
+	if err != nil {
+		return err
+	}
 	gateway := ws.New(ws.Config{
-		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Clock: clk,
+		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: origins, Clock: clk,
 	})
 
 	mux := http.NewServeMux()

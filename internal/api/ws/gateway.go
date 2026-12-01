@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -37,6 +38,10 @@ type Config struct {
 	LastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error)
 	// Acquire holds a subscribed series in use until release is called.
 	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
+	// Origins are the browser origins allowed to connect, such as
+	// "http://127.0.0.1:7317". Requests without an Origin header are not
+	// from a browser page and are allowed.
+	Origins []string
 	Clock   clock.Clock
 }
 
@@ -51,13 +56,23 @@ type Gateway struct {
 func New(cfg Config) *Gateway { return &Gateway{cfg: cfg} }
 
 // ServeHTTP upgrades the request and serves the connection until the client
-// leaves or the request's context ends, which closes it with 1001.
+// leaves or the request's context ends, which closes it with 1001. A browser
+// page from another origin is refused before the upgrade.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if origin := r.Header.Get("Origin"); origin != "" && !slices.Contains(g.cfg.Origins, origin) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
 	// Added before the upgrade, while http.Server.Shutdown still waits for the
 	// request, so it happens before Wait.
 	g.conns.Add(1)
 	defer g.conns.Done()
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Protocol}})
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols: []string{Protocol},
+		// The Origin was checked above, against the configured origins rather
+		// than the library's same-host rule, which refuses the Vite dev server.
+		InsecureSkipVerify: true,
+	})
 	if err != nil {
 		return
 	}

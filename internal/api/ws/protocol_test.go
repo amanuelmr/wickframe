@@ -106,6 +106,44 @@ func TestSubscribeAndUnsubscribeMessagesAreLimitedTo20ASecond(t *testing.T) {
 	expect(t, c, limited)
 }
 
+func TestTheOriginMustBeAllowed(t *testing.T) {
+	_, url, _ := start(t)
+	for _, tt := range []struct {
+		origin string
+		ok     bool
+	}{
+		{allowedOrigin, true},
+		{"", true}, // not a browser page
+		{"http://evil.example.test", false},
+		{"http://charts.example.test:8080", false},
+	} {
+		header := http.Header{}
+		if tt.origin != "" {
+			header.Set("Origin", tt.origin)
+		}
+		c, res, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{Subprotocols: []string{Protocol}, HTTPHeader: header})
+		if tt.ok {
+			if err != nil {
+				t.Errorf("origin %q: %v, want a connection", tt.origin, err)
+				continue
+			}
+			_ = c.CloseNow()
+			continue
+		}
+		if err == nil {
+			_ = c.CloseNow()
+			t.Errorf("origin %q connected, want 403", tt.origin)
+			continue
+		}
+		if res == nil || res.StatusCode != http.StatusForbidden {
+			t.Errorf("origin %q: %v, want 403", tt.origin, err)
+		}
+		if res != nil {
+			_ = res.Body.Close()
+		}
+	}
+}
+
 // pipeListener serves connections made with dial over net.Pipe, so a server
 // runs inside a synctest bubble.
 type pipeListener struct {
