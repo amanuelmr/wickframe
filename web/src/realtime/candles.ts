@@ -58,6 +58,10 @@ export interface SeriesOptions {
   /** Loads and shows the closed bars up to lastClosedT, after every subscribe. */
   loadHistory(lastClosedT: number, signal: AbortSignal): Promise<{ t: number; rev: number }[]>;
   onCandle(c: Candle, historical: boolean): void;
+  /** Gets the server's refusal of this series, such as unknown_instrument. */
+  onError?(code: string, message: string): void;
+  /** Hears when the server cannot be reached, and when it can again. */
+  onStatus?(status: 'connected' | 'unreachable'): void;
 }
 
 interface Subscription {
@@ -74,6 +78,12 @@ const backoff = { base: 500, max: 30_000 };
 const delay = (failures: number) =>
   Math.random() * Math.min(backoff.max, backoff.base * 2 ** failures);
 
+// A socket that has never opened after this many tries is most likely refused
+// (for example by the Origin check), so retrying waits for the user.
+const maxAttemptsBeforeOpen = 5;
+// Retries of a rate-limited unsubscribe.
+const maxUnsubscribeRetries = 5;
+
 /**
  * One WebSocket for any number of series. It reconnects with backoff when the
  * socket closes, and then subscribes every series again.
@@ -81,36 +91,58 @@ const delay = (failures: number) =>
 export class CandleConnection {
   private ws?: WebSocket;
   private readonly subs = new Map<string, Subscription>();
+  // Ids released by unsubscribe, with the retries of a rate-limited unsubscribe.
+  private readonly leaving = new Map<string, number>();
   private next = 0;
   private failures = 0;
-  private retry?: ReturnType<typeof setTimeout>;
+  private reconnect?: ReturnType<typeof setTimeout>;
   private closed = false;
+  private everOpened = false;
+  private unreachable = false;
 
   constructor(private readonly url: string) {}
 
   /** Streams a series until the returned function is called, which unsubscribes it. */
   subscribe(opts: SeriesOptions): () => void {
-    this.next++;
-    const sub: Subscription = { id: `c${this.next}`, opts, failures: 0 };
+    const sub: Subscription = { id: this.newID(), opts, failures: 0 };
     this.subs.set(sub.id, sub);
-    if (!this.ws) this.connect();
+    if (this.unreachable) opts.onStatus?.('unreachable');
+    else if (!this.ws) this.connect();
     else if (this.ws.readyState === WebSocket.OPEN) this.sendSubscribe(sub);
     return () => this.unsubscribe(sub);
+  }
+
+  /** Tries again after the server was found unreachable. */
+  retry(): void {
+    if (!this.unreachable) return;
+    this.unreachable = false;
+    this.failures = 0;
+    this.connect();
   }
 
   /** Closes the socket for good. */
   close(): void {
     this.closed = true;
-    clearTimeout(this.retry);
+    clearTimeout(this.reconnect);
     for (const sub of this.subs.values()) this.drop(sub);
     this.subs.clear();
     this.ws?.close(1000);
   }
 
+  private newID(): string {
+    this.next++;
+    return `c${this.next}`;
+  }
+
   private unsubscribe(sub: Subscription): void {
     if (!this.subs.delete(sub.id)) return;
     this.drop(sub);
-    this.send({ type: 'unsubscribe', sub: sub.id });
+    this.leave(sub.id);
+  }
+
+  private leave(id: string): void {
+    this.leaving.set(id, 0);
+    this.send({ type: 'unsubscribe', sub: id });
   }
 
   private drop(sub: Subscription): void {
@@ -123,14 +155,24 @@ export class CandleConnection {
     const ws = new WebSocket(this.url, PROTOCOL);
     this.ws = ws;
     ws.onopen = () => {
-      for (const sub of this.subs.values()) this.sendSubscribe(sub);
+      this.everOpened = true;
+      for (const sub of this.subs.values()) {
+        sub.opts.onStatus?.('connected');
+        this.sendSubscribe(sub);
+      }
     };
     ws.onmessage = (e: MessageEvent<string>) => this.receive(e.data);
     ws.onclose = (e: CloseEvent) => {
       for (const sub of this.subs.values()) this.drop(sub);
+      this.leaving.clear();
       // 1008 needs the user to sign in again, which a retry cannot do.
       if (this.closed || e.code === 1008) return;
-      this.retry = setTimeout(() => this.connect(), delay(this.failures));
+      if (!this.everOpened && this.failures + 1 >= maxAttemptsBeforeOpen) {
+        this.unreachable = true;
+        for (const sub of this.subs.values()) sub.opts.onStatus?.('unreachable');
+        return;
+      }
+      this.reconnect = setTimeout(() => this.connect(), delay(this.failures));
       this.failures++;
     };
   }
@@ -145,11 +187,21 @@ export class CandleConnection {
   }
 
   private receive(data: string): void {
-    let msg: { type?: string; sub?: string; lastClosedT?: number } | null;
+    let msg: {
+      type?: string;
+      sub?: string;
+      lastClosedT?: number;
+      code?: string;
+      message?: string;
+    } | null;
     try {
       msg = JSON.parse(data);
     } catch {
       console.warn('wickframe: skipped a malformed WebSocket message', data);
+      return;
+    }
+    if (msg?.type === 'error' && msg.sub !== undefined && this.leaving.has(msg.sub)) {
+      this.retryUnsubscribe(msg.sub, msg.code);
       return;
     }
     // Updates may still arrive for a series just unsubscribed.
@@ -168,10 +220,13 @@ export class CandleConnection {
         },
         () => {
           if (history.signal.aborted) return;
-          // Only this series starts over; the others keep streaming.
+          // Only this series starts over, under a new id, so a refused
+          // unsubscribe of the old one cannot collide with it.
           sub.retry = setTimeout(() => {
-            if (!this.subs.has(sub.id)) return;
-            this.send({ type: 'unsubscribe', sub: sub.id });
+            if (!this.subs.delete(sub.id)) return;
+            this.leave(sub.id);
+            sub.id = this.newID();
+            this.subs.set(sub.id, sub);
             this.sendSubscribe(sub);
           }, delay(sub.failures));
           sub.failures++;
@@ -179,9 +234,26 @@ export class CandleConnection {
       );
     } else if (msg?.type === 'candle') {
       sub.stitch?.live(msg as Candle);
+    } else if (msg?.type === 'error' && msg.code === 'rate_limited') {
+      sub.retry = setTimeout(() => {
+        if (this.subs.get(sub.id) === sub) this.sendSubscribe(sub);
+      }, delay(sub.failures));
+      sub.failures++;
     } else if (msg?.type === 'error') {
-      console.warn('wickframe: subscription error', msg);
+      sub.opts.onError?.(msg.code ?? 'error', msg.message ?? '');
     }
+  }
+
+  private retryUnsubscribe(id: string, code: string | undefined): void {
+    const tries = this.leaving.get(id) ?? 0;
+    if (code !== 'rate_limited' || tries >= maxUnsubscribeRetries) {
+      this.leaving.delete(id);
+      return;
+    }
+    this.leaving.set(id, tries + 1);
+    setTimeout(() => {
+      if (this.leaving.has(id)) this.send({ type: 'unsubscribe', sub: id });
+    }, delay(tries));
   }
 }
 
