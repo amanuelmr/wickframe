@@ -52,8 +52,7 @@ export class Stitcher {
   }
 }
 
-export interface StreamOptions {
-  url: string;
+export interface SeriesOptions {
   instrument: string;
   tf: string;
   /** Loads and shows the closed bars up to lastClosedT, after every subscribe. */
@@ -61,69 +60,129 @@ export interface StreamOptions {
   onCandle(c: Candle, historical: boolean): void;
 }
 
+interface Subscription {
+  id: string;
+  opts: SeriesOptions;
+  stitch?: Stitcher | undefined;
+  history?: AbortController;
+  retry?: ReturnType<typeof setTimeout>;
+  failures: number;
+}
+
 const backoff = { base: 500, max: 30_000 };
 
+const delay = (failures: number) =>
+  Math.random() * Math.min(backoff.max, backoff.base * 2 ** failures);
+
 /**
- * Streams one series until the returned function is called, reconnecting with
- * backoff when the connection drops.
+ * One WebSocket for any number of series. It reconnects with backoff when the
+ * socket closes, and then subscribes every series again.
  */
-export function streamCandles(opts: StreamOptions): () => void {
-  let stopped = false;
-  let failures = 0;
-  let ws: WebSocket;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+export class CandleConnection {
+  private ws?: WebSocket;
+  private readonly subs = new Map<string, Subscription>();
+  private next = 0;
+  private failures = 0;
+  private retry?: ReturnType<typeof setTimeout>;
+  private closed = false;
 
-  const connect = () => {
-    const sock = new WebSocket(opts.url, PROTOCOL);
-    ws = sock;
-    const history = new AbortController();
-    let stitch: Stitcher | undefined;
-    sock.onopen = () =>
-      sock.send(
-        JSON.stringify({
-          type: 'subscribe',
-          sub: 'c1',
-          channel: 'candles',
-          instrument: opts.instrument,
-          tf: opts.tf,
-        }),
-      );
-    sock.onmessage = (e: MessageEvent<string>) => {
-      let msg: { type?: string; lastClosedT?: number } | null;
-      try {
-        msg = JSON.parse(e.data);
-      } catch {
-        console.warn('wickframe: skipped a malformed WebSocket message', e.data);
-        return;
-      }
-      if (msg?.type === 'subscribed') {
-        failures = 0;
-        const s = new Stitcher(opts.onCandle);
-        stitch = s;
-        opts.loadHistory(msg.lastClosedT ?? 0, history.signal).then(
-          (bars) => s.loaded(bars),
-          () => sock.close(4000, 'history failed'),
-        );
-      } else if (msg?.type === 'candle') {
-        stitch?.live(msg as Candle);
-      }
+  constructor(private readonly url: string) {}
+
+  /** Streams a series until the returned function is called, which unsubscribes it. */
+  subscribe(opts: SeriesOptions): () => void {
+    this.next++;
+    const sub: Subscription = { id: `c${this.next}`, opts, failures: 0 };
+    this.subs.set(sub.id, sub);
+    if (!this.ws) this.connect();
+    else if (this.ws.readyState === WebSocket.OPEN) this.sendSubscribe(sub);
+    return () => this.unsubscribe(sub);
+  }
+
+  /** Closes the socket for good. */
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.retry);
+    for (const sub of this.subs.values()) this.drop(sub);
+    this.subs.clear();
+    this.ws?.close(1000);
+  }
+
+  private unsubscribe(sub: Subscription): void {
+    if (!this.subs.delete(sub.id)) return;
+    this.drop(sub);
+    this.send({ type: 'unsubscribe', sub: sub.id });
+  }
+
+  private drop(sub: Subscription): void {
+    sub.history?.abort();
+    clearTimeout(sub.retry);
+    sub.stitch = undefined;
+  }
+
+  private connect(): void {
+    const ws = new WebSocket(this.url, PROTOCOL);
+    this.ws = ws;
+    ws.onopen = () => {
+      for (const sub of this.subs.values()) this.sendSubscribe(sub);
     };
-    sock.onclose = (e: CloseEvent) => {
-      history.abort();
+    ws.onmessage = (e: MessageEvent<string>) => this.receive(e.data);
+    ws.onclose = (e: CloseEvent) => {
+      for (const sub of this.subs.values()) this.drop(sub);
       // 1008 needs the user to sign in again, which a retry cannot do.
-      if (stopped || e.code === 1008) return;
-      const delay = Math.random() * Math.min(backoff.max, backoff.base * 2 ** failures);
-      failures++;
-      retry = setTimeout(connect, delay);
+      if (this.closed || e.code === 1008) return;
+      this.retry = setTimeout(() => this.connect(), delay(this.failures));
+      this.failures++;
     };
-  };
-  connect();
+  }
 
-  return () => {
-    stopped = true;
-    clearTimeout(retry);
-    ws.close(1000);
-  };
+  private send(msg: object): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  private sendSubscribe(sub: Subscription): void {
+    const { instrument, tf } = sub.opts;
+    this.send({ type: 'subscribe', sub: sub.id, channel: 'candles', instrument, tf });
+  }
+
+  private receive(data: string): void {
+    let msg: { type?: string; sub?: string; lastClosedT?: number } | null;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      console.warn('wickframe: skipped a malformed WebSocket message', data);
+      return;
+    }
+    // Updates may still arrive for a series just unsubscribed.
+    const sub = msg?.sub === undefined ? undefined : this.subs.get(msg.sub);
+    if (!sub) return;
+    if (msg?.type === 'subscribed') {
+      this.failures = 0;
+      const stitch = new Stitcher(sub.opts.onCandle);
+      const history = new AbortController();
+      sub.stitch = stitch;
+      sub.history = history;
+      sub.opts.loadHistory(msg.lastClosedT ?? 0, history.signal).then(
+        (bars) => {
+          sub.failures = 0;
+          stitch.loaded(bars);
+        },
+        () => {
+          if (history.signal.aborted) return;
+          // Only this series starts over; the others keep streaming.
+          sub.retry = setTimeout(() => {
+            if (!this.subs.has(sub.id)) return;
+            this.send({ type: 'unsubscribe', sub: sub.id });
+            this.sendSubscribe(sub);
+          }, delay(sub.failures));
+          sub.failures++;
+        },
+      );
+    } else if (msg?.type === 'candle') {
+      sub.stitch?.live(msg as Candle);
+    } else if (msg?.type === 'error') {
+      console.warn('wickframe: subscription error', msg);
+    }
+  }
 }
 
 export function wsURL(loc: Location = window.location): string {
