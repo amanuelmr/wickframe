@@ -45,8 +45,11 @@ the last closed bar, or it has the same `t` with a lower `rev`.
   The server rejects unknown sub-protocols.
 * **Authentication:**
   * Browsers use the session cookie. The server validates the **`Origin`** header
-    against the configured public origin (cross-site WebSocket hijacking
-    protection).
+    against the configured public origin (`--public-url`; cross-site WebSocket
+    hijacking protection) and refuses any other with `403` before the upgrade, so
+    a cross-site page never gets a socket. In personal mode on loopback, the
+    server's own origin and the Vite dev server's are allowed. A request without
+    `Origin` does not come from a browser page and is allowed.
   * Programmatic clients send `Authorization: Bearer <token>` on the upgrade
     request.
   * Tokens are **never** accepted in query strings, because URLs end up in logs.
@@ -54,7 +57,8 @@ the last closed bar, or it has the same `t` with a lower `rev`.
   Maximum inbound message size is 64 KiB. permessage-deflate is **off** by default
   (small, frequent messages; CPU cost); configurable.
 * Keepalive: the server sends WebSocket ping frames every 20 s; a missing pong
-  within 40 s closes the connection.
+  within 40 s drops the connection without a close frame, since the peer is not
+  answering.
 
 ### 2.2 Envelope
 
@@ -115,7 +119,7 @@ Example:
 |---|---|
 | 1000 | Normal closure (client unsubscribe-all, logout) |
 | 1001 | Server shutting down; the client should reconnect with backoff |
-| 1008 | Policy violation (auth failure, origin mismatch, protocol abuse) |
+| 1008 | Policy violation (auth failure, protocol abuse); an origin mismatch is refused before the upgrade |
 | 1011 | Unexpected server error |
 | 1013 | Try again later (lagging client disconnected, server overloaded) |
 
