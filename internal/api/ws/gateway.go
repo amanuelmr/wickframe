@@ -14,37 +14,41 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 )
 
 // Protocol is the WebSocket sub-protocol the gateway speaks.
 const Protocol = "wickframe.v1"
 
 const (
-	maxMessageSize = 64 << 10
-	writeTimeout   = 10 * time.Second
+	maxMessageSize   = 64 << 10
+	writeTimeout     = 10 * time.Second
+	maxSubscriptions = 200 // per connection
+	subscribeRate    = 20  // subscribe and unsubscribe messages a second, and the burst
+	pingInterval     = 20 * time.Second
+	pongTimeout      = 40 * time.Second
 )
+
+// Config is what a Gateway needs.
+type Config struct {
+	Hub         *bus.Hub[marketdata.CandleUpdate]
+	Instruments marketdata.InstrumentRepository
+	// LastClosedT reads the open time of a series' newest stored candle.
+	LastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error)
+	// Acquire holds a subscribed series in use until release is called.
+	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
+	Clock   clock.Clock
+}
 
 // Gateway serves the candles channel of the protocol from a hub of candle
 // updates.
 type Gateway struct {
-	hub         *bus.Hub[marketdata.CandleUpdate]
-	instruments marketdata.InstrumentRepository
-	lastClosedT func(context.Context, int32, marketdata.Timeframe) (int64, error)
-	acquire     func(marketdata.Instrument, marketdata.Timeframe) (release func())
-	conns       sync.WaitGroup
+	cfg   Config
+	conns sync.WaitGroup
 }
 
-// New returns a Gateway that resolves instrument keys such as "fake:DEMO" in
-// the catalogue, reads the open time of a series' newest stored candle with
-// lastClosedT, and holds each subscribed series in use with acquire.
-func New(
-	hub *bus.Hub[marketdata.CandleUpdate],
-	instruments marketdata.InstrumentRepository,
-	lastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error),
-	acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func()),
-) *Gateway {
-	return &Gateway{hub: hub, instruments: instruments, lastClosedT: lastClosedT, acquire: acquire}
-}
+// New returns a Gateway.
+func New(cfg Config) *Gateway { return &Gateway{cfg: cfg} }
 
 // ServeHTTP upgrades the request and serves the connection until the client
 // leaves or the request's context ends, which closes it with 1001.
@@ -87,7 +91,10 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 	var writers sync.WaitGroup
 	defer writers.Wait()
 	defer cancel()
+	writers.Go(func() { keepalive(conn, c) })
 
+	subs := make(map[string]func()) // ends each active subscription
+	tokens := newBucket(g.cfg.Clock, subscribeRate)
 	for {
 		_, data, err := c.Read(conn)
 		if err != nil {
@@ -98,47 +105,83 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			_ = send(conn, c, problem{"error", "", "", "invalid_message", "message is not valid JSON"})
 			continue
 		}
-		if m.Type != "subscribe" || m.Channel != "candles" || m.Sub == "" {
-			_ = send(conn, c, problem{"error", m.ID, m.Sub, "invalid_message", "only subscribe to the candles channel is supported"})
+		reject := func(code, message string) { _ = send(conn, c, problem{"error", m.ID, m.Sub, code, message}) }
+		switch m.Type {
+		case "ping":
+			_ = send(conn, c, pong{"pong", m.ID})
+			continue
+		case "subscribe", "unsubscribe":
+		default:
+			reject("invalid_message", "unknown message type "+m.Type)
+			continue
+		}
+		if !tokens.take() {
+			reject("rate_limited", "at most 20 subscribe or unsubscribe messages a second")
+			continue
+		}
+		if m.Type == "unsubscribe" {
+			end, ok := subs[m.Sub]
+			if !ok {
+				reject("invalid_message", "no subscription "+m.Sub)
+				continue
+			}
+			end()
+			delete(subs, m.Sub)
+			continue
+		}
+		switch {
+		case m.Channel != "candles" || m.Sub == "":
+			reject("invalid_message", "only the candles channel is supported, with a sub id")
+			continue
+		case subs[m.Sub] != nil:
+			reject("invalid_message", "subscription "+m.Sub+" already exists")
+			continue
+		case len(subs) >= maxSubscriptions:
+			reject("rate_limited", "at most 200 subscriptions per connection")
 			continue
 		}
 		in, err := g.instrument(conn, m.Instrument)
 		if errors.Is(err, marketdata.ErrNotFound) {
-			_ = send(conn, c, problem{"error", m.ID, m.Sub, "unknown_instrument", "unknown instrument " + m.Instrument})
+			reject("unknown_instrument", "unknown instrument "+m.Instrument)
 			continue
 		}
 		if err != nil {
 			_ = c.Close(websocket.StatusInternalError, "could not read the instrument catalogue")
 			return
 		}
-		id := in.ID
 		tf, ok := marketdata.ParseTimeframe(m.TF)
 		if !ok {
-			_ = send(conn, c, problem{"error", m.ID, m.Sub, "invalid_message", "unknown timeframe " + m.TF})
+			reject("invalid_message", "unknown timeframe "+m.TF)
 			continue
 		}
 
 		// Subscribed before reading the store, so a bar that closes in between
 		// still reaches the client.
-		s := g.hub.Subscribe(marketdata.CandleTopic(id, tf))
-		release := g.acquire(in, tf)
-		last, err := g.lastClosedT(conn, id, tf)
-		if err != nil {
+		s := g.cfg.Hub.Subscribe(marketdata.CandleTopic(in.ID, tf))
+		release := sync.OnceFunc(g.cfg.Acquire(in, tf))
+		subCtx, stopSub := context.WithCancel(conn)
+		end := func() {
+			stopSub()
 			release()
+		}
+		last, err := g.cfg.LastClosedT(conn, in.ID, tf)
+		if err != nil {
+			end()
 			s.Close()
 			_ = c.Close(websocket.StatusInternalError, "could not read stored candles")
 			return
 		}
 		if send(conn, c, subscribed{"subscribed", m.Sub, 0, last}) != nil {
-			release()
+			end()
 			s.Close()
 			return
 		}
+		subs[m.Sub] = end
 		writers.Go(func() {
-			defer release()
+			defer end()
 			defer s.Close()
 			for seq := int64(1); ; seq++ {
-				u, err := s.Next(conn)
+				u, err := s.Next(subCtx)
 				if errors.Is(err, bus.ErrLagging) {
 					_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
 				}
@@ -150,12 +193,57 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 	}
 }
 
+// keepalive pings every pingInterval and drops the connection when a pong
+// does not arrive within pongTimeout. Pongs are read by the read loop.
+func keepalive(ctx context.Context, c *websocket.Conn) {
+	for {
+		timer := time.NewTimer(pingInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		pctx, cancel := context.WithTimeout(ctx, pongTimeout)
+		err := c.Ping(pctx)
+		cancel()
+		if err != nil {
+			_ = c.CloseNow()
+			return
+		}
+	}
+}
+
+// bucket is a token bucket refilled with rate tokens a second, holding at
+// most rate.
+type bucket struct {
+	clk    clock.Clock
+	rate   float64
+	tokens float64
+	last   time.Time
+}
+
+func newBucket(clk clock.Clock, rate float64) *bucket {
+	return &bucket{clk: clk, rate: rate, tokens: rate, last: clk.Now()}
+}
+
+func (b *bucket) take() bool {
+	now := b.clk.Now()
+	b.tokens = min(b.rate, b.tokens+now.Sub(b.last).Seconds()*b.rate)
+	b.last = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
 func (g *Gateway) instrument(ctx context.Context, key string) (marketdata.Instrument, error) {
 	source, symbol, ok := marketdata.ParseInstrumentKey(key)
 	if !ok {
 		return marketdata.Instrument{}, marketdata.ErrNotFound
 	}
-	return g.instruments.Instrument(ctx, source, symbol)
+	return g.cfg.Instruments.Instrument(ctx, source, symbol)
 }
 
 func send(ctx context.Context, c *websocket.Conn, msg any) error {
@@ -204,6 +292,11 @@ func newCandle(sub string, seq int64, u marketdata.CandleUpdate) candle {
 		state = "closed"
 	}
 	return candle{"candle", sub, seq, u.T, u.O, u.H, u.L, u.C, u.V, state, u.Rev}
+}
+
+type pong struct {
+	Type string `json:"type"`
+	ID   string `json:"id,omitempty"`
 }
 
 type problem struct {
