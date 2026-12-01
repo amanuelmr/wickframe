@@ -3,3 +3,10 @@
 # esbuild works from its platform package; its postinstall only verifies the binary.
 allowBuilds:
   esbuild: false
+
+auditConfig:
+  ignoreGhsas:
+    # cross-spawn 7.0.6 reaches us only as orval -> execa -> cross-spawn, a
+    # dev-only tool, and the flaw needs Windows batch files. On or after
+    # 2026-12-13, remove this and override to cross-spawn 7.1.x.
+    - GHSA-ghv9-86vm-4v8m
