@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { type Candle, PROTOCOL, Stitcher, streamCandles, wsURL } from './candles';
+import { type Candle, CandleConnection, PROTOCOL, Stitcher, wsURL } from './candles';
 
 const bar = (t: number, state: Candle['state'] = 'closed', rev = 0): Candle => ({
   t,
@@ -83,8 +83,10 @@ describe('Stitcher', () => {
 });
 
 class FakeSocket {
+  static readonly OPEN = 1;
   static all: FakeSocket[] = [];
-  sent: unknown[] = [];
+  readyState = 0;
+  sent: Record<string, unknown>[] = [];
   closedWith?: number;
   onopen?: () => void;
   onmessage?: (e: { data: string }) => void;
@@ -95,11 +97,20 @@ class FakeSocket {
   ) {
     FakeSocket.all.push(this);
   }
+  open() {
+    this.readyState = FakeSocket.OPEN;
+    this.onopen?.();
+  }
   send(data: string) {
     this.sent.push(JSON.parse(data));
   }
   close(code: number) {
     this.closedWith = code;
+    this.readyState = 3;
+    this.onclose?.({ code });
+  }
+  drop(code: number) {
+    this.readyState = 3;
     this.onclose?.({ code });
   }
   receive(msg: object) {
@@ -107,10 +118,15 @@ class FakeSocket {
   }
 }
 
-describe('streamCandles', () => {
-  let history: { to: number; resolve: (bars: { t: number; rev: number }[]) => void }[];
-  let got: Candle[];
-  let stop: () => void;
+describe('CandleConnection', () => {
+  let conn: CandleConnection;
+  let history: {
+    sub: string;
+    to: number;
+    resolve: (bars: { t: number; rev: number }[]) => void;
+    reject: () => void;
+  }[];
+  let got: Record<string, Candle[]>;
 
   beforeEach(() => {
     vi.stubGlobal('WebSocket', FakeSocket);
@@ -118,78 +134,112 @@ describe('streamCandles', () => {
     vi.spyOn(Math, 'random').mockReturnValue(1);
     FakeSocket.all = [];
     history = [];
-    got = [];
-    stop = streamCandles({
-      url: 'ws://x/api/v1/ws',
-      instrument: 'fake:DEMO',
-      tf: '1m',
-      loadHistory: (to) => new Promise((resolve) => history.push({ to, resolve })),
-      onCandle: (c) => got.push(c),
-    });
+    got = {};
+    conn = new CandleConnection('ws://x/api/v1/ws');
   });
 
   afterEach(() => {
-    stop();
+    conn.close();
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  const subscribe = (ws: FakeSocket, lastClosedT: number) => {
-    ws.onopen?.();
-    ws.receive({ type: 'subscribed', sub: 'c1', seq: 0, lastClosedT });
+  /** Subscribes to a series whose history loads wait on the test. */
+  const series = (instrument: string, tf = '1m') => {
+    const key = `${instrument}/${tf}`;
+    got[key] = [];
+    return conn.subscribe({
+      instrument,
+      tf,
+      loadHistory: (to) =>
+        new Promise((resolve, reject) => history.push({ sub: key, to, resolve, reject })),
+      onCandle: (c) => got[key]?.push(c),
+    });
   };
-  const candle = (c: Candle) => ({ type: 'candle', sub: 'c1', seq: 1, ...c });
+  const socket = (i = -1) => FakeSocket.all.at(i) as FakeSocket;
+  const subscribed = (ws: FakeSocket, sub: string, lastClosedT: number) =>
+    ws.receive({ type: 'subscribed', sub, seq: 0, lastClosedT });
+  const candle = (sub: string, c: Candle) => ({ type: 'candle', sub, seq: 1, ...c });
 
   test('subscribes, loads history up to lastClosedT, then applies the held updates', async () => {
-    const ws = FakeSocket.all[0] as FakeSocket;
+    series('fake:DEMO');
+    const ws = socket();
     expect(ws.protocol).toBe(PROTOCOL);
-    subscribe(ws, 60_000);
+    ws.open();
     expect(ws.sent).toEqual([
       { type: 'subscribe', sub: 'c1', channel: 'candles', instrument: 'fake:DEMO', tf: '1m' },
     ]);
+    subscribed(ws, 'c1', 60_000);
     expect(history.map((h) => h.to)).toEqual([60_000]);
 
-    ws.receive(candle(bar(120_000, 'forming')));
-    expect(got).toEqual([]);
+    ws.receive(candle('c1', bar(120_000, 'forming')));
+    expect(got['fake:DEMO/1m']).toEqual([]);
     history[0]?.resolve(shown([0, 0], [60_000, 0]));
     await vi.runAllTimersAsync();
-    expect(got).toEqual([expect.objectContaining(bar(120_000, 'forming'))]);
+    expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(120_000, 'forming'))]);
+  });
+
+  test('switching series unsubscribes on the same socket', async () => {
+    const stopDemo = series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    subscribed(ws, 'c1', 0);
+    history[0]?.resolve([]);
+    await vi.runAllTimersAsync();
+
+    stopDemo();
+    series('binance:BTCUSDT', '1h');
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(ws.sent.slice(1)).toEqual([
+      { type: 'unsubscribe', sub: 'c1' },
+      { type: 'subscribe', sub: 'c2', channel: 'candles', instrument: 'binance:BTCUSDT', tf: '1h' },
+    ]);
+    // A late update for the old series is ignored.
+    ws.receive(candle('c1', bar(60_000, 'forming')));
+    expect(got['fake:DEMO/1m']).toEqual([]);
   });
 
   test('logs and skips a malformed message', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const ws = FakeSocket.all[0] as FakeSocket;
-    subscribe(ws, 60_000);
+    series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    subscribed(ws, 'c1', 60_000);
     ws.onmessage?.({ data: '{"type":"candle",' });
     ws.onmessage?.({ data: 'null' });
     history[0]?.resolve(shown([60_000, 0]));
-    ws.receive(candle(bar(120_000, 'forming')));
+    ws.receive(candle('c1', bar(120_000, 'forming')));
     await vi.runAllTimersAsync();
 
     expect(warn).toHaveBeenCalledOnce();
-    expect(got).toEqual([expect.objectContaining(bar(120_000, 'forming'))]);
+    expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(120_000, 'forming'))]);
   });
 
   test.each([1013, 1011, 1006])(
-    'reconnects after close code %i and reloads history',
+    'reconnects after close code %i and resubscribes every series',
     async (code) => {
-      subscribe(FakeSocket.all[0] as FakeSocket, 60_000);
-      (FakeSocket.all[0] as FakeSocket).onclose?.({ code });
+      series('fake:DEMO');
+      series('binance:BTCUSDT', '1h');
+      socket().open();
+      socket().drop(code);
 
       await vi.advanceTimersByTimeAsync(499);
       expect(FakeSocket.all).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(FakeSocket.all).toHaveLength(2);
 
-      subscribe(FakeSocket.all[1] as FakeSocket, 120_000);
-      expect(history.map((h) => h.to)).toEqual([60_000, 120_000]);
+      socket().open();
+      expect(socket().sent.map((m) => m.sub)).toEqual(['c1', 'c2']);
+      subscribed(socket(), 'c1', 120_000);
+      expect(history.map((h) => h.to)).toEqual([120_000]);
     },
   );
 
   test('backs off longer after each failed attempt', async () => {
+    series('fake:DEMO');
     for (const wait of [500, 1000, 2000]) {
-      (FakeSocket.all.at(-1) as FakeSocket).onclose?.({ code: 1006 });
+      socket().drop(1006);
       await vi.advanceTimersByTimeAsync(wait - 1);
       const before = FakeSocket.all.length;
       await vi.advanceTimersByTimeAsync(1);
@@ -197,32 +247,33 @@ describe('streamCandles', () => {
     }
   });
 
-  test('does not reconnect after 1008 or after stop', async () => {
-    (FakeSocket.all[0] as FakeSocket).onclose?.({ code: 1008 });
+  test('does not reconnect after 1008 or after close', async () => {
+    series('fake:DEMO');
+    socket().drop(1008);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(FakeSocket.all).toHaveLength(1);
   });
 
-  test('reconnects when the history fails to load', async () => {
-    const failing = streamCandles({
-      url: 'ws://x/api/v1/ws',
-      instrument: 'fake:DEMO',
-      tf: '1m',
-      loadHistory: () => Promise.reject(new Error('HTTP 500')),
-      onCandle: () => {},
-    });
-    const ws = FakeSocket.all.at(-1) as FakeSocket;
-    subscribe(ws, 0);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(ws.closedWith).toBe(4000);
+  test('a history failure starts only that series over', async () => {
+    series('fake:DEMO');
+    series('binance:BTCUSDT', '1h');
+    const ws = socket();
+    ws.open();
+    subscribed(ws, 'c1', 0);
+    subscribed(ws, 'c2', 0);
+    history[0]?.reject();
     await vi.advanceTimersByTimeAsync(500);
-    expect(FakeSocket.all.at(-1)).not.toBe(ws);
-    failing();
+    expect(ws.closedWith).toBeUndefined();
+    expect(ws.sent.slice(2)).toEqual([
+      { type: 'unsubscribe', sub: 'c1' },
+      { type: 'subscribe', sub: 'c1', channel: 'candles', instrument: 'fake:DEMO', tf: '1m' },
+    ]);
   });
 
-  test('stop closes normally without reconnecting', async () => {
-    stop();
-    expect((FakeSocket.all[0] as FakeSocket).closedWith).toBe(1000);
+  test('close closes normally without reconnecting', async () => {
+    series('fake:DEMO');
+    conn.close();
+    expect(socket().closedWith).toBe(1000);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(FakeSocket.all).toHaveLength(1);
   });

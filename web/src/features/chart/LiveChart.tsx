@@ -4,7 +4,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { type GetCandlesTf, getGetCandlesQueryOptions } from '../../api/generated/wickframe';
 import { createCandleChart } from '../../chart/engine/candle-chart';
-import { streamCandles, wsURL } from '../../realtime/candles';
+import { CandleConnection, wsURL } from '../../realtime/candles';
+
+// Every chart shares one socket.
+let connection: CandleConnection | undefined;
 
 export function LiveChart({ instrument, tf }: { instrument: string; tf: GetCandlesTf }) {
   const el = useRef<HTMLDivElement>(null);
@@ -12,8 +15,8 @@ export function LiveChart({ instrument, tf }: { instrument: string; tf: GetCandl
   useEffect(() => {
     if (!el.current) return;
     const chart = createCandleChart(el.current);
-    const stop = streamCandles({
-      url: wsURL(),
+    connection ??= new CandleConnection(wsURL());
+    const stop = connection.subscribe({
       instrument,
       tf,
       loadHistory: async (to, signal) => {
