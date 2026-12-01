@@ -135,6 +135,8 @@ describe('CandleConnection', () => {
     FakeSocket.all = [];
     history = [];
     got = {};
+    errors = [];
+    statuses = [];
     conn = new CandleConnection('ws://x/api/v1/ws');
   });
 
@@ -146,6 +148,8 @@ describe('CandleConnection', () => {
   });
 
   /** Subscribes to a series whose history loads wait on the test. */
+  let errors: string[];
+  let statuses: string[];
   const series = (instrument: string, tf = '1m') => {
     const key = `${instrument}/${tf}`;
     got[key] = [];
@@ -155,6 +159,8 @@ describe('CandleConnection', () => {
       loadHistory: (to) =>
         new Promise((resolve, reject) => history.push({ sub: key, to, resolve, reject })),
       onCandle: (c) => got[key]?.push(c),
+      onError: (code, message) => errors.push(`${key} ${code}: ${message}`),
+      onStatus: (status) => statuses.push(`${key} ${status}`),
     });
   };
   const socket = (i = -1) => FakeSocket.all.at(i) as FakeSocket;
@@ -266,8 +272,81 @@ describe('CandleConnection', () => {
     expect(ws.closedWith).toBeUndefined();
     expect(ws.sent.slice(2)).toEqual([
       { type: 'unsubscribe', sub: 'c1' },
+      { type: 'subscribe', sub: 'c3', channel: 'candles', instrument: 'fake:DEMO', tf: '1m' },
+    ]);
+  });
+
+  test('a rate-limited subscribe is sent again after a backoff', async () => {
+    series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    ws.receive({ type: 'error', sub: 'c1', code: 'rate_limited', message: 'slow down' });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(ws.sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ws.sent.slice(1)).toEqual([
       { type: 'subscribe', sub: 'c1', channel: 'candles', instrument: 'fake:DEMO', tf: '1m' },
     ]);
+    expect(errors).toEqual([]);
+  });
+
+  test('a rate-limited unsubscribe is sent again, a few times at most', async () => {
+    const stop = series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    stop();
+    for (let i = 0; i < 7; i++) {
+      ws.receive({ type: 'error', sub: 'c1', code: 'rate_limited', message: 'slow down' });
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(ws.sent.filter((m) => m.type === 'unsubscribe')).toHaveLength(6); // the first and 5 retries
+  });
+
+  test('a refused series shows its error instead of retrying', async () => {
+    series('fake:NOPE');
+    const ws = socket();
+    ws.open();
+    ws.receive({
+      type: 'error',
+      sub: 'c1',
+      code: 'unknown_instrument',
+      message: 'unknown instrument fake:NOPE',
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(errors).toEqual(['fake:NOPE/1m unknown_instrument: unknown instrument fake:NOPE']);
+    expect(ws.sent).toHaveLength(1);
+  });
+
+  test('a socket that never opens stops retrying and can be retried by hand', async () => {
+    series('fake:DEMO');
+    for (let i = 0; i < 4; i++) {
+      socket().drop(1006);
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    socket().drop(1006);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeSocket.all).toHaveLength(5);
+    expect(statuses).toEqual(['fake:DEMO/1m unreachable']);
+
+    series('binance:BTCUSDT'); // a new chart learns at once
+    expect(statuses.at(-1)).toBe('binance:BTCUSDT/1m unreachable');
+    expect(FakeSocket.all).toHaveLength(5);
+
+    conn.retry();
+    expect(FakeSocket.all).toHaveLength(6);
+    socket().open();
+    expect(statuses.slice(-2)).toEqual(['fake:DEMO/1m connected', 'binance:BTCUSDT/1m connected']);
+  });
+
+  test('a socket that opened once keeps retrying', async () => {
+    series('fake:DEMO');
+    socket().open();
+    for (let i = 0; i < 8; i++) {
+      socket().drop(1006);
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    expect(FakeSocket.all).toHaveLength(9);
+    expect(statuses).not.toContain('fake:DEMO/1m unreachable');
   });
 
   test('close closes normally without reconnecting', async () => {

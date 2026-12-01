@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { ChartNotice } from './ChartNotice';
 import { SourceAttribution } from './SourceAttribution';
 import { SymbolSearch } from './SymbolSearch';
 import { parseChartSearch } from './search';
@@ -79,4 +80,21 @@ test("source attribution names the instrument's source and links its terms", asy
   expect(link.getAttribute('href')).toBe('https://www.binance.com/en/terms');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   expect(screen.getByText(/Data from Binance/)).toBeDefined();
+});
+
+test('a chart notice shows the refusal, or a retry button when the server cannot be reached', () => {
+  const onRetry = vi.fn();
+  const { rerender } = render(
+    <ChartNotice
+      notice={{ kind: 'error', message: 'unknown instrument fake:NOPE' }}
+      onRetry={onRetry}
+    />,
+  );
+  expect(screen.getByRole('alert').textContent).toBe('unknown instrument fake:NOPE');
+  expect(screen.queryByRole('button')).toBeNull();
+
+  rerender(<ChartNotice notice={{ kind: 'unreachable' }} onRetry={onRetry} />);
+  expect(screen.getByText('Cannot connect to the server.')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(onRetry).toHaveBeenCalledOnce();
 });

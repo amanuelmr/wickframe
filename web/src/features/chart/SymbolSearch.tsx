@@ -31,7 +31,7 @@ export function SymbolSearch({ onSelect }: { onSelect: (key: string) => void }) 
       {query !== '' && results.data && (
         <ul
           aria-label="Matching instruments"
-          className="absolute z-10 mt-1 max-h-80 w-96 overflow-auto rounded border bg-white text-neutral-900 shadow dark:bg-neutral-900 dark:text-neutral-100"
+          className="absolute z-20 mt-1 max-h-80 w-96 overflow-auto rounded border bg-white text-neutral-900 shadow dark:bg-neutral-900 dark:text-neutral-100"
         >
           {results.data.items.length === 0 && (
             <li className="px-2 py-1 text-neutral-500">No matches</li>
