@@ -16,6 +16,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/webaddr"
 )
 
 // Protocol is the WebSocket sub-protocol the gateway speaks.
@@ -39,8 +40,9 @@ type Config struct {
 	// Acquire holds a subscribed series in use until release is called.
 	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
 	// Origins are the browser origins allowed to connect, such as
-	// "http://127.0.0.1:7317". Requests without an Origin header are not
-	// from a browser page and are allowed.
+	// "http://127.0.0.1:7317", compared without case or default ports.
+	// Requests without an Origin header are not from a browser page and are
+	// allowed.
 	Origins []string
 	Clock   clock.Clock
 }
@@ -53,13 +55,20 @@ type Gateway struct {
 }
 
 // New returns a Gateway.
-func New(cfg Config) *Gateway { return &Gateway{cfg: cfg} }
+func New(cfg Config) *Gateway {
+	origins := make([]string, len(cfg.Origins))
+	for i, o := range cfg.Origins {
+		origins[i] = webaddr.Origin(o)
+	}
+	cfg.Origins = origins
+	return &Gateway{cfg: cfg}
+}
 
 // ServeHTTP upgrades the request and serves the connection until the client
 // leaves or the request's context ends, which closes it with 1001. A browser
 // page from another origin is refused before the upgrade.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if origin := r.Header.Get("Origin"); origin != "" && !slices.Contains(g.cfg.Origins, origin) {
+	if origin := r.Header.Get("Origin"); origin != "" && !slices.Contains(g.cfg.Origins, webaddr.Origin(origin)) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}

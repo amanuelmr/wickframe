@@ -19,6 +19,7 @@ func TestAllowedOrigins(t *testing.T) {
 	}{
 		{"public URL", "https://charts.example.com/app", loopback, []string{"https://charts.example.com"}},
 		{"public URL with a port", "http://10.0.0.5:8080", loopback, []string{"http://10.0.0.5:8080"}},
+		{"public URL with case and a default port", "HTTPS://Charts.Example.COM:443/", loopback, []string{"https://charts.example.com"}},
 		{"loopback", "", loopback, []string{
 			"http://127.0.0.1:7317", "http://localhost:7317", "http://[::1]:7317",
 			"http://127.0.0.1:5173", "http://localhost:5173", "http://[::1]:5173",
