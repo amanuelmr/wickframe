@@ -62,7 +62,7 @@ func newRootCmd() *cobra.Command {
 }
 
 func newServeCmd() *cobra.Command {
-	var addr, dataDir string
+	var addr, dataDir, publicURL string
 	var sources []string
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -85,7 +85,7 @@ func newServeCmd() *cobra.Command {
 				return fmt.Errorf("listen: %w", err)
 			}
 			log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", dataDir, "sources", sources)
-			if err := app.Run(ctx, ln, app.Options{DataDir: dataDir, Sources: sources}, log); err != nil {
+			if err := app.Run(ctx, ln, app.Options{DataDir: dataDir, Sources: sources, PublicURL: publicURL}, log); err != nil {
 				return err //nolint:wrapcheck // app errors carry their own context
 			}
 			log.Info("stopped")
@@ -94,6 +94,7 @@ func newServeCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", app.DefaultAddr, "address to listen on")
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "directory for the database (default: the user's data directory)")
+	cmd.Flags().StringVar(&publicURL, "public-url", "", "URL browsers use to reach the server, for the WebSocket Origin check (default: loopback origins)")
 	cmd.Flags().StringSliceVar(&sources, "sources", app.DefaultSources, "market data sources to enable: fake, binance")
 	return cmd
 }
