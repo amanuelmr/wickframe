@@ -53,6 +53,12 @@ func TestInstrumentSearchPagesByKey(t *testing.T) {
 		t.Errorf("keys over the pages (-want +got):\n%s", diff)
 	}
 
+	var ranked instrumentPage
+	getJSON(t, h, "/api/v1/instruments?query=x", http.StatusOK, &ranked)
+	if len(ranked.Items) < 3 || ranked.Items[0].Key != "test:X" || ranked.Items[2].Status != "delisted" {
+		t.Errorf("query=x = %+v, want test:X first and the delisted test:XB last", ranked.Items)
+	}
+
 	var perps instrumentPage
 	getJSON(t, h, "/api/v1/instruments?kind=crypto_perp", http.StatusOK, &perps)
 	if len(perps.Items) != 1 || perps.Items[0].Key != "test:XA" || perps.NextPageToken != "" {
@@ -88,6 +94,7 @@ func TestInstrumentErrorsAreProblemDetails(t *testing.T) {
 		{"/api/v1/instruments/test:NOPE", 404, "urn:wickframe:problem:not-found"},
 		{"/api/v1/instruments/nokey", 404, "urn:wickframe:problem:not-found"},
 		{"/api/v1/instruments?pageToken=not*base64", 400, "urn:wickframe:problem:bad-request"},
+		{"/api/v1/instruments?pageToken=dGVzdDpY", 400, "urn:wickframe:problem:bad-request"}, // "test:X", no rank
 		{"/api/v1/instruments?pageSize=501", 422, "urn:wickframe:problem:validation-error"},
 		{"/api/v1/instruments?kind=bond", 422, "urn:wickframe:problem:validation-error"},
 	} {

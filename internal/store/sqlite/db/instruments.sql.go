@@ -42,30 +42,55 @@ func (q *Queries) Instrument(ctx context.Context, arg InstrumentParams) (Instrum
 }
 
 const searchInstruments = `-- name: SearchInstruments :many
-SELECT id, source, symbol, display, kind, base, quote, tick_size, lot_size, session, timezone, status, updated_at
+SELECT id, source, symbol, display, kind, base, quote, tick_size, lot_size, session, timezone, status,
+    CASE WHEN upper(symbol) = upper(CAST(?1 AS TEXT)) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END AS search_rank
 FROM instruments
-WHERE (symbol LIKE ?1 OR display LIKE ?1)
-    AND (CAST(?2 AS TEXT) = '' OR source = ?2)
-    AND (CAST(?3 AS TEXT) = '' OR kind = ?3)
-    AND (source > ?4 OR (source = ?4 AND symbol > ?5))
-ORDER BY source, symbol
-LIMIT ?6
+WHERE (symbol LIKE ?2 OR display LIKE ?2)
+    AND (CAST(?3 AS TEXT) = '' OR source = ?3)
+    AND (CAST(?4 AS TEXT) = '' OR kind = ?4)
+    AND (CASE WHEN upper(symbol) = upper(CAST(?1 AS TEXT)) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END > CAST(?5 AS INTEGER)
+        OR (CASE WHEN upper(symbol) = upper(CAST(?1 AS TEXT)) THEN 0 WHEN status = 'active' THEN 1 WHEN status = 'halted' THEN 2 ELSE 3 END = CAST(?5 AS INTEGER)
+            AND (source > ?6 OR (source = ?6 AND symbol > ?7))))
+ORDER BY search_rank, source, symbol
+LIMIT ?8
 `
 
 type SearchInstrumentsParams struct {
+	Text        string
 	Prefix      string
 	Source      string
 	Kind        string
+	AfterRank   int64
 	AfterSource string
 	AfterSymbol string
 	RowLimit    int64
 }
 
-func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsParams) ([]Instrument, error) {
+type SearchInstrumentsRow struct {
+	ID         int64
+	Source     string
+	Symbol     string
+	Display    string
+	Kind       string
+	Base       string
+	Quote      string
+	TickSize   float64
+	LotSize    float64
+	Session    string
+	Timezone   string
+	Status     string
+	SearchRank int64
+}
+
+// The rank expression is repeated because sqlc cannot read the columns of a
+// subquery; it must match marketdata.InstrumentQuery.Rank.
+func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsParams) ([]SearchInstrumentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, searchInstruments,
+		arg.Text,
 		arg.Prefix,
 		arg.Source,
 		arg.Kind,
+		arg.AfterRank,
 		arg.AfterSource,
 		arg.AfterSymbol,
 		arg.RowLimit,
@@ -74,9 +99,9 @@ func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsPa
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Instrument
+	var items []SearchInstrumentsRow
 	for rows.Next() {
-		var i Instrument
+		var i SearchInstrumentsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Source,
@@ -90,7 +115,7 @@ func (q *Queries) SearchInstruments(ctx context.Context, arg SearchInstrumentsPa
 			&i.Session,
 			&i.Timezone,
 			&i.Status,
-			&i.UpdatedAt,
+			&i.SearchRank,
 		); err != nil {
 			return nil, err
 		}

@@ -60,13 +60,32 @@ const (
 	StatusDelisted InstrumentStatus = "delisted"
 )
 
-// InstrumentQuery selects instruments for a search, ordered by key.
+// InstrumentQuery selects instruments for a search, ordered by Rank and then
+// by key.
 type InstrumentQuery struct {
 	Text   string // a case-insensitive prefix of the symbol or display name
 	Source string
 	Kind   InstrumentKind
-	After  string // a key; results start after it
-	Limit  int
+	// After and AfterRank are the key and rank of the last result already
+	// returned; results start after it. An empty After starts at the top.
+	After     string
+	AfterRank int
+	Limit     int
+}
+
+// Rank orders search results: 0 for the symbol the text spells exactly, then
+// 1 for active, 2 for halted and 3 for delisted instruments.
+func (q InstrumentQuery) Rank(in Instrument) int {
+	switch {
+	case q.Text != "" && strings.EqualFold(in.Symbol, q.Text):
+		return 0
+	case in.Status == StatusActive:
+		return 1
+	case in.Status == StatusHalted:
+		return 2
+	default:
+		return 3
+	}
 }
 
 // InstrumentRepository stores the instrument catalogue.

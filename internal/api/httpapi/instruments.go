@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -45,8 +47,19 @@ type searchInstrumentsInput struct {
 }
 
 type instrumentPage struct {
-	Items         []instrument `json:"items" doc:"Instruments ordered by key."`
+	Items         []instrument `json:"items" doc:"The exact symbol match first, then active, halted and delisted instruments, each by key."`
 	NextPageToken string       `json:"nextPageToken,omitempty" doc:"Absent on the last page."`
+}
+
+// parsePageToken reads a token of the last result's rank and key.
+func parsePageToken(token string) (rank int, key string, ok bool) {
+	b, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return 0, "", false
+	}
+	r, key, ok := strings.Cut(string(b), ":")
+	rank, err = strconv.Atoi(r)
+	return rank, key, ok && err == nil
 }
 
 type instrumentInput struct {
@@ -63,14 +76,15 @@ func registerInstruments(api huma.API, s Services) {
 		Tags:        []string{"Instruments"},
 		Errors:      []int{http.StatusBadRequest, http.StatusUnprocessableEntity},
 	}, func(ctx context.Context, in *searchInstrumentsInput) (*struct{ Body instrumentPage }, error) {
-		after, err := base64.RawURLEncoding.DecodeString(in.PageToken)
-		if err != nil {
-			return nil, huma.Error400BadRequest("invalid page token")
+		q := marketdata.InstrumentQuery{Text: in.Query, Source: in.Source, Kind: marketdata.InstrumentKind(in.Kind), Limit: in.PageSize + 1}
+		if in.PageToken != "" {
+			var ok bool
+			if q.AfterRank, q.After, ok = parsePageToken(in.PageToken); !ok {
+				return nil, huma.Error400BadRequest("invalid page token")
+			}
 		}
 		// One more than a page tells whether another page follows.
-		found, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{
-			Text: in.Query, Source: in.Source, Kind: marketdata.InstrumentKind(in.Kind), After: string(after), Limit: in.PageSize + 1,
-		})
+		found, err := s.Instruments.SearchInstruments(ctx, q)
 		if err != nil {
 			s.Log.ErrorContext(ctx, "search instruments", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -78,7 +92,8 @@ func registerInstruments(api huma.API, s Services) {
 		out := &struct{ Body instrumentPage }{}
 		if len(found) > in.PageSize {
 			found = found[:in.PageSize]
-			out.Body.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(found[len(found)-1].Key()))
+			last := found[len(found)-1]
+			out.Body.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(q.Rank(last)) + ":" + last.Key()))
 		}
 		out.Body.Items = make([]instrument, len(found))
 		for i, f := range found {
