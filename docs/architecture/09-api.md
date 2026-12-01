@@ -83,6 +83,7 @@ All errors use `application/problem+json`:
 | `urn:wickframe:problem:not-found` | 404 |
 | `urn:wickframe:problem:validation-error` | 422 |
 | `urn:wickframe:problem:internal-error` | 500 |
+| `urn:wickframe:problem:misdirected-request` | 421 (the `Host` header is not one of the server's names) |
 | `urn:wickframe:problem:source-error` | 502 (`detail` names the source) |
 
 Other statuses use `about:blank` until they get a type of their own.

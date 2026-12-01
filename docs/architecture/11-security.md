@@ -48,10 +48,10 @@ flowchart LR
 
 | ID | Threat | Category | Boundary | Controls |
 |---|---|---|---|---|
-| T1 | Personal-mode server exposed on the LAN or internet with no auth | Elevation of privilege | TB1 | Refuse non-loopback bind unless auth is enabled (FR-USER-01); desktop per-launch token; startup warning banner. |
+| T1 | Personal-mode server exposed on the LAN or internet with no auth | Elevation of privilege | TB1 | Refuse non-loopback bind unless auth is enabled (FR-USER-01); until then, a non-loopback bind also needs `--public-url`; desktop per-launch token; startup warning banner. |
 | T2 | Credential stuffing / brute force | Spoofing | TB1 | Argon2id; per-account and per-IP rate limits with backoff; optional TOTP and passkeys; audit log; generic error messages. |
 | T3 | Session hijacking or fixation | Spoofing | TB1 | `__Host-` HttpOnly Secure SameSite cookie; rotation on login; idle and absolute timeouts; logout invalidates server-side. |
-| T4 | CSRF and cross-site WebSocket hijacking | Tampering | TB1 | `http.CrossOriginProtection`; `Origin` check on WS upgrade; SameSite cookies. |
+| T4 | CSRF, cross-site WebSocket hijacking and DNS rebinding | Tampering | TB1 | `http.CrossOriginProtection`; `Origin` check on WS upgrade; `Host` check on every request (`421` for a name that is not the server's); SameSite cookies. |
 | T5 | IDOR: reading or editing another user's layouts or alerts | Information disclosure | TB1 | Owner checks in the service layer; `404` for invisible resources; authorisation tests for every endpoint (generated from OpenAPI). |
 | T6 | XSS via user-controlled names or messages | Tampering | TB1 | React text rendering; no `dangerouslySetInnerHTML`; strict CSP without `unsafe-inline`; per-channel escaping in notifications. |
 | T7 | Injection (SQL) | Tampering | TB6 | sqlc-generated parameterised queries only; no string-built SQL (lint rule). |
