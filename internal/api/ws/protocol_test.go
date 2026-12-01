@@ -113,9 +113,12 @@ func TestTheOriginMustBeAllowed(t *testing.T) {
 		ok     bool
 	}{
 		{allowedOrigin, true},
-		{"", true}, // not a browser page
+		{"HTTP://Charts.Example.TEST:80", true}, // the same origin, written differently
+		{"", true},                              // not a browser page
 		{"http://evil.example.test", false},
 		{"http://charts.example.test:8080", false},
+		{"https://charts.example.test", false},
+		{"null", false},
 	} {
 		header := http.Header{}
 		if tt.origin != "" {

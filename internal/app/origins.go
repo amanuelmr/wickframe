@@ -5,8 +5,9 @@ package app
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
+
+	"github.com/amanuelmr/wickframe/internal/platform/webaddr"
 )
 
 // viteDevPort is where make dev serves the UI, proxying the API to this server.
@@ -18,11 +19,11 @@ const viteDevPort = 5173
 // the listen address.
 func allowedOrigins(publicURL string, addr net.Addr) ([]string, error) {
 	if publicURL != "" {
-		u, err := url.Parse(publicURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		origin := webaddr.Origin(publicURL)
+		if origin == "" {
 			return nil, fmt.Errorf("public URL %q is not an http or https URL", publicURL)
 		}
-		return []string{u.Scheme + "://" + u.Host}, nil
+		return []string{origin}, nil
 	}
 	tcp, ok := addr.(*net.TCPAddr)
 	if !ok {
