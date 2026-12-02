@@ -2,7 +2,11 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { type GetCandlesTf, getGetCandlesQueryOptions } from '../../api/generated/wickframe';
+import {
+  type GetCandlesTf,
+  getGetCandlesQueryOptions,
+  getListSourcesQueryKey,
+} from '../../api/generated/wickframe';
 import { createCandleChart } from '../../chart/engine/candle-chart';
 import { CandleConnection, wsURL } from '../../realtime/candles';
 import { ChartNotice, type Notice } from './ChartNotice';
@@ -32,7 +36,12 @@ export function LiveChart({ instrument, tf }: { instrument: string; tf: GetCandl
       },
       onCandle: (c, historical) => chart.update(c, historical),
       onError: (_, message) => setNotice({ kind: 'error', message }),
-      onStatus: (status) => setNotice(status === 'unreachable' ? { kind: 'unreachable' } : null),
+      onStatus: (status) => {
+        setNotice(status === 'unreachable' ? { kind: 'unreachable' } : null);
+        // The sources may have failed to load while the server was away.
+        if (status === 'connected')
+          void queryClient.invalidateQueries({ queryKey: getListSourcesQueryKey() });
+      },
     });
     return () => {
       stop();
