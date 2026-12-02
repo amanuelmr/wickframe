@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 .PHONY: dev check test test-integration lint vuln web-check spdx generate migration web-build build
 
 dev:
-	scripts/dev.sh
+	scripts/dev.sh $(ARGS)
 
 check: lint test web-check spdx
 
