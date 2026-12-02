@@ -296,10 +296,35 @@ describe('CandleConnection', () => {
     ws.open();
     stop();
     for (let i = 0; i < 7; i++) {
+      // Each refusal comes right after the unsubscribe it refuses.
       ws.receive({ type: 'error', sub: 'c1', code: 'rate_limited', message: 'slow down' });
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(500 * 2 ** i);
     }
     expect(ws.sent.filter((m) => m.type === 'unsubscribe')).toHaveLength(6); // the first and 5 retries
+  });
+
+  test('released ids are forgotten once an unsubscribe can no longer be refused', async () => {
+    const leaving = () => conn['leaving'].size;
+    series('fake:DEMO');
+    socket().open();
+    for (let i = 0; i < 100; i++) series(`fake:S${i}`)();
+    expect(leaving()).toBe(100);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(leaving()).toBe(100);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(leaving()).toBe(0);
+
+    // A refused unsubscribe stays until its retry has had its own window.
+    series('fake:LATE')();
+    socket().receive({ type: 'error', sub: 'c102', code: 'rate_limited', message: 'slow down' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(leaving()).toBe(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(leaving()).toBe(0);
+
+    series('fake:GONE')();
+    socket().drop(1006);
+    expect(leaving()).toBe(0);
   });
 
   test('a refused series shows its error instead of retrying', async () => {
