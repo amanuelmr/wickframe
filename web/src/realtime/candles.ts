@@ -83,6 +83,9 @@ const delay = (failures: number) =>
 const maxAttemptsBeforeOpen = 5;
 // Retries of a rate-limited unsubscribe.
 const maxUnsubscribeRetries = 5;
+// The server refuses an unsubscribe at once and says nothing on success, so
+// one not refused within this window has succeeded.
+const unsubscribeAnswerWindow = 5_000;
 
 /**
  * One WebSocket for any number of series. It reconnects with backoff when the
@@ -91,8 +94,11 @@ const maxUnsubscribeRetries = 5;
 export class CandleConnection {
   private ws?: WebSocket;
   private readonly subs = new Map<string, Subscription>();
-  // Ids released by unsubscribe, with the retries of a rate-limited unsubscribe.
-  private readonly leaving = new Map<string, number>();
+  // Ids whose unsubscribe may still be refused, until their answer window ends.
+  private readonly leaving = new Map<
+    string,
+    { tries: number; timer: ReturnType<typeof setTimeout> }
+  >();
   private next = 0;
   private failures = 0;
   private reconnect?: ReturnType<typeof setTimeout>;
@@ -126,6 +132,7 @@ export class CandleConnection {
     clearTimeout(this.reconnect);
     for (const sub of this.subs.values()) this.drop(sub);
     this.subs.clear();
+    this.forgetLeaving();
     this.ws?.close(1000);
   }
 
@@ -140,9 +147,16 @@ export class CandleConnection {
     this.leave(sub.id);
   }
 
-  private leave(id: string): void {
-    this.leaving.set(id, 0);
+  private leave(id: string, tries = 0): void {
+    clearTimeout(this.leaving.get(id)?.timer);
+    const timer = setTimeout(() => this.leaving.delete(id), unsubscribeAnswerWindow);
+    this.leaving.set(id, { tries, timer });
     this.send({ type: 'unsubscribe', sub: id });
+  }
+
+  private forgetLeaving(): void {
+    for (const { timer } of this.leaving.values()) clearTimeout(timer);
+    this.leaving.clear();
   }
 
   private drop(sub: Subscription): void {
@@ -164,7 +178,7 @@ export class CandleConnection {
     ws.onmessage = (e: MessageEvent<string>) => this.receive(e.data);
     ws.onclose = (e: CloseEvent) => {
       for (const sub of this.subs.values()) this.drop(sub);
-      this.leaving.clear();
+      this.forgetLeaving();
       // 1008 needs the user to sign in again, which a retry cannot do.
       if (this.closed || e.code === 1008) return;
       if (!this.everOpened && this.failures + 1 >= maxAttemptsBeforeOpen) {
@@ -245,15 +259,21 @@ export class CandleConnection {
   }
 
   private retryUnsubscribe(id: string, code: string | undefined): void {
-    const tries = this.leaving.get(id) ?? 0;
-    if (code !== 'rate_limited' || tries >= maxUnsubscribeRetries) {
+    const entry = this.leaving.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    if (code !== 'rate_limited' || entry.tries >= maxUnsubscribeRetries) {
       this.leaving.delete(id);
       return;
     }
-    this.leaving.set(id, tries + 1);
-    setTimeout(() => {
-      if (this.leaving.has(id)) this.send({ type: 'unsubscribe', sub: id });
-    }, delay(tries));
+    // Kept through the backoff, then sent again with a new answer window.
+    const waiting = {
+      tries: entry.tries + 1,
+      timer: setTimeout(() => {
+        if (this.leaving.get(id) === waiting) this.leave(id, waiting.tries);
+      }, delay(entry.tries)),
+    };
+    this.leaving.set(id, waiting);
   }
 }
 
