@@ -134,6 +134,28 @@ volumes:
 This is illustrative. The maintained file lives in `deploy/compose/` and is
 exercised by CI.
 
+### 4.1 Reverse proxy
+
+Wickframe answers only requests whose `Host` header is the host of
+`--public-url` (DNS rebinding protection, [security](11-security.md) T4); any
+other `Host` gets `421 Misdirected Request`. A reverse proxy in front must
+therefore pass the browser's `Host` through. With nginx, which sends the
+upstream's own address unless told otherwise:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:7317;
+    proxy_set_header Host $host;
+    # The WebSocket at /api/v1/ws needs the upgrade headers too.
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}
+```
+
+Caddy's `reverse_proxy` passes the `Host` header by default, so it needs no
+extra setting.
+
 ## 5. Upgrades
 
 * **Supported path:** any version to the next minor version, directly. Skipping
