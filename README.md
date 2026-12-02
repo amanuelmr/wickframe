@@ -4,9 +4,17 @@
 Professional charts, indicators, drawings and 24/7 alerts that run on your own
 machine or server, using market data you connect yourself.
 
-> **Status: pre-alpha (architecture phase).** The architecture and plans are
-> documented below. Code is being built toward the first release, v0.1. Nothing is
-> ready for use yet. Star or watch the repository to follow along.
+> **Status: pre-alpha.** Milestone M0 is done and M1 (v0.1) is in progress.
+> Wickframe is not ready for production use.
+
+What works today:
+
+- Live and historical candles from the built-in fake market and Binance spot.
+- Closed candles are stored, so history you have loaded comes from the database next
+  time.
+- Symbol search and a timeframe picker.
+
+Not built yet: indicators, drawings, alerts, accounts and login.
 
 ## Why Wickframe?
 
@@ -44,13 +52,34 @@ cd wickframe
 make dev
 ```
 
-Open <http://localhost:5173> to see a live candle from the built-in fake market.
-`make build` produces a single binary, `bin/wickframe`, with the web UI embedded;
-`bin/wickframe serve` serves it at <http://127.0.0.1:7317> and keeps closed
-candles in a SQLite database in your user data directory (`--data-dir` to
-change it). It shows the built-in fake market; `--sources fake,binance` adds
-Binance spot, which needs no account (personal use only, see
-[Binance's terms](https://www.binance.com/en/terms)).
+Open <http://localhost:5173>. It shows a live chart of `fake:DEMO`, a built-in
+fake market, with symbol search and a timeframe picker. To add Binance spot,
+which needs no account (personal use only, see
+[Binance's terms](https://www.binance.com/en/terms)), pass flags to the server
+with `ARGS`:
+
+```bash
+make dev ARGS="--sources fake,binance"
+```
+
+## Running `wickframe serve`
+
+`make build` produces a single binary, `bin/wickframe`, with the web UI embedded.
+`bin/wickframe serve` serves it and keeps closed candles in a SQLite database.
+
+| Flag | Default | |
+|---|---|---|
+| `--addr` | `127.0.0.1:7317` | Address to listen on |
+| `--data-dir` | your user data directory | Where the database is kept |
+| `--sources` | `fake` | Market data sources: `fake`, `binance` |
+| `--public-url` | none | URL browsers use to reach the server; required for any `--addr` other than loopback |
+
+The server only answers requests for its own host name. Behind a reverse proxy,
+the proxy must pass the browser's `Host` header; see
+[Reverse proxy](docs/architecture/13-deployment.md#41-reverse-proxy).
+
+> **Warning:** there is no login yet. Anyone who can reach the server can use it,
+> so do not expose it to the internet.
 
 ## Documentation
 
