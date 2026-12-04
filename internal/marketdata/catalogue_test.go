@@ -18,9 +18,12 @@ type stubConnector struct {
 	instruments []marketdata.Instrument
 	err         error
 	history     func(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error)
+	depth       int // bars of history the source keeps
 }
 
-func (s *stubConnector) Info() marketdata.ConnectorInfo { return marketdata.ConnectorInfo{ID: "stub"} }
+func (s *stubConnector) Info() marketdata.ConnectorInfo {
+	return marketdata.ConnectorInfo{ID: "stub", Limits: marketdata.Limits{HistoryDepth: s.depth}}
+}
 
 func (s *stubConnector) Instruments(context.Context) ([]marketdata.Instrument, error) {
 	return slices.Clone(s.instruments), s.err

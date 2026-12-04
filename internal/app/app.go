@@ -73,7 +73,9 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 
 	hub := bus.New[marketdata.CandleUpdate]()
 	persister := marketdata.NewPersister(store, hub)
-	gaps := marketdata.NewGaps(store, store, clk, log)
+	history := marketdata.NewHistory(store, store, clk, connectors)
+	backfills := bus.New[marketdata.Gap]()
+	gaps := marketdata.NewGaps(store, history, hub, backfills, clk, log)
 	children := []supervise.Child{{Name: "persister", Run: persister.Run}, {Name: "gaps", Run: gaps.Run}}
 	streams := make(map[string]*marketdata.Streams, len(connectors))
 	infos := make(map[string]marketdata.ConnectorInfo, len(connectors))
@@ -88,7 +90,6 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		}
 		return func() {}
 	}
-	history := marketdata.NewHistory(store, store, clk, connectors)
 	gateway := ws.New(ws.Config{
 		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: names.origins, Clock: clk,
 	})

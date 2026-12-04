@@ -89,6 +89,7 @@ type Limits struct {
 	ConnectionAttempts       int // per ConnectionAttemptsWindow, per IP
 	ConnectionAttemptsWindow time.Duration
 	MaxConnectionLifetime    time.Duration
+	HistoryDepth             int // bars the source keeps per series
 }
 
 // StreamSub selects one live candle series by the source's own symbol.
