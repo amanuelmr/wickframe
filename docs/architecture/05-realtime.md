@@ -19,7 +19,9 @@
 | `alert.fired` | `AlertEvent` | alert engine | notify outbox (written transactionally, not via bus), WS gateway (to the owner) |
 | `candle.<instrument_id>.<tf>` on the backfill hub | `Gap` (range and final status) | gap tracking | WS gateway (lossless, from the next event, so a new subscriber is not sent old gaps) |
 
-`series_key` = hash of `(instrument_id, tf, indicator_id, canonical params)`.
+`series_key` = `<instrument_id>.<tf>.<indicator_id>.v<version>.<canonical_params>`, where the
+canonical params are the resolved params as a sorted, URL-encoded query string
+([indicators §4](06-indicators.md#4-series-cache-and-sharing)).
 
 ### 1.2 Delivery classes
 
@@ -85,6 +87,13 @@ Limits: at most 200 active subscriptions per connection, and 20 subscribe or
 unsubscribe messages per second (token bucket). Violations → `error` with
 `code: "rate_limited"`.
 
+Each entry of `indicators` names an indicator of the catalogue (`id`) with its
+`params` (defaults where left out), under a `key` unique in the subscription
+that its `indicator` messages carry. A subscription lists at most 10; more →
+`error` with `code: "limit_exceeded"`. An unknown `id`, an invalid param or a
+repeated `key` → `invalid_message`, naming the `key` and the param, and the
+subscription is not made.
+
 ### 2.4 Server → client
 
 | `type` | Fields | Description |
@@ -92,11 +101,11 @@ unsubscribe messages per second (token bucket). Violations → `error` with
 | `welcome` | `protocol`, `serverVersion`, `sessionId`, `limits` | First message after connect. |
 | `subscribed` | `sub`, `seq: 0`, `lastClosedT` | Acknowledges a subscription. **History is not sent over WS**; the client fetches it over REST up to `lastClosedT`, then applies WS updates (see §3). |
 | `candle` | `sub`, `seq`, `t`, `o`, `h`, `l`, `c`, `v`, `state` (`forming` or `closed`), `rev` | Candle update. |
-| `indicator` | `sub`, `seq`, `key`, `t`, `values` (`{output: number or null}`), `state` | Indicator values for the same bar, sent right after the related `candle`. |
+| `indicator` | `sub`, `seq`, `key`, `t`, `values` (`{output: number or null}`), `state` | Indicator values for the same bar, one message per listed indicator, sent right after the related `candle`. `null` is a warm-up or otherwise invalid value. A forming bar's values include every closed bar before it; a correction changes the values of the bars after it too, so the client reloads the indicator series. An indicator whose series lacks the bar sends no message. |
 | `status` | `sub`, `source`, `state` (`connected`, `degraded`, `delayed`, `disconnected`), `detail` | Source status. |
 | `alert` | `sub`, `event` | Alert firing (owner only). |
 | `resync` | `sub`, `reason` | The client must refetch from REST and resubscribe (for example after a correction storm or lag). |
-| `backfilled` | `sub`, `from`, `to` | The server has recovered the closed bars of its series with `from <= t < to` that it missed while the source's stream was down ([market data §7](04-market-data.md#7-gap-detection-and-backfill)). They are older than bars the chart already shows, so the client loads its history again over REST and holds live updates until it arrives. Sent only for gaps closed after the subscription started. |
+| `backfilled` | `sub`, `from`, `to` | The server has recovered the closed bars of its series with `from <= t < to` that it missed while the source's stream was down ([market data §7](04-market-data.md#7-gap-detection-and-backfill)). They are older than bars the chart already shows, so the client loads its history again over REST and holds live updates until it arrives. It reloads the subscription's indicator series too: the server has applied the recovered bars to them before it sends `backfilled`. Sent only for gaps closed after the subscription started. |
 | `error` | `id` or `sub`, `code`, `message` | Problem Details-style codes: `invalid_message`, `unknown_instrument`, `forbidden`, `rate_limited`, `limit_exceeded`. |
 | `pong` | — | Reply to `ping`. |
 
