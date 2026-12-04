@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package indicator_test
+
+import (
+	"bytes"
+	"encoding/csv"
+	"math"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/indicator/indicatortest"
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+)
+
+const fixtures = "../../testdata/indicators"
+
+var datasetNames = []string{"normal", "flat", "gaps", "extreme", "tiny"}
+
+// reference is one column of an expected-output fixture.
+type reference struct {
+	params map[string]any
+	output int // index into the descriptor's outputs
+	values []float64
+}
+
+func TestBuiltins_FRIND02_MatchTALib(t *testing.T) {
+	t.Parallel()
+	for _, d := range indicator.Builtins.Descriptors() {
+		t.Run(d.ID, func(t *testing.T) {
+			t.Parallel()
+			worst, worstRel := 0.0, 0.0
+			for _, ds := range datasetNames {
+				bars := dataset(t, ds)
+				for _, ref := range references(t, d, ds) {
+					ind, err := indicator.Builtins.New(d.ID, ref.params)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p, _ := d.Resolve(ref.params)
+					if lead := leadingNaN(ref.values); ind.WarmUp() != lead || d.WarmUp(p) != lead {
+						t.Fatalf("%s %v: WarmUp() = %d and the descriptor's %d, TA-Lib has %d values missing",
+							ds, ref.params, ind.WarmUp(), d.WarmUp(p), lead)
+					}
+					for i, b := range bars {
+						got, want := ind.Close(b)[ref.output], ref.values[i]
+						if math.IsNaN(got) != math.IsNaN(want) {
+							t.Fatalf("%s %v bar %d: got %v, TA-Lib %v", ds, ref.params, i, got, want)
+						}
+						if math.IsNaN(want) {
+							continue
+						}
+						e := math.Abs(got-want) / max(1, math.Abs(want))
+						if e > 1e-9 {
+							t.Fatalf("%s %v bar %d: got %.17g, TA-Lib %.17g", ds, ref.params, i, got, want)
+						}
+						worst = max(worst, e)
+						if want != 0 {
+							worstRel = max(worstRel, math.Abs(got-want)/math.Abs(want))
+						}
+					}
+				}
+			}
+			// Below a price of 1 the tolerance is absolute, so the plain
+			// relative error says more about the tiny dataset.
+			t.Logf("largest error against TA-Lib: %.3g, relative to the value %.3g", worst, worstRel)
+		})
+	}
+}
+
+func TestBuiltins_FRIND04_PathEquivalence(t *testing.T) {
+	t.Parallel()
+	for _, d := range indicator.Builtins.Descriptors() {
+		for _, ds := range datasetNames {
+			t.Run(d.ID+"/"+ds, func(t *testing.T) {
+				t.Parallel()
+				bars := dataset(t, ds)
+				for _, ref := range references(t, d, ds) {
+					if ref.output != 0 {
+						continue
+					}
+					indicatortest.PathEquivalence(t, func() indicator.Indicator {
+						ind, err := indicator.Builtins.New(d.ID, ref.params)
+						if err != nil {
+							t.Fatal(err)
+						}
+						return ind
+					}, bars)
+				}
+			})
+		}
+	}
+}
+
+// dataset reads testdata/indicators/datasets/<name>.csv.
+func dataset(t testing.TB, name string) []marketdata.Candle {
+	t.Helper()
+	rows := readCSV(t, filepath.Join(fixtures, "datasets", name+".csv"))
+	bars := make([]marketdata.Candle, len(rows)-1)
+	for i, r := range rows[1:] {
+		f := make([]float64, 5)
+		for j := range f {
+			f[j] = parseFloat(t, r[j+1])
+		}
+		ts, err := strconv.ParseInt(r[0], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bars[i] = marketdata.Candle{TF: marketdata.TF1m, T: ts, O: f[0], H: f[1], L: f[2], C: f[3], V: f[4]}
+	}
+	return bars
+}
+
+// references reads testdata/indicators/expected/<id>/<dataset>.csv. Each
+// column is headed "<params as a query string>/<output id>".
+func references(t *testing.T, d indicator.Descriptor, ds string) []reference {
+	t.Helper()
+	rows := readCSV(t, filepath.Join(fixtures, "expected", d.ID, ds+".csv"))
+	refs := make([]reference, len(rows[0]))
+	for j, h := range rows[0] {
+		query, out, _ := strings.Cut(h, "/")
+		q, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params := make(map[string]any, len(q))
+		for k, v := range q {
+			if n, err := strconv.Atoi(v[0]); err == nil {
+				params[k] = n
+			} else {
+				params[k] = v[0]
+			}
+		}
+		refs[j] = reference{params: params, output: -1, values: make([]float64, len(rows)-1)}
+		for k, o := range d.Outputs {
+			if o.ID == out {
+				refs[j].output = k
+			}
+		}
+		if refs[j].output < 0 {
+			t.Fatalf("%s %s: %s has no output %q", ds, h, d.ID, out)
+		}
+		for i, r := range rows[1:] {
+			refs[j].values[i] = math.NaN()
+			if r[j] != "" {
+				refs[j].values[i] = parseFloat(t, r[j])
+			}
+		}
+	}
+	return refs
+}
+
+func readCSV(t testing.TB, path string) [][]string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // a fixture path
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := csv.NewReader(bytes.NewReader(b))
+	r.Comment = '#'
+	rows, err := r.ReadAll()
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return rows
+}
+
+func parseFloat(t testing.TB, s string) float64 {
+	t.Helper()
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func leadingNaN(x []float64) int {
+	for i, v := range x {
+		if !math.IsNaN(v) {
+			return i
+		}
+	}
+	return len(x)
+}
