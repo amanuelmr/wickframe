@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,9 +35,9 @@ func TestBuiltins_FRIND02_MatchTALib(t *testing.T) {
 	for _, d := range indicator.Builtins.Descriptors() {
 		t.Run(d.ID, func(t *testing.T) {
 			t.Parallel()
-			worst, worstRel := 0.0, 0.0
 			for _, ds := range datasetNames {
 				bars := dataset(t, ds)
+				scale := toleranceScale(d, bars)
 				for _, ref := range references(t, d, ds) {
 					ind, err := indicator.Builtins.New(d.ID, ref.params)
 					if err != nil {
@@ -55,20 +56,12 @@ func TestBuiltins_FRIND02_MatchTALib(t *testing.T) {
 						if math.IsNaN(want) {
 							continue
 						}
-						e := math.Abs(got-want) / max(1, math.Abs(want))
-						if e > 1e-9 {
+						if !within(got, want, scale) {
 							t.Fatalf("%s %v bar %d: got %.17g, TA-Lib %.17g", ds, ref.params, i, got, want)
-						}
-						worst = max(worst, e)
-						if want != 0 {
-							worstRel = max(worstRel, math.Abs(got-want)/math.Abs(want))
 						}
 					}
 				}
 			}
-			// Below a price of 1 the tolerance is absolute, so the plain
-			// relative error says more about the tiny dataset.
-			t.Logf("largest error against TA-Lib: %.3g, relative to the value %.3g", worst, worstRel)
 		})
 	}
 }
@@ -177,6 +170,35 @@ func parseFloat(t testing.TB, s string) float64 {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func TestTolerance_RejectsSmallRelativeErrorOnTinyPrices(t *testing.T) {
+	t.Parallel()
+	bars := dataset(t, "tiny")
+	scale := toleranceScale(indicator.Descriptor{}, bars) // no fixed range, like SMA and EMA
+	for _, b := range bars {
+		if !within(b.C, b.C, scale) || within(b.C*(1+1e-6), b.C, scale) {
+			t.Fatalf("close %g: a 1e-6 relative error must fail and an exact value must pass", b.C)
+		}
+	}
+}
+
+// within is the tolerance of 06-indicators §6 item 2.
+func within(got, want, scale float64) bool {
+	return math.Abs(got-want) <= 1e-9*max(scale, math.Abs(want))
+}
+
+// toleranceScale is the s of 06-indicators §6 item 2.
+func toleranceScale(d indicator.Descriptor, bars []marketdata.Candle) float64 {
+	if d.Range != nil {
+		return 1
+	}
+	closes := make([]float64, len(bars))
+	for i, b := range bars {
+		closes[i] = math.Abs(b.C)
+	}
+	slices.Sort(closes)
+	return closes[len(closes)/2]
 }
 
 func leadingNaN(x []float64) int {

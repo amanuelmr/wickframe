@@ -147,8 +147,11 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
    * Indicators without a TA-Lib equivalent get fixtures from an independent
      implementation of the documented formula, written separately (different
      author or different language) and reviewed against a cited published source.
-2. **Tolerance:** after warm-up, `|actual − expected| ≤ 1e-9 × max(1, |expected|)`.
-   Warm-up outputs must be `null` exactly where the reference has no value.
+2. **Tolerance:** after warm-up, `|actual − expected| ≤ 1e-9 × max(s, |expected|)`,
+   where `s` is 1 for an indicator with a fixed `range` (RSI's 0–100) and otherwise
+   the dataset's median absolute close. The bound then stays relative for very small
+   prices and for outputs that cross zero. Warm-up outputs must be `null` exactly
+   where the reference has no value.
 3. **Path equivalence:** every test runs (a) full replay, (b) live simulation
    (each bar sent through multiple `Update` calls with partial OHLC, then `Close`),
    and (c) restart from a snapshot. All three outputs must be identical, bit for bit.
