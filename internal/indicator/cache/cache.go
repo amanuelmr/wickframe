@@ -198,9 +198,9 @@ func (c *Cache) Users(key Key) (int, bool) {
 }
 
 // Series returns the outputs of an indicator for the newest limit closed bars
-// with r.From <= T < r.To, with the bars. Bars a live series holds come from
-// it; the others are computed by replay from WarmUp bars earlier, which are
-// loaded cache-first.
+// with r.From <= T < r.To, with the bars. Bars a live series holds past their
+// settle period come from it; the others are computed by replay from WarmUp
+// plus Settle bars earlier, which are loaded cache-first.
 func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any,
 	r marketdata.Range, limit int,
 ) ([]marketdata.Candle, []indicator.Output, indicator.Descriptor, error) {
@@ -221,7 +221,7 @@ func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketd
 		}
 	}
 	var warm []marketdata.Candle
-	if n := d.WarmUp(p); n > 0 {
+	if n := d.WarmUp(p) + d.Settle(p); n > 0 {
 		if warm, err = c.history.Candles(ctx, in, tf, marketdata.Range{From: 0, To: bars[0].T}, n); err != nil {
 			return nil, nil, d, err //nolint:wrapcheck // as above
 		}
@@ -440,14 +440,14 @@ func forward[T any](ctx context.Context, sub *bus.Sub[T], to chan<- T) error {
 	}
 }
 
-// load computes the series over its newest RingSize bars, with WarmUp bars
-// before them, loaded cache-first, then applies the seed.
+// load computes the series over its newest RingSize bars, with WarmUp plus
+// Settle bars before them, loaded cache-first, then applies the seed.
 func (s *series) load(ctx context.Context) error {
 	ind, err := s.c.reg.New(s.key.ID, s.p)
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
-	bars, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, RingSize+s.d.WarmUp(s.p))
+	bars, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, RingSize+s.d.WarmUp(s.p)+s.d.Settle(s.p))
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
@@ -618,7 +618,8 @@ func (s *series) value(u marketdata.CandleUpdate) (out indicator.Output, ok, don
 }
 
 // outputs returns the ring's outputs for bars, once the series is ready, or
-// false if the ring lacks one of them.
+// false if the ring lacks one of them or holds it within WarmUp plus Settle
+// bars of the first one loaded, where its output still depends on that start.
 func (s *series) outputs(ctx context.Context, bars []marketdata.Candle) ([]indicator.Output, bool, error) {
 	if err := s.waitReady(ctx); err != nil {
 		return nil, false, err
@@ -628,7 +629,7 @@ func (s *series) outputs(ctx context.Context, bars []marketdata.Candle) ([]indic
 	outs := make([]indicator.Output, len(bars))
 	for k, b := range bars {
 		i, found := slices.BinarySearchFunc(s.ring, b.T, func(e entry, t int64) int { return cmp.Compare(e.bar.T, t) })
-		if !found {
+		if !found || s.base+i < s.d.WarmUp(s.p)+s.d.Settle(s.p) {
 			return nil, false, nil
 		}
 		outs[k] = s.ring[i].out
