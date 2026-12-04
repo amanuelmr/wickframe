@@ -21,6 +21,10 @@ SMA_t = (x_{t-length+1} + … + x_t) / length
 
 `length - 1` bars: the first value is on the bar that completes the first window.
 
+## Settle period
+
+0: a value depends only on its window, not on where the computation started.
+
 ## Outputs
 
 | Output | Kind |

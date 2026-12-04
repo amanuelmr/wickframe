@@ -16,6 +16,7 @@ var rsiDescriptor = Descriptor{
 	Levels:    []float64{30, 70},
 	Range:     &[2]float64{0, 100},
 	WarmUp:    func(p Params) int { return p.Int("length") },
+	Settle:    func(p Params) int { return settle(1 / float64(p.Int("length"))) },
 	Reference: Reference{TALib: "RSI", Doc: "internal/indicator/docs/rsi.md"},
 	Version:   1,
 }

@@ -18,6 +18,7 @@ var emaDescriptor = Descriptor{
 	Outputs:   []OutputDesc{{ID: "ema", Kind: OutputLine}},
 	Pane:      PaneOverlay,
 	WarmUp:    func(p Params) int { return p.Int("length") - 1 },
+	Settle:    func(p Params) int { return settle(2 / float64(p.Int("length")+1)) },
 	Reference: Reference{TALib: "EMA", Doc: "internal/indicator/docs/ema.md"},
 	Version:   1,
 }

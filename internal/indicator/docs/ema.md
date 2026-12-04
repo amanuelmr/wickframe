@@ -29,6 +29,16 @@ the same way on every platform.
 
 `length - 1` bars.
 
+## Settle period
+
+Each bar multiplies the weight of everything before it by `1 − α`, with
+`α = 2 / (length + 1)`, so the values never quite forget the bar the
+computation started at. The settle period is the least `n` with
+`(1 − α)^n < 1e-12`, that is `⌈ln(1e-12) / ln(1 − α)⌉` bars after the
+warm-up: 691 for `length` 50, 0 for `length` 1. After it, two computations
+that started at different bars agree to about 1e-12 of the price, well within
+the reference tolerance.
+
 ## Outputs
 
 | Output | Kind |

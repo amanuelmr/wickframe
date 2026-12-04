@@ -35,6 +35,9 @@ type Descriptor struct {
 	Levels    []float64   // default horizontal guides
 	Range     *[2]float64 // the fixed value range, if there is one
 	WarmUp    func(Params) int
+	// Settle is how many bars after the warm-up the outputs take to stop
+	// depending on the bar the computation started at.
+	Settle    func(Params) int
 	Reference Reference
 	// Version is bumped when output semantics change; saved layouts record it.
 	Version int
@@ -182,4 +185,14 @@ func (p Param) Schema() map[string]any {
 		s["type"], s["enum"] = "string", Sources
 	}
 	return s
+}
+
+// settle returns the bars n after which a starting state weighted by
+// (1−alpha)^n counts for less than 1e-12, so a recursive indicator smoothing
+// with alpha has forgotten where it started.
+func settle(alpha float64) int {
+	if alpha >= 1 {
+		return 0
+	}
+	return int(math.Ceil(math.Log(1e-12) / math.Log1p(-alpha)))
 }
