@@ -230,7 +230,7 @@ How backfill works today (M1):
   is recorded as covered and the gap is `backfilled`. A gap whose backfill
   fails waits out its own backoff (1 s to 1 min) while the others carry on.
   A refusal the connector marks `ErrRefused` (Binance: an HTTP 4xx other than
-  408, 418 and 429) makes the gap `unrecoverable`; any other error is taken as
+  403, a firewall block that may be a rate limit, 408, 418 and 429) makes the gap `unrecoverable`; any other error is taken as
   transient. Gaps still pending when the server starts are picked up then;
   gaps of a source that is not enabled stay pending.
 * **Publishing.** Recovered bars are published on `candle.closed` only, with
