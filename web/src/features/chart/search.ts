@@ -5,12 +5,12 @@ import { type ChartIndicator, parseIndicators } from '../indicators';
 
 /**
  * The chart's URL search params: ?symbol=<instrument key>&tf=<timeframe>,
- * and indicators, a JSON list of {id, params}.
+ * and indicators, a JSON list of {id, params} left out when empty.
  */
 export interface ChartSearch {
   symbol: string;
   tf: GetCandlesTf;
-  indicators: ChartIndicator[];
+  indicators?: ChartIndicator[];
 }
 
 /** The timeframe codes, shortest first. */
@@ -23,5 +23,6 @@ export function parseChartSearch(search: Record<string, unknown>): ChartSearch {
       ? search.symbol
       : 'fake:DEMO';
   const tf = timeframes.find((t) => t === search.tf) ?? GetCandlesTf['1m'];
-  return { symbol, tf, indicators: parseIndicators(search.indicators) };
+  const indicators = parseIndicators(search.indicators);
+  return { symbol, tf, ...(indicators.length > 0 && { indicators }) };
 }
