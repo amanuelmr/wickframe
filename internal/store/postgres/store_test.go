@@ -91,4 +91,7 @@ func TestContract(t *testing.T) {
 	t.Run("coverage", func(t *testing.T) {
 		storetest.TestCoverage(t, func(t *testing.T) marketdata.CoverageRepository { return newStore(t) })
 	})
+	t.Run("gaps", func(t *testing.T) {
+		storetest.TestGaps(t, func(t *testing.T) marketdata.GapRepository { return newStore(t) })
+	})
 }

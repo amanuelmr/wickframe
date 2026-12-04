@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package marketdata
+
+import (
+	"context"
+
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+)
+
+// GapReason is why a gap exists.
+type GapReason string
+
+// GapDisconnect is a gap left while a series' stream was down.
+const GapDisconnect GapReason = "disconnect"
+
+// GapStatus is how far a gap's recovery has got.
+type GapStatus string
+
+// Gap statuses. A pending gap is open; the others are final.
+const (
+	GapPending       GapStatus = "pending"
+	GapBackfilled    GapStatus = "backfilled"
+	GapUnrecoverable GapStatus = "unrecoverable"
+)
+
+// Gap is a range of a series whose closed bars the store should hold and
+// does not.
+type Gap struct {
+	ID id.ID
+	Series
+	Range
+	Reason    GapReason
+	Status    GapStatus
+	UpdatedAt int64 // Unix ms
+}
+
+// GapRepository stores gaps.
+type GapRepository interface {
+	AddGap(ctx context.Context, g Gap) error
+	// OpenGaps returns the pending gaps of a series, oldest first.
+	OpenGaps(ctx context.Context, s Series) ([]Gap, error)
+	// PendingGaps returns the pending gaps of every series, oldest first.
+	PendingGaps(ctx context.Context) ([]Gap, error)
+	// SetGapStatus sets a gap's status and update time, or returns
+	// ErrNotFound.
+	SetGapStatus(ctx context.Context, id id.ID, status GapStatus, at int64) error
+}

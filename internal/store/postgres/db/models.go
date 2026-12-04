@@ -4,6 +4,10 @@
 
 package db
 
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
 type Candle struct {
 	InstrumentID int32
 	Tf           int16
@@ -24,6 +28,17 @@ type CandleCoverage struct {
 	Tf           int16
 	FromT        int64
 	ToT          int64
+}
+
+type CandleGap struct {
+	ID           pgtype.UUID
+	InstrumentID int32
+	Tf           int16
+	FromT        int64
+	ToT          int64
+	Reason       string
+	Status       string
+	UpdatedAt    int64
 }
 
 type Instrument struct {
