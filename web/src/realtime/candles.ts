@@ -13,18 +13,45 @@ export interface Candle {
   rev: number;
 }
 
+/** The values of one of a subscription's indicators for a bar. */
+export interface IndicatorValues {
+  key: string;
+  t: number;
+  /** Each output by id, null during warm-up. */
+  values: Record<string, number | null>;
+  state: 'forming' | 'closed';
+}
+
+/** An indicator listed on a subscription, under a key unique in it. */
+export interface IndicatorSpec {
+  key: string;
+  id: string;
+  params: Record<string, unknown>;
+}
+
 /**
  * Joins history with live updates: updates are held until the history has
  * loaded, then those at or after its last bar are applied, and older ones only
- * if they correct a bar on the chart.
+ * if they correct a bar on the chart. Indicator values are applied for the
+ * newest bar only; a correction changes them for the bars after it too, so
+ * onCorrection may reload the history instead.
  */
 export class Stitcher {
-  private held: Candle[] | null = [];
+  private held: (Candle | IndicatorValues)[] | null = [];
   private lastT = Number.NEGATIVE_INFINITY;
   private readonly revs = new Map<number, number>();
 
   /** apply gets historical true for a correction to a bar before the newest one. */
-  constructor(private readonly apply: (c: Candle, historical: boolean) => void) {}
+  constructor(
+    private readonly apply: (c: Candle, historical: boolean) => void,
+    private readonly applyIndicator: (v: IndicatorValues) => void = () => {},
+    private readonly onCorrection: () => void = () => {},
+  ) {}
+
+  indicator(v: IndicatorValues): void {
+    if (this.held) this.held.push(v);
+    else if (v.t >= this.lastT) this.applyIndicator(v);
+  }
 
   live(c: Candle): void {
     if (this.held) {
@@ -39,6 +66,7 @@ export class Stitcher {
     } else if (shown !== undefined && c.rev > shown) {
       this.revs.set(c.t, c.rev);
       this.apply(c, true);
+      this.onCorrection();
     }
   }
 
@@ -53,19 +81,26 @@ export class Stitcher {
     this.lastT = bars.at(-1)?.t ?? Number.NEGATIVE_INFINITY;
     const held = this.held ?? [];
     this.held = null;
-    for (const c of held) this.live(c);
+    for (const m of held) {
+      if ('key' in m) this.indicator(m);
+      else this.live(m);
+    }
   }
 }
 
 export interface SeriesOptions {
   instrument: string;
   tf: string;
+  /** Indicators computed by the server and sent with each candle. */
+  indicators?: IndicatorSpec[];
   /**
    * Loads and shows the closed bars up to lastClosedT, or the newest if it is
-   * 0, after every subscribe and after the server backfills a gap.
+   * 0, with the indicators' series, after every subscribe, after the server
+   * backfills a gap, and after a correction when there are indicators.
    */
   loadHistory(lastClosedT: number, signal: AbortSignal): Promise<{ t: number; rev: number }[]>;
   onCandle(c: Candle, historical: boolean): void;
+  onIndicator?(v: IndicatorValues): void;
   /** Gets the server's refusal of this series, such as unknown_instrument. */
   onError?(code: string, message: string): void;
   /** Hears when the server cannot be reached, and when it can again. */
@@ -204,8 +239,8 @@ export class CandleConnection {
   }
 
   private sendSubscribe(sub: Subscription): void {
-    const { instrument, tf } = sub.opts;
-    this.send({ type: 'subscribe', sub: sub.id, channel: 'candles', instrument, tf });
+    const { instrument, tf, indicators } = sub.opts;
+    this.send({ type: 'subscribe', sub: sub.id, channel: 'candles', instrument, tf, indicators });
   }
 
   private receive(data: string): void {
@@ -231,15 +266,27 @@ export class CandleConnection {
     if (!sub) return;
     if (msg?.type === 'subscribed') {
       this.failures = 0;
-      sub.stitch = new Stitcher(sub.opts.onCandle);
-      this.load(sub, sub.stitch, msg.lastClosedT ?? 0);
+      const stitch = new Stitcher(
+        sub.opts.onCandle,
+        (v) => sub.opts.onIndicator?.(v),
+        () => {
+          if (!sub.opts.indicators?.length) return;
+          stitch.reload();
+          this.load(sub, stitch, 0);
+        },
+      );
+      sub.stitch = stitch;
+      this.load(sub, stitch, msg.lastClosedT ?? 0);
     } else if (msg?.type === 'backfilled' && sub.stitch) {
       // The recovered bars are older than the newest shown, which the chart
-      // cannot insert, so the whole history is loaded again.
+      // cannot insert, so the whole history is loaded again, and with it the
+      // indicator series the server has replayed over them.
       sub.stitch.reload();
       this.load(sub, sub.stitch, 0);
     } else if (msg?.type === 'candle') {
       sub.stitch?.live(msg as Candle);
+    } else if (msg?.type === 'indicator') {
+      sub.stitch?.indicator(msg as IndicatorValues);
     } else if (msg?.type === 'error' && msg.code === 'rate_limited') {
       sub.retry = setTimeout(() => {
         if (this.subs.get(sub.id) === sub) this.sendSubscribe(sub);

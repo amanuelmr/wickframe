@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { type Candle, CandleConnection, PROTOCOL, Stitcher, wsURL } from './candles';
+import {
+  type Candle,
+  CandleConnection,
+  type IndicatorValues,
+  PROTOCOL,
+  Stitcher,
+  wsURL,
+} from './candles';
 
 const bar = (t: number, state: Candle['state'] = 'closed', rev = 0): Candle => ({
   t,
@@ -89,6 +96,33 @@ describe('Stitcher', () => {
       [0, 0, false],
       [60_000, 0, false],
     ]);
+  });
+
+  test('holds indicator values with the candles and applies them for the newest bar only', () => {
+    const got: string[] = [];
+    let corrections = 0;
+    const s = new Stitcher(
+      (c, historical) => got.push(`candle ${c.t}${historical ? ' historical' : ''}`),
+      (v) => got.push(`${v.key} ${v.t}`),
+      () => corrections++,
+    );
+    const rsi = (t: number): IndicatorValues => ({
+      key: 'rsi',
+      t,
+      values: { rsi: 50 },
+      state: 'closed',
+    });
+    s.live(bar(120_000, 'closed'));
+    s.indicator(rsi(120_000));
+    s.loaded(shown([60_000, 0], [120_000, 0]));
+    s.indicator(rsi(60_000)); // older than the newest bar
+    s.live(bar(180_000, 'forming'));
+    s.indicator(rsi(180_000));
+    expect(got).toEqual(['candle 120000', 'rsi 120000', 'candle 180000', 'rsi 180000']);
+    expect(corrections).toBe(0);
+
+    s.live(bar(60_000, 'closed', 1));
+    expect(corrections).toBe(1);
   });
 });
 
@@ -211,6 +245,41 @@ describe('CandleConnection', () => {
     history[1]?.resolve(shown([0, 0], [60_000, 0], [120_000, 0], [180_000, 0], [300_000, 0]));
     await vi.runAllTimersAsync();
     expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(360_000, 'forming'))]);
+  });
+
+  test('a correction reloads the history of a series with indicators, holding updates meanwhile', async () => {
+    const values: IndicatorValues[] = [];
+    got['fake:DEMO/1m'] = [];
+    conn.subscribe({
+      instrument: 'fake:DEMO',
+      tf: '1m',
+      indicators: [{ key: 'sma:length=2', id: 'sma', params: { length: 2 } }],
+      loadHistory: (to) =>
+        new Promise((resolve, reject) =>
+          history.push({ sub: 'fake:DEMO/1m', to, resolve, reject }),
+        ),
+      onCandle: (c) => got['fake:DEMO/1m']?.push(c),
+      onIndicator: (v) => values.push(v),
+    });
+    const ws = socket();
+    ws.open();
+    expect(ws.sent[0]).toMatchObject({
+      indicators: [{ key: 'sma:length=2', id: 'sma', params: { length: 2 } }],
+    });
+    subscribed(ws, 'c1', 120_000);
+    history[0]?.resolve(shown([60_000, 0], [120_000, 0]));
+    await vi.runAllTimersAsync();
+
+    const sma = { type: 'indicator', sub: 'c1', seq: 2, key: 'sma:length=2', state: 'closed' };
+    ws.receive(candle('c1', bar(60_000, 'closed', 1)));
+    ws.receive({ ...sma, t: 60_000, values: { sma: 1 } });
+    expect(history.map((h) => h.to)).toEqual([120_000, 0]);
+    ws.receive(candle('c1', bar(180_000, 'forming')));
+    ws.receive({ ...sma, t: 180_000, values: { sma: 2 }, state: 'forming' });
+    expect(values).toEqual([]);
+    history[1]?.resolve(shown([60_000, 1], [120_000, 0]));
+    await vi.runAllTimersAsync();
+    expect(values.map((v) => v.t)).toEqual([180_000]);
   });
 
   test('a backfill during the first load replaces it', async () => {
