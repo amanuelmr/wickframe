@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 )
@@ -255,6 +256,52 @@ func TestHistoryLoadThatWaitedStillFetchesWhatItsWindowLacks(t *testing.T) {
 		wg.Wait()
 		if !slices.Equal(got, []int{10, 20}) || len(src.requests) != 2 {
 			t.Errorf("got %v bars with %d requests, want [10 20] with 2: the second asks only for the older part", got, len(src.requests))
+		}
+	})
+}
+
+func TestHistoryFetchesAHoleBetweenCoveredAndLiveBars(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		h := newHistory(store, src)
+		// An earlier load covers bars 971 to 980.
+		if _, err := h.Candles(t.Context(), aaa, marketdata.TF1m, marketdata.Range{From: 0, To: listT + 981*minute}, 10); err != nil {
+			t.Fatal(err)
+		}
+		// The stream then stores 990 to 999 through the persister, after
+		// missing 981 to 989.
+		hub := bus.New[marketdata.CandleUpdate]()
+		p := marketdata.NewPersister(store, hub)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- p.Run(ctx) }()
+		for i := int64(990); i < 1000; i++ {
+			hub.Publish(marketdata.ClosedTopic, marketdata.CandleUpdate{
+				InstrumentID: aaa.ID, Sub: marketdata.StreamSub{Symbol: "AAA", TF: marketdata.TF1m},
+				T: listT + i*minute, O: 1, H: 1, L: 1, C: 1, Closed: true,
+			})
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		cov, err := store.Coverage(t.Context(), marketdata.Series{InstrumentID: aaa.ID, TF: marketdata.TF1m}, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []marketdata.Range{{From: listT + 971*minute, To: listT + 981*minute}}; !cmp.Equal(want, cov) {
+			t.Errorf("coverage after storing live bars = %+v, want only the loaded %+v", cov, want)
+		}
+
+		got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(span(970, 999), times(got)); diff != "" {
+			t.Errorf("bars (-want +got):\n%s", diff)
+		}
+		if want := (marketdata.Range{From: listT + 981*minute, To: listT + 1000*minute}); !slices.Contains(src.requests, want) {
+			t.Errorf("requests = %+v, want one for the hole and the live bars, %+v", src.requests, want)
 		}
 	})
 }
