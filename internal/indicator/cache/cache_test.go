@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package cache_test
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/indicator/cache"
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+)
+
+var (
+	t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	in = marketdata.Instrument{ID: 7, Source: "src", Symbol: "AAA", Status: marketdata.StatusActive}
+)
+
+const minute = int64(60_000)
+
+func TestLiveBarsMatchAFreshReplay(t *testing.T) {
+	r := newRig(t, walk(1, 300), nil)
+	h := r.acquire("rsi", map[string]any{"length": 14})
+	all := walk(1, 360)
+	for _, b := range all[300:] {
+		forming := update(b, false)
+		forming.C = b.L
+		got, ok := h.Value(t.Context(), r.publish(forming))
+		if want := fresh(t, "rsi", 14, all[:indexOf(all, b.T)], &forming); !ok || !same(got, want) {
+			t.Fatalf("forming bar %d: got %v %v, want %v", b.T, got[0], ok, want[0])
+		}
+		if got, ok := h.Value(t.Context(), r.publish(update(b, true))); !ok || !same(got, fresh(t, "rsi", 14, all[:indexOf(all, b.T)+1], nil)) {
+			t.Fatalf("closed bar %d: got %v %v", b.T, got[0], ok)
+		}
+		if _, ok := h.Value(t.Context(), forming); ok {
+			t.Fatalf("a forming update of the closed bar %d got a value", b.T)
+		}
+	}
+	r.store.upsert(all[300:]...)
+	r.expectSeries(t, "rsi", 14, all, all)
+}
+
+func TestACorrectionReplaysFromTheSnapshotBeforeIt(t *testing.T) {
+	// 7000 stored bars: the series loads the newest RingSize+WarmUp, and 1500
+	// live bars make it trim its ring to start at a snapshot.
+	all := walk(2, 8500)
+	loaded := all[7000-(cache.RingSize+14) : 7000]
+	r := newRig(t, all[:7000], nil)
+	h := r.acquire("rsi", map[string]any{"length": 14})
+	for _, b := range all[7000:] {
+		r.publish(update(b, true))
+	}
+	r.store.upsert(all[7000:]...)
+	if _, ok := h.Value(t.Context(), update(all[len(all)-1], true)); !ok {
+		t.Fatal("the last live bar was not processed")
+	}
+	held := append(slices.Clone(loaded), all[7000:]...)
+
+	for _, k := range []int{len(held) - 1, len(held) - 2, len(held) - 1200, len(held) - cache.RingSize + 10} {
+		corrected := held[k]
+		corrected.C, corrected.Rev = corrected.C*1.01, corrected.Rev+1
+		corrected.H = max(corrected.H, corrected.C)
+		held[k] = corrected
+		if _, ok := h.Value(t.Context(), r.publish(update(corrected, true))); !ok {
+			t.Fatalf("correction of bar %d was not applied", k)
+		}
+		r.store.upsert(corrected)
+		r.expectSeries(t, "rsi", 14, held, held[len(held)-2000:])
+	}
+}
+
+func TestABackfillReplaysTheRecoveredBars(t *testing.T) {
+	for _, through := range []string{"gap notice", "handle"} {
+		t.Run(through, func(t *testing.T) {
+			all := walk(3, 1300)
+			hole := marketdata.Range{From: all[1100].T, To: all[1103].T}
+			stored := slices.Concat(all[:1100], all[1103:1200])
+			r := newRig(t, stored, nil)
+			h := r.acquire("ema", map[string]any{"length": 50})
+			for _, b := range all[1200:] {
+				r.publish(update(b, true))
+			}
+			if _, ok := h.Value(t.Context(), update(all[len(all)-1], true)); !ok {
+				t.Fatal("the last live bar was not processed")
+			}
+			r.store.upsert(all[1100:]...)
+			gap := marketdata.Gap{Series: marketdata.Series{InstrumentID: in.ID, TF: marketdata.TF1m}, Range: hole, Status: marketdata.GapBackfilled}
+			if through == "handle" {
+				for range 2 {
+					if err := h.Backfilled(t.Context(), gap); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				events := r.events.SubscribeLossless(cache.Topic(h.Key()))
+				defer events.Close()
+				r.gaps.Publish(marketdata.CandleTopic(in.ID, marketdata.TF1m), gap)
+				for {
+					e, err := events.Next(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					if e.T == all[len(all)-1].T {
+						break
+					}
+				}
+			}
+			r.expectSeries(t, "ema", 50, all, all[1000:])
+		})
+	}
+}
+
+func TestTheNewestClosedBarPublishedBeforeTheSeriesIsKept(t *testing.T) {
+	all := walk(4, 101)
+	r := newRig(t, all[:100], nil)
+	// Published before the series exists, and not stored yet.
+	last := r.publish(update(all[100], true))
+	h := r.acquire("sma", map[string]any{"length": 20})
+	got, ok := h.Value(t.Context(), last)
+	if want := fresh(t, "sma", 20, all, nil); !ok || !same(got, want) {
+		t.Fatalf("got %v %v, want %v", got[0], ok, want[0])
+	}
+}
+
+func TestOlderRangesAreReplayedFromWarmUpBarsLoadedFromTheSource(t *testing.T) {
+	all := walk(5, 500)
+	src := &source{bars: all}
+	r := newRig(t, nil, src)
+	from, to := all[400].T, all[449].T+1
+	bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: from, To: to}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bars) != 50 || bars[0].T != from {
+		t.Fatalf("got %d bars from %d", len(bars), bars[0].T)
+	}
+	want := replay(t, "rsi", 14, all[400-14:450])[14:]
+	for i := range outs {
+		if !same(outs[i], want[i]) {
+			t.Fatalf("bar %d: got %v, want %v", i, outs[i][0], want[i][0])
+		}
+	}
+	if !src.asked(all[400-14].T) {
+		t.Error("the warm-up bars were not loaded from the source")
+	}
+
+	// Near the start of the source's history the warm-up is short, so the
+	// values that would need older bars are NaN.
+	_, outs, _, err = r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: all[5].T, To: all[30].T}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, o := range outs {
+		if math.IsNaN(o[0]) != (i+5 < 14) {
+			t.Fatalf("bar %d: got %v", i+5, o[0])
+		}
+	}
+}
+
+func TestAnIdleSeriesIsEvictedAfterTenMinutes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, walk(6, 50), nil)
+		a := r.acquire("sma", map[string]any{"length": 5})
+		b := r.acquire("sma", map[string]any{"source": "close", "length": 5.0})
+		if n, _ := r.cache.Users(a.Key()); a.Key() != b.Key() || n != 2 {
+			t.Fatalf("two users of one series: keys %v %v, users %d", a.Key(), b.Key(), n)
+		}
+		a.Release()
+		a.Release()
+		b.Release()
+		time.Sleep(cache.IdleTimeout - time.Second)
+		c := r.acquire("sma", map[string]any{"length": 5})
+		c.Release()
+		time.Sleep(cache.IdleTimeout - time.Second)
+		synctest.Wait()
+		if n, live := r.cache.Users(a.Key()); n != 0 || !live {
+			t.Fatalf("users %d, live %v, want 0 and still live", n, live)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if _, live := r.cache.Users(a.Key()); live {
+			t.Fatal("the idle series was not evicted")
+		}
+	})
+}
+
+func TestAcquireRejectsUnknownIndicatorsAndBadParams(t *testing.T) {
+	r := newRig(t, nil, nil)
+	if _, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, "nope", nil); err == nil {
+		t.Error("an unknown indicator was accepted")
+	}
+	_, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, "sma", map[string]any{"length": 0})
+	var pe *indicator.ParamError
+	if !errors.As(err, &pe) || pe.Param != "length" {
+		t.Errorf("Acquire = %v, want a ParamError for length", err)
+	}
+}
+
+type rig struct {
+	cache   *cache.Cache
+	store   *memStore
+	candles *bus.Hub[marketdata.CandleUpdate]
+	gaps    *bus.Hub[marketdata.Gap]
+	events  *bus.Hub[cache.Event]
+	t       *testing.T
+}
+
+func newRig(t *testing.T, stored []marketdata.Candle, src *source) *rig {
+	t.Helper()
+	r := &rig{store: &memStore{}, candles: bus.New[marketdata.CandleUpdate](), gaps: bus.New[marketdata.Gap](), events: bus.New[cache.Event](), t: t}
+	r.store.upsert(stored...)
+	connectors := map[string]marketdata.Connector{}
+	if src != nil {
+		connectors[in.Source] = src
+	}
+	// The clock is past every bar, so all of them have closed.
+	history := marketdata.NewHistory(r.store, r.store, clock.NewFake(time.UnixMilli(t0).Add(30*24*time.Hour)), connectors)
+	r.cache = cache.New(indicator.Builtins, r.store, history, r.candles, r.gaps, r.events, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = r.cache.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return r
+}
+
+func (r *rig) acquire(id string, params map[string]any) *cache.Handle {
+	r.t.Helper()
+	h, err := r.cache.Acquire(r.t.Context(), in, marketdata.TF1m, id, params)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(h.Release)
+	return h
+}
+
+func (r *rig) publish(u marketdata.CandleUpdate) marketdata.CandleUpdate {
+	topic := marketdata.CandleTopic(in.ID, marketdata.TF1m)
+	if u.Closed {
+		r.candles.Publish(topic, u)
+	} else {
+		r.candles.PublishConflatable(topic, u)
+	}
+	return u
+}
+
+// expectSeries checks the cache's outputs for bars against a fresh replay of
+// all, bit for bit.
+func (r *rig) expectSeries(t *testing.T, id string, length int, all, bars []marketdata.Candle) {
+	t.Helper()
+	got, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, id, map[string]any{"length": length},
+		marketdata.Range{From: bars[0].T, To: bars[len(bars)-1].T + 1}, len(bars))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := replay(t, id, length, all)
+	off := indexOf(all, bars[0].T)
+	if len(got) != len(bars) {
+		t.Fatalf("got %d bars, want %d", len(got), len(bars))
+	}
+	for i := range outs {
+		if !same(outs[i], want[off+i]) {
+			t.Fatalf("bar %d (%d): got %v, a fresh replay %v", off+i, got[i].T, outs[i][0], want[off+i][0])
+		}
+	}
+}
+
+func replay(t *testing.T, id string, length int, bars []marketdata.Candle) []indicator.Output {
+	t.Helper()
+	ind, err := indicator.Builtins.New(id, map[string]any{"length": length})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outs := make([]indicator.Output, len(bars))
+	for i, b := range bars {
+		outs[i] = ind.Close(b)
+	}
+	return outs
+}
+
+// fresh replays closed and returns the output of forming, or of the last
+// closed bar if forming is nil.
+func fresh(t *testing.T, id string, length int, closed []marketdata.Candle, forming *marketdata.CandleUpdate) indicator.Output {
+	t.Helper()
+	outs := replay(t, id, length, closed)
+	if forming == nil {
+		return outs[len(outs)-1]
+	}
+	ind, _ := indicator.Builtins.New(id, map[string]any{"length": length})
+	for _, b := range closed {
+		ind.Close(b)
+	}
+	return ind.Update(marketdata.Candle{T: forming.T, O: forming.O, H: forming.H, L: forming.L, C: forming.C, V: forming.V})
+}
+
+func same(a, b indicator.Output) bool {
+	for i := range a {
+		if math.Float64bits(a[i]) != math.Float64bits(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func indexOf(bars []marketdata.Candle, t int64) int {
+	i, _ := slices.BinarySearchFunc(bars, t, func(b marketdata.Candle, t int64) int { return cmp.Compare(b.T, t) })
+	return i
+}
+
+func update(b marketdata.Candle, closed bool) marketdata.CandleUpdate {
+	return marketdata.CandleUpdate{
+		InstrumentID: in.ID, Sub: marketdata.StreamSub{Symbol: in.Symbol, TF: marketdata.TF1m},
+		T: b.T, O: b.O, H: b.H, L: b.L, C: b.C, V: b.V, Closed: closed, Rev: b.Rev,
+	}
+}
+
+// walk returns n one-minute bars of a seeded random walk.
+func walk(seed uint64, n int) []marketdata.Candle {
+	rnd := rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // a reproducible walk, not a secret
+	p := 100.0
+	bars := make([]marketdata.Candle, n)
+	for i := range bars {
+		o := p
+		p *= 1 + 0.002*rnd.NormFloat64()
+		bars[i] = marketdata.Candle{
+			InstrumentID: in.ID, TF: marketdata.TF1m, T: t0 + int64(i)*minute,
+			O: o, C: p, H: max(o, p) * 1.001, L: min(o, p) * 0.999, V: 1 + rnd.Float64(),
+		}
+	}
+	return bars
+}
+
+type memStore struct {
+	mu       sync.Mutex
+	candles  map[int64]marketdata.Candle
+	coverage []marketdata.Range
+}
+
+func (m *memStore) upsert(cs ...marketdata.Candle) { _ = m.UpsertCandles(context.Background(), cs) }
+
+func (m *memStore) UpsertCandles(_ context.Context, cs []marketdata.Candle) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.candles == nil {
+		m.candles = map[int64]marketdata.Candle{}
+	}
+	for _, c := range cs {
+		if old, ok := m.candles[c.T]; !ok || c.Rev >= old.Rev {
+			m.candles[c.T] = c
+		}
+	}
+	return nil
+}
+
+func (m *memStore) Candles(_ context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Candle
+	for _, c := range m.candles {
+		if c.T >= r.From && c.T < r.To {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b marketdata.Candle) int { return cmp.Compare(a.T, b.T) })
+	return out[max(0, len(out)-r.Limit):], nil
+}
+
+func (m *memStore) LastCandleT(context.Context, int32, marketdata.Timeframe) (int64, error) {
+	return 0, nil
+}
+
+func (m *memStore) Coverage(_ context.Context, _ marketdata.Series, r marketdata.Range) ([]marketdata.Range, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Range
+	for _, c := range m.coverage {
+		if c.From < r.To && c.To > r.From {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) AddCoverage(_ context.Context, _ marketdata.Series, r marketdata.Range) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.coverage = append(m.coverage, r)
+	slices.SortFunc(m.coverage, func(a, b marketdata.Range) int { return cmp.Compare(a.From, b.From) })
+	merged := m.coverage[:1]
+	for _, c := range m.coverage[1:] {
+		if last := &merged[len(merged)-1]; c.From <= last.To {
+			last.To = max(last.To, c.To)
+		} else {
+			merged = append(merged, c)
+		}
+	}
+	m.coverage = merged
+	return nil
+}
+
+// source is a connector whose history is bars.
+type source struct {
+	bars []marketdata.Candle
+	mu   sync.Mutex
+	reqs []marketdata.HistoryRequest
+}
+
+func (s *source) Info() marketdata.ConnectorInfo { return marketdata.ConnectorInfo{ID: "src"} }
+
+func (s *source) Instruments(context.Context) ([]marketdata.Instrument, error) { return nil, nil }
+
+func (s *source) History(_ context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+	s.mu.Lock()
+	s.reqs = append(s.reqs, req)
+	s.mu.Unlock()
+	var out []marketdata.Candle
+	for _, b := range s.bars {
+		if b.T >= req.From && b.T < req.To {
+			b.InstrumentID = 0
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+func (s *source) Stream(context.Context, []marketdata.StreamSub, <-chan []marketdata.StreamSub, marketdata.StreamSink) error {
+	return nil
+}
+
+// asked reports whether the source was asked for the bar at t.
+func (s *source) asked(t int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.reqs, func(r marketdata.HistoryRequest) bool { return r.From <= t && t < r.To })
+}
