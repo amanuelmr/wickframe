@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { GetCandlesTf } from '../../api/generated/wickframe';
+import { type ChartIndicator, parseIndicators } from '../indicators';
 
-/** The chart's URL search params: ?symbol=<instrument key>&tf=<timeframe>. */
+/**
+ * The chart's URL search params: ?symbol=<instrument key>&tf=<timeframe>,
+ * and indicators, a JSON list of {id, params}.
+ */
 export interface ChartSearch {
   symbol: string;
   tf: GetCandlesTf;
+  indicators: ChartIndicator[];
 }
 
 /** The timeframe codes, shortest first. */
@@ -18,5 +23,5 @@ export function parseChartSearch(search: Record<string, unknown>): ChartSearch {
       ? search.symbol
       : 'fake:DEMO';
   const tf = timeframes.find((t) => t === search.tf) ?? GetCandlesTf['1m'];
-  return { symbol, tf };
+  return { symbol, tf, indicators: parseIndicators(search.indicators) };
 }

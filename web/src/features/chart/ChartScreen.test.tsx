@@ -28,15 +28,27 @@ function withQueries(ui: ReactNode) {
 }
 
 test('chart search params fall back to the demo market in 1m', () => {
-  expect(parseChartSearch({})).toEqual({ symbol: 'fake:DEMO', tf: '1m' });
+  expect(parseChartSearch({})).toEqual({ symbol: 'fake:DEMO', tf: '1m', indicators: [] });
   expect(parseChartSearch({ symbol: 'binance:BTCUSDT', tf: '4h' })).toEqual({
     symbol: 'binance:BTCUSDT',
     tf: '4h',
+    indicators: [],
   });
-  expect(parseChartSearch({ symbol: 'BTCUSDT', tf: '7m' })).toEqual({
+  expect(parseChartSearch({ symbol: 'BTCUSDT', tf: '7m', indicators: 'rsi' })).toEqual({
     symbol: 'fake:DEMO',
     tf: '1m',
+    indicators: [],
   });
+});
+
+test('chart search params keep the indicators, dropping malformed and repeated ones', () => {
+  const rsi = { id: 'rsi', params: { length: 14, source: 'close' } };
+  const search = parseChartSearch({
+    indicators: [rsi, { params: {} }, { id: 'sma' }, { ...rsi }, 'ema'],
+  });
+  expect(search.indicators).toEqual([rsi, { id: 'sma', params: {} }]);
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: 'sma', params: { length: i + 1 } }));
+  expect(parseChartSearch({ indicators: many }).indicators).toHaveLength(10);
 });
 
 test('symbol search queries the catalogue and selects a result by key', async () => {
