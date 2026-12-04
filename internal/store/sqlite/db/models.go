@@ -30,6 +30,17 @@ type CandleCoverage struct {
 	ToT          int64
 }
 
+type CandleGap struct {
+	ID           []byte
+	InstrumentID int64
+	Tf           int64
+	FromT        int64
+	ToT          int64
+	Reason       string
+	Status       string
+	UpdatedAt    int64
+}
+
 type Instrument struct {
 	ID        int64
 	Source    string
