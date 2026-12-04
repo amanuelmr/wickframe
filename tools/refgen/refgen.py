@@ -47,6 +47,10 @@ def ema(p, bars):
     return {"ema": talib.EMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
+def rsi(p, bars):
+    return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -59,6 +63,11 @@ CASES = {
         {"length": 2, "source": "close"},
         {"length": 20, "source": "ohlc4"},
         {"length": 200, "source": "close"},
+    ]),
+    "rsi": (rsi, [
+        {"length": 2, "source": "close"},
+        {"length": 14, "source": "close"},
+        {"length": 100, "source": "hl2"},
     ]),
 }
 

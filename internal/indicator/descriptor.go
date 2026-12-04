@@ -33,14 +33,20 @@ type Descriptor struct {
 // Category groups indicators in the catalogue.
 type Category string
 
-// CategoryMovingAverage is the category of moving averages.
-const CategoryMovingAverage Category = "moving-average"
+// The categories of the built-in indicators.
+const (
+	CategoryMovingAverage Category = "moving-average"
+	CategoryMomentum      Category = "momentum"
+)
 
 // Pane is where an indicator is drawn by default.
 type Pane string
 
-// PaneOverlay draws an indicator over the candles.
-const PaneOverlay Pane = "overlay"
+// PaneOverlay draws over the candles, and PaneSeparate in a pane of its own.
+const (
+	PaneOverlay  Pane = "overlay"
+	PaneSeparate Pane = "separate"
+)
 
 // OutputDesc describes one output.
 type OutputDesc struct {
