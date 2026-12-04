@@ -91,7 +91,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return func() {}
 	}
 	gateway := ws.New(ws.Config{
-		Hub: hub, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: names.origins, Clock: clk,
+		Hub: hub, Backfills: backfills, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: names.origins, Clock: clk,
 	})
 
 	mux := http.NewServeMux()

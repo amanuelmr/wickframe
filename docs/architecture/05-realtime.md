@@ -17,6 +17,7 @@
 | `indicator.<series_key>` | `IndicatorEvent{t, outputs, state}` | indicator cache | WS gateway (conflating), alert engine (in-process call) |
 | `source.status.<source_id>` | `SourceStatus` | connector supervisor | WS gateway, UI status, alert engine (marks alerts degraded) |
 | `alert.fired` | `AlertEvent` | alert engine | notify outbox (written transactionally, not via bus), WS gateway (to the owner) |
+| `candle.<instrument_id>.<tf>` on the backfill hub | `Gap` (range and final status) | gap tracking | WS gateway (lossless, from the next event, so a new subscriber is not sent old gaps) |
 
 `series_key` = hash of `(instrument_id, tf, indicator_id, canonical params)`.
 
@@ -95,6 +96,7 @@ unsubscribe messages per second (token bucket). Violations → `error` with
 | `status` | `sub`, `source`, `state` (`connected`, `degraded`, `delayed`, `disconnected`), `detail` | Source status. |
 | `alert` | `sub`, `event` | Alert firing (owner only). |
 | `resync` | `sub`, `reason` | The client must refetch from REST and resubscribe (for example after a correction storm or lag). |
+| `backfilled` | `sub`, `from`, `to` | The server has recovered the closed bars of its series with `from <= t < to` that it missed while the source's stream was down ([market data §7](04-market-data.md#7-gap-detection-and-backfill)). They are older than bars the chart already shows, so the client loads its history again over REST and holds live updates until it arrives. Sent only for gaps closed after the subscription started. |
 | `error` | `id` or `sub`, `code`, `message` | Problem Details-style codes: `invalid_message`, `unknown_instrument`, `forbidden`, `rate_limited`, `limit_exceeded`. |
 | `pong` | — | Reply to `ping`. |
 

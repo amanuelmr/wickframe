@@ -42,6 +42,11 @@ export class Stitcher {
     }
   }
 
+  /** Holds updates again until the history is loaded anew. */
+  reload(): void {
+    this.held ??= [];
+  }
+
   /** Marks the history, oldest bar first, as loaded. */
   loaded(bars: { t: number; rev: number }[]): void {
     for (const b of bars) this.revs.set(b.t, b.rev);
@@ -55,7 +60,10 @@ export class Stitcher {
 export interface SeriesOptions {
   instrument: string;
   tf: string;
-  /** Loads and shows the closed bars up to lastClosedT, after every subscribe. */
+  /**
+   * Loads and shows the closed bars up to lastClosedT, or the newest if it is
+   * 0, after every subscribe and after the server backfills a gap.
+   */
   loadHistory(lastClosedT: number, signal: AbortSignal): Promise<{ t: number; rev: number }[]>;
   onCandle(c: Candle, historical: boolean): void;
   /** Gets the server's refusal of this series, such as unknown_instrument. */
@@ -223,29 +231,13 @@ export class CandleConnection {
     if (!sub) return;
     if (msg?.type === 'subscribed') {
       this.failures = 0;
-      const stitch = new Stitcher(sub.opts.onCandle);
-      const history = new AbortController();
-      sub.stitch = stitch;
-      sub.history = history;
-      sub.opts.loadHistory(msg.lastClosedT ?? 0, history.signal).then(
-        (bars) => {
-          sub.failures = 0;
-          stitch.loaded(bars);
-        },
-        () => {
-          if (history.signal.aborted) return;
-          // Only this series starts over, under a new id, so a refused
-          // unsubscribe of the old one cannot collide with it.
-          sub.retry = setTimeout(() => {
-            if (!this.subs.delete(sub.id)) return;
-            this.leave(sub.id);
-            sub.id = this.newID();
-            this.subs.set(sub.id, sub);
-            this.sendSubscribe(sub);
-          }, delay(sub.failures));
-          sub.failures++;
-        },
-      );
+      sub.stitch = new Stitcher(sub.opts.onCandle);
+      this.load(sub, sub.stitch, msg.lastClosedT ?? 0);
+    } else if (msg?.type === 'backfilled' && sub.stitch) {
+      // The recovered bars are older than the newest shown, which the chart
+      // cannot insert, so the whole history is loaded again.
+      sub.stitch.reload();
+      this.load(sub, sub.stitch, 0);
     } else if (msg?.type === 'candle') {
       sub.stitch?.live(msg as Candle);
     } else if (msg?.type === 'error' && msg.code === 'rate_limited') {
@@ -256,6 +248,32 @@ export class CandleConnection {
     } else if (msg?.type === 'error') {
       sub.opts.onError?.(msg.code ?? 'error', msg.message ?? '');
     }
+  }
+
+  private load(sub: Subscription, stitch: Stitcher, lastClosedT: number): void {
+    sub.history?.abort();
+    const history = new AbortController();
+    sub.history = history;
+    sub.opts.loadHistory(lastClosedT, history.signal).then(
+      (bars) => {
+        if (history.signal.aborted) return;
+        sub.failures = 0;
+        stitch.loaded(bars);
+      },
+      () => {
+        if (history.signal.aborted) return;
+        // Only this series starts over, under a new id, so a refused
+        // unsubscribe of the old one cannot collide with it.
+        sub.retry = setTimeout(() => {
+          if (!this.subs.delete(sub.id)) return;
+          this.leave(sub.id);
+          sub.id = this.newID();
+          this.subs.set(sub.id, sub);
+          this.sendSubscribe(sub);
+        }, delay(sub.failures));
+        sub.failures++;
+      },
+    );
   }
 
   private retryUnsubscribe(id: string, code: string | undefined): void {
