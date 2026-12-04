@@ -12,6 +12,16 @@ import (
 // ErrParams means params do not satisfy an indicator's descriptor.
 var ErrParams = errors.New("invalid indicator params")
 
+// ParamError says which param is unknown or invalid. It wraps ErrParams.
+type ParamError struct {
+	Param string
+	Err   error
+}
+
+func (e *ParamError) Error() string { return "param " + e.Param + ": " + e.Err.Error() }
+
+func (e *ParamError) Unwrap() []error { return []error{ErrParams, e.Err} }
+
 // Descriptor is what the catalogue says about an indicator; the UI builds the
 // indicator's settings from it.
 type Descriptor struct {
@@ -35,7 +45,7 @@ type Category string
 
 // The categories of the built-in indicators.
 const (
-	CategoryMovingAverage Category = "moving-average"
+	CategoryMovingAverage Category = "moving_average"
 	CategoryMomentum      Category = "momentum"
 )
 
@@ -100,7 +110,7 @@ func (p Params) Source(id string) Source { return p[id].(Source) }
 func (d Descriptor) Resolve(params map[string]any) (Params, error) {
 	for k := range params {
 		if !slices.ContainsFunc(d.Params, func(p Param) bool { return p.ID == k }) {
-			return nil, fmt.Errorf("%w: %s has no param %q", ErrParams, d.ID, k)
+			return nil, &ParamError{k, errors.New("no such param")}
 		}
 	}
 	out := make(Params, len(d.Params))
@@ -112,7 +122,7 @@ func (d Descriptor) Resolve(params map[string]any) (Params, error) {
 		}
 		var err error
 		if out[p.ID], err = p.resolve(v); err != nil {
-			return nil, fmt.Errorf("%w: %s %s: %w", ErrParams, d.ID, p.ID, err)
+			return nil, &ParamError{p.ID, err}
 		}
 	}
 	return out, nil
@@ -157,14 +167,19 @@ func (p Param) resolve(v any) (any, error) {
 func (d Descriptor) ParamsSchema() map[string]any {
 	props := make(map[string]any, len(d.Params))
 	for _, p := range d.Params {
-		s := map[string]any{"title": p.Title, "default": p.Default}
-		switch p.Kind {
-		case ParamInt:
-			s["type"], s["minimum"], s["maximum"] = "integer", p.Min, p.Max
-		case ParamSource:
-			s["type"], s["enum"] = "string", Sources
-		}
-		props[p.ID] = s
+		props[p.ID] = p.Schema()
 	}
 	return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+}
+
+// Schema returns the param as a JSON Schema.
+func (p Param) Schema() map[string]any {
+	s := map[string]any{"title": p.Title, "default": p.Default}
+	switch p.Kind {
+	case ParamInt:
+		s["type"], s["minimum"], s["maximum"] = "integer", p.Min, p.Max
+	case ParamSource:
+		s["type"], s["enum"] = "string", Sources
+	}
+	return s
 }
