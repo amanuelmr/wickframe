@@ -161,7 +161,7 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	closed := hub.SubscribeLossless(marketdata.ClosedTopic)
 	defer closed.Close()
 	var logs bytes.Buffer
-	p := publisher{hub, slog.New(slog.NewTextHandler(&logs, nil))}
+	p := publisher{hub: hub, log: slog.New(slog.NewTextHandler(&logs, nil))}
 	sub := marketdata.StreamSub{Symbol: "DEMO", TF: marketdata.TF1m}
 
 	p.Candle(marketdata.CandleUpdate{InstrumentID: demoID, Sub: sub, T: 0, O: 1, H: 2, L: 1, C: 2, Closed: true})

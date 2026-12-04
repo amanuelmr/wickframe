@@ -111,4 +111,7 @@ type CandleUpdate struct {
 	O, H, L, C, V float64
 	Closed        bool
 	Rev           int16
+	// Resumed marks the first closed candle of a series since its stream
+	// started or restarted; set by the core.
+	Resumed bool
 }

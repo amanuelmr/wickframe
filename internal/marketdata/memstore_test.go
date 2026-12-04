@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
 // memStore is an in-memory store for core tests, which may not import the
@@ -19,6 +20,7 @@ type memStore struct {
 	candles     map[marketdata.Series]map[int64]marketdata.Candle
 	coverage    map[marketdata.Series][]marketdata.Range
 	instruments []marketdata.Instrument
+	gaps        []marketdata.Gap
 }
 
 func newMemStore() *memStore {
@@ -134,4 +136,41 @@ func (m *memStore) SourceInstruments(_ context.Context, source string) ([]market
 
 func (m *memStore) SearchInstruments(context.Context, marketdata.InstrumentQuery) ([]marketdata.Instrument, error) {
 	panic("not used by core tests")
+}
+
+func (m *memStore) AddGap(_ context.Context, g marketdata.Gap) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gaps = append(m.gaps, g)
+	return nil
+}
+
+func (m *memStore) OpenGaps(ctx context.Context, s marketdata.Series) ([]marketdata.Gap, error) {
+	all, _ := m.PendingGaps(ctx)
+	return slices.DeleteFunc(all, func(g marketdata.Gap) bool { return g.Series != s }), nil
+}
+
+func (m *memStore) PendingGaps(context.Context) ([]marketdata.Gap, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Gap
+	for _, g := range m.gaps {
+		if g.Status == marketdata.GapPending {
+			out = append(out, g)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b marketdata.Gap) int { return cmp.Compare(a.From, b.From) })
+	return out, nil
+}
+
+func (m *memStore) SetGapStatus(_ context.Context, gapID id.ID, status marketdata.GapStatus, at int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.gaps {
+		if m.gaps[i].ID == gapID {
+			m.gaps[i].Status, m.gaps[i].UpdatedAt = status, at
+			return nil
+		}
+	}
+	return marketdata.ErrNotFound
 }

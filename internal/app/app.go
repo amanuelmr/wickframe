@@ -73,11 +73,12 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 
 	hub := bus.New[marketdata.CandleUpdate]()
 	persister := marketdata.NewPersister(store, hub)
-	children := []supervise.Child{{Name: "persister", Run: persister.Run}}
+	gaps := marketdata.NewGaps(store, store, clk, log)
+	children := []supervise.Child{{Name: "persister", Run: persister.Run}, {Name: "gaps", Run: gaps.Run}}
 	streams := make(map[string]*marketdata.Streams, len(connectors))
 	infos := make(map[string]marketdata.ConnectorInfo, len(connectors))
 	for _, slug := range opts.Sources {
-		streams[slug] = marketdata.NewStreams(connectors[slug], publisher{hub, log}, clk, log)
+		streams[slug] = marketdata.NewStreams(connectors[slug], publisher{hub, gaps, log}, clk, log)
 		infos[slug] = connectors[slug].Info()
 		children = append(children, supervise.Child{Name: "streams " + slug, Run: streams[slug].Run})
 	}
@@ -110,16 +111,20 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 }
 
 // publisher validates the updates of streamed series, which carry their
-// InstrumentID, and publishes the valid ones.
+// InstrumentID, publishes the valid ones and reports resumed series to gaps.
 type publisher struct {
-	hub *bus.Hub[marketdata.CandleUpdate]
-	log *slog.Logger
+	hub  *bus.Hub[marketdata.CandleUpdate]
+	gaps *marketdata.Gaps
+	log  *slog.Logger
 }
 
 func (p publisher) Candle(u marketdata.CandleUpdate) {
 	if err := marketdata.ValidateCandle(u); err != nil {
 		p.log.Warn("dropped an invalid candle update", logx.KeyErr, err, "symbol", u.Sub.Symbol, "tf", u.Sub.TF.String(), "update", u)
 		return
+	}
+	if u.Resumed {
+		p.gaps.Resumed(marketdata.Series{InstrumentID: u.InstrumentID, TF: u.Sub.TF}, u.T)
 	}
 	topic := marketdata.CandleTopic(u.InstrumentID, u.Sub.TF)
 	if u.Closed {

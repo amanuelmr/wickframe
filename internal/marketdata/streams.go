@@ -47,6 +47,9 @@ type seriesUse struct {
 	users int
 	stop  *time.Timer // the linger after the last user left
 	conn  *streamConn
+	// resumed is true until the first closed bar since the series' stream
+	// started or restarted.
+	resumed bool
 }
 
 type streamConn struct {
@@ -77,7 +80,7 @@ func (s *Streams) Acquire(in Instrument, tf Timeframe) (release func()) {
 	defer s.mu.Unlock()
 	u := s.series[sub]
 	if u == nil {
-		u = &seriesUse{id: in.ID}
+		u = &seriesUse{id: in.ID, resumed: true}
 		s.series[sub] = u
 		s.attach(sub, u)
 	}
@@ -191,6 +194,9 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 		default:
 		}
 		subs := c.set()
+		for _, sub := range subs {
+			s.series[sub].resumed = true
+		}
 		s.mu.Unlock()
 
 		started := s.clk.Now()
@@ -214,17 +220,20 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 	}
 }
 
-// deliver sets an update's InstrumentID and passes it on, dropping updates of
-// series that have stopped.
+// deliver sets an update's InstrumentID and Resumed and passes it on,
+// dropping updates of series that have stopped.
 func (s *Streams) deliver(u CandleUpdate) {
 	s.mu.Lock()
 	use := s.series[u.Sub]
-	s.mu.Unlock()
-	if use == nil {
-		return
+	if use != nil {
+		u.InstrumentID = use.id
+		u.Resumed = u.Closed && use.resumed
+		use.resumed = use.resumed && !u.Closed
 	}
-	u.InstrumentID = use.id
-	s.sink.Candle(u)
+	s.mu.Unlock()
+	if use != nil {
+		s.sink.Candle(u)
+	}
 }
 
 type sinkFunc func(CandleUpdate)
