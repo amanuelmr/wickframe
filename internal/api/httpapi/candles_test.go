@@ -16,6 +16,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
@@ -65,10 +68,13 @@ func serve(t *testing.T) http.Handler {
 
 func handler(candles marketdata.CandleRepository, store *sqlite.Store, connectors map[string]marketdata.Connector) http.Handler {
 	mux := http.NewServeMux()
+	history := marketdata.NewHistory(candles, store, clock.System{}, connectors)
+	log := slog.New(slog.DiscardHandler)
 	New(mux, Services{
 		Instruments: store,
-		History:     marketdata.NewHistory(candles, store, clock.System{}, connectors),
-		Log:         slog.New(slog.DiscardHandler),
+		History:     history,
+		Indicators:  cache.New(indicator.Builtins, candles, history, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), log),
+		Log:         log,
 	})
 	return mux
 }
