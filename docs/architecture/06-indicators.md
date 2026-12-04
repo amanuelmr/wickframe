@@ -128,8 +128,9 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
 * **Committed outputs** are kept in an in-memory ring per series together with
   their input bars: at least the last 5,000, and up to 1,000 more so that the
   ring always starts at a snapshot. A new series loads its newest bars
-  cache-first, plus `warmUp` bars before them, which anchors the values of
-  recursive indicators (EMA, RSI) at its first loaded bar.
+  cache-first, plus `warmUp + settle` bars before them. Ring bars within
+  `warmUp + settle` bars of the first one loaded are not served from the
+  ring; REST computes them by replay instead.
 * **Snapshots:** every 1,000 closed bars the cache stores an in-memory snapshot of
   the indicator state.
 * **Corrections and backfills:** a closed bar older than the newest one (a `rev`
@@ -139,9 +140,13 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
   own bars, so it doesn't wait for the persister. A change older than the ring
   is ignored by the live series; REST replays it from the store.
 * **Older ranges** are computed by **replay** from stored candles: start at
-  `from − warmUp` bars, loaded through the cache-first history path, and
-  discard warm-up outputs. Where the source has no bars that early, the values
-  that would need them are `null`.
+  `from − (warmUp + settle)` bars, loaded through the cache-first history
+  path, and discard the outputs before `from`. Where the source has no bars
+  that early, the replay starts at its first bar: values that would need
+  older bars are `null`, and those within `warmUp + settle` bars of the
+  source's first bar depend on where its history begins, so they can differ
+  from another installation's or from the same bars after more history is
+  imported.
 * Idle series (no subscribers for 10 min) are evicted.
   TODO: bound memory by a global cap (default 256 MB) with LRU eviction.
 * Each committed or forming output is published as an `IndicatorEvent` on

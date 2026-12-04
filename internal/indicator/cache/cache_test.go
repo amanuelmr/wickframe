@@ -6,11 +6,15 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -134,11 +138,12 @@ func TestTheNewestClosedBarPublishedBeforeTheSeriesIsKept(t *testing.T) {
 	}
 }
 
-func TestOlderRangesAreReplayedFromWarmUpBarsLoadedFromTheSource(t *testing.T) {
-	all := walk(5, 500)
+func TestOlderRangesAreReplayedFromWarmUpAndSettleBarsLoadedFromTheSource(t *testing.T) {
+	all := walk(5, 1000)
 	src := &source{bars: all}
 	r := newRig(t, nil, src)
-	from, to := all[400].T, all[449].T+1
+	from, to := all[800].T, all[849].T+1
+	const start = 800 - 14 - 373 // RSI 14's warm-up and settle period
 	bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: from, To: to}, 1000)
 	if err != nil {
 		t.Fatal(err)
@@ -146,14 +151,14 @@ func TestOlderRangesAreReplayedFromWarmUpBarsLoadedFromTheSource(t *testing.T) {
 	if len(bars) != 50 || bars[0].T != from {
 		t.Fatalf("got %d bars from %d", len(bars), bars[0].T)
 	}
-	want := replay(t, "rsi", 14, all[400-14:450])[14:]
+	want := replay(t, "rsi", 14, all[start:850])[800-start:]
 	for i := range outs {
 		if !same(outs[i], want[i]) {
 			t.Fatalf("bar %d: got %v, want %v", i, outs[i][0], want[i][0])
 		}
 	}
-	if !src.asked(all[400-14].T) {
-		t.Error("the warm-up bars were not loaded from the source")
+	if !src.asked(all[start].T) || src.asked(all[start-1].T) {
+		t.Error("the warm-up and settle bars were not loaded from the source, or more were")
 	}
 
 	// Near the start of the source's history the warm-up is short, so the
@@ -449,4 +454,85 @@ func (s *source) asked(t int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.ContainsFunc(s.reqs, func(r marketdata.HistoryRequest) bool { return r.From <= t && t < r.To })
+}
+
+// Every way the cache computes a bar's outputs (from the ring, or by replay for
+// a page of history) agrees, within the reference tolerance of 06-indicators
+// §6, with a computation from the first bar.
+func TestRecursiveIndicatorsAgreeWhereverTheComputationStarts(t *testing.T) {
+	all := joinedDataset(t, "normal")
+	for _, tt := range []struct {
+		id         string
+		length     int
+		fixedRange bool
+	}{{"ema", 50, false}, {"rsi", 14, true}} {
+		t.Run(tt.id, func(t *testing.T) {
+			r := newRig(t, all, nil)
+			h := r.acquire(tt.id, map[string]any{"length": tt.length})
+			if _, ok := h.Value(t.Context(), update(all[len(all)-1], true)); !ok {
+				t.Fatal("the series did not load")
+			}
+			d := h.Descriptor()
+			p, _ := d.Resolve(map[string]any{"length": tt.length})
+			lead := d.WarmUp(p) + d.Settle(p)
+			ringStart := len(all) - cache.RingSize - lead
+			from0 := replay(t, tt.id, tt.length, all)
+			// page returns the newest limit bars before bar to, as a chart
+			// paging back through history asks for them.
+			page := func(to, limit int) {
+				t.Helper()
+				bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, tt.id, map[string]any{"length": tt.length},
+					marketdata.Range{From: 0, To: all[to].T}, limit)
+				if err != nil || len(bars) != limit {
+					t.Fatalf("page before bar %d: %d bars, %v", to, len(bars), err)
+				}
+				for k, o := range outs {
+					i := to - limit + k
+					scale := math.Abs(all[i].C)
+					if tt.fixedRange {
+						scale = 1
+					}
+					got, want := o[0], from0[i][0]
+					if math.IsNaN(got) != math.IsNaN(want) || math.Abs(got-want) > 1e-9*max(scale, math.Abs(want)) {
+						t.Fatalf("page of %d before bar %d: bar %d is %.17g, from bar 0 %.17g", limit, to, i, got, want)
+					}
+				}
+			}
+			page(200, 200)  // from the first bar
+			page(3000, 500) // two pages meeting at bar 3000
+			page(3500, 500)
+			page(ringStart+lead+100, lead+100) // from the ring's first bar, through its settle period and past it
+			page(len(all)-1, cache.RingSize-1) // the newest bars, all in the ring
+		})
+	}
+}
+
+// joinedDataset returns two copies of an indicator dataset, the second moved
+// on in time and scaled to open at the first's last close, as one series
+// longer than a ring.
+func joinedDataset(t *testing.T, name string) []marketdata.Candle {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "indicators", "datasets", name+".csv")) //nolint:gosec // a fixture path
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")[1:]
+	first := make([]marketdata.Candle, 0, len(lines))
+	for _, line := range lines {
+		var c marketdata.Candle
+		if _, err := fmt.Sscanf(strings.ReplaceAll(line, ",", " "), "%d %g %g %g %g %g", &c.T, &c.O, &c.H, &c.L, &c.C, &c.V); err != nil {
+			t.Fatal(err)
+		}
+		c.InstrumentID, c.TF = in.ID, marketdata.TF1m
+		first = append(first, c)
+	}
+	last := first[len(first)-1]
+	k := last.C / first[0].O
+	all := slices.Clone(first)
+	for _, c := range first {
+		c.T += last.T + minute - first[0].T
+		c.O, c.H, c.L, c.C = c.O*k, c.H*k, c.L*k, c.C*k
+		all = append(all, c)
+	}
+	return all
 }
