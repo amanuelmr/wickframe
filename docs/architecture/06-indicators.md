@@ -110,14 +110,32 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
 
 * The **indicator cache** (`internal/indicator/cache`) holds one live instance
   per active `SeriesKey`, reference-counted by subscribers (chart sessions and
-  alerts). Instances are fed by the lossless candle subscription.
-* **Committed outputs** are kept in an in-memory ring per series (default: the
-  last 5,000 bars). Requests for older ranges are computed by **replay** from
-  stored candles: start at `from − warmUp` bars, discard warm-up outputs.
+  alerts). Instances are fed by the lossless candle subscription. Forming bars
+  only produce `Update` outputs and never change committed state.
+* **Committed outputs** are kept in an in-memory ring per series together with
+  their input bars: at least the last 5,000, and up to 1,000 more so that the
+  ring always starts at a snapshot. A new series loads its newest bars
+  cache-first, plus `warmUp` bars before them, which anchors the values of
+  recursive indicators (EMA, RSI) at its first loaded bar.
 * **Snapshots:** every 1,000 closed bars the cache stores an in-memory snapshot of
-  the indicator state, used for corrections and fast replays.
-* Idle series (no subscribers for 10 min) are evicted. Memory is bounded by a
-  global cap (default 256 MB) with LRU eviction.
+  the indicator state.
+* **Corrections and backfills:** a closed bar older than the newest one (a `rev`
+  correction, or bars recovered by gap backfill and read back from the store)
+  is merged into the ring, and the cache restores the nearest snapshot at or
+  before it and replays the ring from there. The replay runs over the ring's
+  own bars, so it doesn't wait for the persister. A change older than the ring
+  is ignored by the live series; REST replays it from the store.
+* **Older ranges** are computed by **replay** from stored candles: start at
+  `from − warmUp` bars, loaded through the cache-first history path, and
+  discard warm-up outputs. Where the source has no bars that early, the values
+  that would need them are `null`.
+* Idle series (no subscribers for 10 min) are evicted.
+  TODO: bound memory by a global cap (default 256 MB) with LRU eviction.
+* Each committed or forming output is published as an `IndicatorEvent` on
+  `indicator.<series_key>`, where `series_key` is
+  `<instrument_id>.<tf>.<indicator_id>.v<version>.<canonical_params>` and the
+  canonical params are the resolved params as a sorted, URL-encoded query
+  string, for example `7.1m.rsi.v1.length=14&source=close`.
 
 ## 5. API surface
 
