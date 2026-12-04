@@ -262,7 +262,8 @@ func (c *Connector) get(ctx context.Context, path string, q url.Values, weight i
 		case http.StatusTeapot:
 			c.weight.Ban(retryAfter(res, defaultBan))
 			return nil, fmt.Errorf("%w: %s", marketdata.ErrBanned, apiError(body))
-		case http.StatusRequestTimeout:
+		// A WAF block, which may be a rate limit, passes; so may a timeout.
+		case http.StatusForbidden, http.StatusRequestTimeout:
 			return nil, fmt.Errorf("HTTP %d: %s", res.StatusCode, apiError(body))
 		default:
 			if res.StatusCode >= 400 && res.StatusCode < 500 {

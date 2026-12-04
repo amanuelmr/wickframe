@@ -376,6 +376,7 @@ func TestHistoryMarksOnlyAClientErrorRefused(t *testing.T) {
 	}{
 		{http.StatusBadRequest, `{"code":-1121,"msg":"Invalid symbol."}`, true},
 		{http.StatusNotFound, ``, true},
+		{http.StatusForbidden, ``, false}, // a WAF block
 		{http.StatusRequestTimeout, ``, false},
 		{http.StatusInternalServerError, ``, false},
 		{http.StatusServiceUnavailable, `{"code":-1001,"msg":"Internal error."}`, false},
