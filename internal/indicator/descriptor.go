@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package indicator
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+)
+
+// ErrParams means params do not satisfy an indicator's descriptor.
+var ErrParams = errors.New("invalid indicator params")
+
+// Descriptor is what the catalogue says about an indicator; the UI builds the
+// indicator's settings from it.
+type Descriptor struct {
+	ID        string
+	Name      string
+	ShortName string
+	Category  Category
+	Params    []Param
+	Outputs   []OutputDesc
+	Pane      Pane
+	Levels    []float64   // default horizontal guides
+	Range     *[2]float64 // the fixed value range, if there is one
+	WarmUp    func(Params) int
+	Reference Reference
+	// Version is bumped when output semantics change; saved layouts record it.
+	Version int
+}
+
+// Category groups indicators in the catalogue.
+type Category string
+
+// CategoryMovingAverage is the category of moving averages.
+const CategoryMovingAverage Category = "moving-average"
+
+// Pane is where an indicator is drawn by default.
+type Pane string
+
+// PaneOverlay draws an indicator over the candles.
+const PaneOverlay Pane = "overlay"
+
+// OutputDesc describes one output.
+type OutputDesc struct {
+	ID   string
+	Kind OutputKind
+}
+
+// OutputKind is how an output is drawn.
+type OutputKind string
+
+// OutputLine is an output drawn as a line.
+const OutputLine OutputKind = "line"
+
+// Reference is what an indicator is verified against.
+type Reference struct {
+	TALib string // the TA-Lib function, if TA-Lib has it
+	Doc   string // the formula page, relative to the repository root
+}
+
+// Param is one parameter of an indicator.
+type Param struct {
+	ID       string
+	Title    string
+	Kind     ParamKind
+	Default  any // int for ParamInt, Source for ParamSource
+	Min, Max int // bounds of a ParamInt, inclusive
+}
+
+// ParamKind is a parameter's type.
+type ParamKind string
+
+// ParamInt is an integer within bounds, and ParamSource one of Sources.
+const (
+	ParamInt    ParamKind = "integer"
+	ParamSource ParamKind = "source"
+)
+
+// Params are an indicator's resolved params: every param of its descriptor,
+// as an int or a Source.
+type Params map[string]any
+
+// Int returns the integer param id.
+func (p Params) Int(id string) int { return p[id].(int) }
+
+// Source returns the source param id.
+func (p Params) Source(id string) Source { return p[id].(Source) }
+
+// Resolve checks params against the descriptor and fills in defaults. A
+// number may be an int or, as decoded from JSON, a whole float64; a source
+// may be a Source or a string.
+func (d Descriptor) Resolve(params map[string]any) (Params, error) {
+	for k := range params {
+		if !slices.ContainsFunc(d.Params, func(p Param) bool { return p.ID == k }) {
+			return nil, fmt.Errorf("%w: %s has no param %q", ErrParams, d.ID, k)
+		}
+	}
+	out := make(Params, len(d.Params))
+	for _, p := range d.Params {
+		v, ok := params[p.ID]
+		if !ok {
+			out[p.ID] = p.Default
+			continue
+		}
+		var err error
+		if out[p.ID], err = p.resolve(v); err != nil {
+			return nil, fmt.Errorf("%w: %s %s: %w", ErrParams, d.ID, p.ID, err)
+		}
+	}
+	return out, nil
+}
+
+func (p Param) resolve(v any) (any, error) {
+	switch p.Kind {
+	case ParamInt:
+		var n int
+		switch v := v.(type) {
+		case int:
+			n = v
+		case float64:
+			if v != math.Trunc(v) || v < math.MinInt32 || v > math.MaxInt32 {
+				return nil, fmt.Errorf("%v is not an integer", v)
+			}
+			n = int(v)
+		default:
+			return nil, fmt.Errorf("%v is not an integer", v)
+		}
+		if n < p.Min || n > p.Max {
+			return nil, fmt.Errorf("%d is outside [%d, %d]", n, p.Min, p.Max)
+		}
+		return n, nil
+	case ParamSource:
+		var s Source
+		switch v := v.(type) {
+		case Source:
+			s = v
+		case string:
+			s = Source(v)
+		}
+		if !slices.Contains(Sources, s) {
+			return nil, fmt.Errorf("%v is not a source", v)
+		}
+		return s, nil
+	}
+	return nil, fmt.Errorf("unknown param kind %q", p.Kind)
+}
+
+// ParamsSchema returns the params as a JSON Schema object.
+func (d Descriptor) ParamsSchema() map[string]any {
+	props := make(map[string]any, len(d.Params))
+	for _, p := range d.Params {
+		s := map[string]any{"title": p.Title, "default": p.Default}
+		switch p.Kind {
+		case ParamInt:
+			s["type"], s["minimum"], s["maximum"] = "integer", p.Min, p.Max
+		case ParamSource:
+			s["type"], s["enum"] = "string", Sources
+		}
+		props[p.ID] = s
+	}
+	return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+}
