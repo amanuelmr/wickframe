@@ -27,6 +27,7 @@ var Builtins = builtins()
 func builtins() *Registry {
 	r := &Registry{byID: make(map[string]registration)}
 	r.register(smaDescriptor, newSMA)
+	r.register(emaDescriptor, newEMA)
 	return r
 }
 
