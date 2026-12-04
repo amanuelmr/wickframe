@@ -4,61 +4,85 @@ package marketdata_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
-var series1m = marketdata.Series{InstrumentID: 1, TF: marketdata.TF1m}
+var series1m = marketdata.Series{InstrumentID: aaa.ID, TF: marketdata.TF1m}
 
-// storedMinutes returns a memStore holding the 1m bars of series1m opening
-// at the given minutes.
-func storedMinutes(t *testing.T, minutes ...int64) *memStore {
-	t.Helper()
-	m := newMemStore()
-	for _, i := range minutes {
-		if err := m.UpsertCandles(t.Context(), []marketdata.Candle{{InstrumentID: 1, TF: marketdata.TF1m, T: i * minute, O: 1, H: 1, L: 1, C: 1}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return m
+// bar returns aaa's 1m bar i bars after listT, as the source has it.
+func bar(i int64) marketdata.Candle {
+	return marketdata.Candle{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: listT + i*minute, O: 1, H: 1, L: 1, C: 1}
 }
 
-// runGaps runs Gaps over store until the test ends.
-func runGaps(t *testing.T, store *memStore) *marketdata.Gaps {
+// gapsRig runs Gaps over a store holding aaa, with src as aaa's source unless
+// it is nil, and reads what Gaps publishes.
+type gapsRig struct {
+	store   *memStore
+	history *marketdata.History
+	g       *marketdata.Gaps
+	closed  *bus.Sub[marketdata.CandleUpdate]
+	notices *bus.Sub[marketdata.Gap]
+}
+
+func runGaps(t *testing.T, store *memStore, src *stubConnector) *gapsRig {
 	t.Helper()
-	g := marketdata.NewGaps(store, store, clock.System{}, slog.New(slog.DiscardHandler))
+	if err := store.UpsertInstruments(t.Context(), []marketdata.Instrument{aaa}); err != nil {
+		t.Fatal(err)
+	}
+	connectors := map[string]marketdata.Connector{}
+	if src != nil {
+		connectors["src"] = src
+	}
+	clk := clock.NewFake(now)
+	hub, notices := bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap]()
+	r := &gapsRig{
+		store: store, closed: hub.SubscribeLossless(marketdata.ClosedTopic),
+		notices: notices.SubscribeLossless(marketdata.CandleTopic(aaa.ID, marketdata.TF1m)),
+	}
+	r.history = marketdata.NewHistory(store, store, clk, connectors)
+	r.g = marketdata.NewGaps(store, r.history, hub, notices, clk, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = g.Run(ctx)
+		_ = r.g.Run(ctx)
 	}()
 	t.Cleanup(func() {
 		cancel()
 		<-done
 	})
-	return g
+	return r
 }
 
-func pendingRanges(t *testing.T, store *memStore) []marketdata.Range {
+func storeBars(t *testing.T, store *memStore, cs ...marketdata.Candle) {
 	t.Helper()
-	synctest.Wait()
-	gaps, err := store.PendingGaps(t.Context())
-	if err != nil {
+	if err := store.UpsertCandles(t.Context(), cs); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// recorded returns every gap Gaps has recorded, in any status.
+func recorded(store *memStore) []marketdata.Gap {
+	synctest.Wait()
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return append([]marketdata.Gap(nil), store.gaps...)
+}
+
+func ranges(gaps []marketdata.Gap) []marketdata.Range {
 	out := make([]marketdata.Range, 0, len(gaps))
 	for _, g := range gaps {
-		if g.Reason != marketdata.GapDisconnect || g.Series != series1m {
-			t.Errorf("gap %+v, want a disconnect gap of %+v", g, series1m)
-		}
 		out = append(out, g.Range)
 	}
 	return out
@@ -66,16 +90,17 @@ func pendingRanges(t *testing.T, store *memStore) []marketdata.Range {
 
 func TestGapsRecordExactlyTheBarsMissedBeforeTheFirstResumedBar(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store := storedMinutes(t, 10, 11, 12)
-		g := runGaps(t, store)
-		// The resumed bar may already be stored when Gaps looks.
-		if err := store.UpsertCandles(t.Context(), []marketdata.Candle{{InstrumentID: 1, TF: marketdata.TF1m, T: 17 * minute, O: 1, H: 1, L: 1, C: 1}}); err != nil {
-			t.Fatal(err)
+		store := newMemStore()
+		// The resumed bar 17 may already be stored when Gaps looks.
+		storeBars(t, store, bar(10), bar(11), bar(12), bar(17))
+		r := runGaps(t, store, nil)
+		r.g.Resumed(series1m, bar(17).T)
+		gaps := recorded(store)
+		if diff := cmp.Diff([]marketdata.Range{{From: bar(13).T, To: bar(17).T}}, ranges(gaps)); diff != "" {
+			t.Fatalf("gaps (-want +got):\n%s", diff)
 		}
-		g.Resumed(series1m, 17*minute)
-		want := []marketdata.Range{{From: 13 * minute, To: 17 * minute}}
-		if diff := cmp.Diff(want, pendingRanges(t, store), cmpopts.EquateEmpty()); diff != "" {
-			t.Errorf("gaps (-want +got):\n%s", diff)
+		if g := gaps[0]; g.Series != series1m || g.Reason != marketdata.GapDisconnect || g.Status != marketdata.GapPending {
+			t.Errorf("gap %+v, want a pending disconnect gap of %+v", g, series1m)
 		}
 	})
 }
@@ -92,12 +117,184 @@ func TestGapsRecordNoGapWhenNothingIsMissingOrNothingWasStored(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				store := storedMinutes(t, tt.stored...)
-				runGaps(t, store).Resumed(series1m, tt.resumed*minute)
-				if got := pendingRanges(t, store); len(got) > 0 {
+				store := newMemStore()
+				for _, i := range tt.stored {
+					storeBars(t, store, bar(i))
+				}
+				runGaps(t, store, nil).g.Resumed(series1m, bar(tt.resumed).T)
+				if got := recorded(store); len(got) > 0 {
 					t.Errorf("gaps %+v, want none", got)
 				}
 			})
 		})
 	}
+}
+
+// expectClosed checks the bars published on ClosedTopic since the last call.
+func expectClosed(t *testing.T, r *gapsRig, want ...int64) {
+	t.Helper()
+	synctest.Wait()
+	var got []int64
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		u, err := r.closed.Next(ctx)
+		cancel()
+		if err != nil {
+			break
+		}
+		if !u.Closed || u.InstrumentID != aaa.ID || u.Sub != (marketdata.StreamSub{Symbol: "AAA", TF: marketdata.TF1m}) {
+			t.Errorf("published %+v, want a closed bar of AAA 1m", u)
+		}
+		got = append(got, (u.T-listT)/minute)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("published bars (-want +got):\n%s", diff)
+	}
+}
+
+func expectNotice(t *testing.T, r *gapsRig, want marketdata.Range, status marketdata.GapStatus) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+	defer cancel()
+	g, err := r.notices.Next(ctx)
+	if err != nil || g.Range != want || g.Status != status {
+		t.Errorf("notice = %+v, %v; want %+v %s", g, err, want, status)
+	}
+}
+
+func TestGapsBackfillAGapPublishTheBarsInOrderAndCoverIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		storeBars(t, store, bar(10), bar(11))
+		r := runGaps(t, store, src.connector())
+		r.g.Resumed(series1m, bar(15).T)
+		gap := marketdata.Range{From: bar(12).T, To: bar(15).T}
+		expectClosed(t, r, 12, 13, 14)
+		expectNotice(t, r, gap, marketdata.GapBackfilled)
+		if gaps := recorded(store); len(gaps) != 1 || gaps[0].Status != marketdata.GapBackfilled {
+			t.Errorf("gaps = %+v, want one backfilled", gaps)
+		}
+		got, _ := store.Candles(t.Context(), marketdata.CandleRange{InstrumentID: aaa.ID, TF: marketdata.TF1m, To: bar(15).T, Limit: 100})
+		if diff := cmp.Diff(span(10, 14), times(got)); diff != "" {
+			t.Errorf("stored bars (-want +got):\n%s", diff)
+		}
+		if cov, _ := store.Coverage(t.Context(), series1m, all); !cmp.Equal([]marketdata.Range{gap}, cov) {
+			t.Errorf("coverage = %+v, want the gap %+v", cov, gap)
+		}
+	})
+}
+
+func TestGapsBackfillAGapTheSourceHasNoBarsForAsCoveredAndEmpty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemStore()
+		src := &stubConnector{history: func(context.Context, marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+			return nil, nil // a trading halt
+		}}
+		storeBars(t, store, bar(10))
+		r := runGaps(t, store, src)
+		r.g.Resumed(series1m, bar(15).T)
+		gap := marketdata.Range{From: bar(11).T, To: bar(15).T}
+		expectClosed(t, r)
+		expectNotice(t, r, gap, marketdata.GapBackfilled)
+		if cov, _ := store.Coverage(t.Context(), series1m, all); !cmp.Equal([]marketdata.Range{gap}, cov) {
+			t.Errorf("coverage = %+v, want the gap %+v", cov, gap)
+		}
+	})
+}
+
+func TestGapsMarkAGapBeyondTheSourcesHistoryDepthUnrecoverable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		c := src.connector()
+		c.depth = 995 // the source keeps bars 6 to 1000, the forming one
+		storeBars(t, store, bar(1))
+		r := runGaps(t, store, c)
+		r.g.Resumed(series1m, bar(9).T)
+		expectClosed(t, r, 6, 7, 8)
+		expectNotice(t, r, marketdata.Range{From: bar(2).T, To: bar(9).T}, marketdata.GapUnrecoverable)
+		if diff := cmp.Diff([]marketdata.Range{{From: bar(6).T, To: bar(9).T}}, src.requests); diff != "" {
+			t.Errorf("requests (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestGapsRetryAFailingSourceWithBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{fail: errors.New("HTTP 502")}
+		storeBars(t, store, bar(10))
+		r := runGaps(t, store, src.connector())
+		r.g.Resumed(series1m, bar(13).T)
+		synctest.Wait()
+		src.mu.Lock()
+		src.fail = nil
+		src.mu.Unlock()
+		time.Sleep(time.Second) // the first backoff is at most 1 s
+		expectClosed(t, r, 11, 12)
+		if n := len(src.requests); n != 2 {
+			t.Errorf("sent %d requests, want a failed one and its retry", n)
+		}
+	})
+}
+
+func TestGapsBackfillGapsStillPendingWhenTheyStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		for _, r := range []marketdata.Range{{From: bar(20).T, To: bar(22).T}, {From: bar(5).T, To: bar(7).T}} {
+			if err := store.AddGap(t.Context(), marketdata.Gap{
+				ID: id.New(now), Series: series1m, Range: r, Reason: marketdata.GapDisconnect, Status: marketdata.GapPending,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := runGaps(t, store, src.connector())
+		expectClosed(t, r, 5, 6, 20, 21)
+	})
+}
+
+func TestGapsKeepABarWithAHigherRevAndBarsAfterTheGap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		// Gap 11 to 13 is pending when a correction of 12 arrives live.
+		if err := store.AddGap(t.Context(), marketdata.Gap{
+			ID: id.New(now), Series: series1m, Range: marketdata.Range{From: bar(11).T, To: bar(14).T},
+			Reason: marketdata.GapDisconnect, Status: marketdata.GapPending,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		corrected := bar(12)
+		corrected.C, corrected.Rev = 2, 1
+		live := bar(14)
+		live.C = 3 // differs from the source's bar 14
+		storeBars(t, store, bar(10), corrected, live)
+		r := runGaps(t, store, src.connector())
+		expectClosed(t, r, 11, 12, 13)
+		got, _ := store.Candles(t.Context(), marketdata.CandleRange{InstrumentID: aaa.ID, TF: marketdata.TF1m, To: bar(15).T, Limit: 100})
+		if want := []marketdata.Candle{bar(10), bar(11), corrected, bar(13), live}; !cmp.Equal(want, got) {
+			t.Errorf("stored bars %s", cmp.Diff(want, got))
+		}
+	})
+}
+
+func TestGapsWaitForAChartLoadOfTheSameSeriesInsteadOfAskingTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{block: make(chan struct{})}
+		storeBars(t, store, bar(990))
+		r := runGaps(t, store, src.connector())
+		loaded := make(chan error, 1)
+		go func() {
+			_, err := r.history.Candles(t.Context(), aaa, marketdata.TF1m, all, 10) // fetches 990 to 999
+			loaded <- err
+		}()
+		synctest.Wait()
+		r.g.Resumed(series1m, bar(995).T)
+		synctest.Wait()
+		close(src.block)
+		if err := <-loaded; err != nil {
+			t.Fatal(err)
+		}
+		expectClosed(t, r, 991, 992, 993, 994)
+		if diff := cmp.Diff([]marketdata.Range{{From: bar(990).T, To: bar(1000).T}}, src.requests); diff != "" {
+			t.Errorf("requests (-want +got):\n%s", diff)
+		}
+	})
 }
