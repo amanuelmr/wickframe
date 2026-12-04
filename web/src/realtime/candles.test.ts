@@ -70,6 +70,16 @@ describe('Stitcher', () => {
     expect(got).toEqual([]);
   });
 
+  test('holds updates again while the history reloads', () => {
+    const { s, got } = stitcher();
+    s.loaded(shown([60_000, 0]));
+    s.reload();
+    s.live(bar(120_000, 'forming'));
+    expect(got).toEqual([]);
+    s.loaded(shown([0, 0], [60_000, 0]));
+    expect(got).toEqual([[120_000, 0, false]]);
+  });
+
   test('applies every update after an empty history', () => {
     const { s, got } = stitcher();
     s.live(bar(0, 'forming'));
@@ -184,6 +194,38 @@ describe('CandleConnection', () => {
     history[0]?.resolve(shown([0, 0], [60_000, 0]));
     await vi.runAllTimersAsync();
     expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(120_000, 'forming'))]);
+  });
+
+  test('loads the newest history again after a backfill, holding updates meanwhile', async () => {
+    series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    subscribed(ws, 'c1', 300_000);
+    history[0]?.resolve(shown([0, 0], [300_000, 0]));
+    await vi.runAllTimersAsync();
+
+    ws.receive({ type: 'backfilled', sub: 'c1', from: 60_000, to: 240_000 });
+    expect(history.map((h) => h.to)).toEqual([300_000, 0]);
+    ws.receive(candle('c1', bar(360_000, 'forming')));
+    expect(got['fake:DEMO/1m']).toEqual([]);
+    history[1]?.resolve(shown([0, 0], [60_000, 0], [120_000, 0], [180_000, 0], [300_000, 0]));
+    await vi.runAllTimersAsync();
+    expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(360_000, 'forming'))]);
+  });
+
+  test('a backfill during the first load replaces it', async () => {
+    series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    subscribed(ws, 'c1', 300_000);
+    ws.receive({ type: 'backfilled', sub: 'c1', from: 60_000, to: 240_000 });
+    ws.receive(candle('c1', bar(360_000, 'forming')));
+    history[0]?.resolve(shown([300_000, 0])); // late, and without the backfilled bars
+    await vi.runAllTimersAsync();
+    expect(got['fake:DEMO/1m']).toEqual([]);
+    history[1]?.resolve(shown([60_000, 0], [300_000, 0]));
+    await vi.runAllTimersAsync();
+    expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(360_000, 'forming'))]);
   });
 
   test('switching series unsubscribes on the same socket', async () => {

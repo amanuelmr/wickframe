@@ -33,7 +33,9 @@ const (
 
 // Config is what a Gateway needs.
 type Config struct {
-	Hub         *bus.Hub[marketdata.CandleUpdate]
+	Hub *bus.Hub[marketdata.CandleUpdate]
+	// Backfills carries each gap closed under its series' CandleTopic.
+	Backfills   *bus.Hub[marketdata.Gap]
 	Instruments marketdata.InstrumentRepository
 	// LastClosedT reads the open time of a series' newest stored candle.
 	LastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error)
@@ -179,9 +181,11 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			continue
 		}
 
-		// Subscribed before reading the store, so a bar that closes in between
-		// still reaches the client.
-		s := g.cfg.Hub.Subscribe(marketdata.CandleTopic(in.ID, tf))
+		// Subscribed before reading the store, so a bar that closes or a gap
+		// that is backfilled in between still reaches the client.
+		topic := marketdata.CandleTopic(in.ID, tf)
+		s := g.cfg.Hub.Subscribe(topic)
+		backfills := g.cfg.Backfills.SubscribeLossless(topic)
 		release := sync.OnceFunc(g.cfg.Acquire(in, tf))
 		subCtx, stopSub := context.WithCancel(conn)
 		end := func() {
@@ -192,15 +196,27 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		if err != nil {
 			end()
 			s.Close()
+			backfills.Close()
 			_ = c.Close(websocket.StatusInternalError, "could not read stored candles")
 			return
 		}
 		if send(conn, c, subscribed{"subscribed", m.Sub, 0, last}) != nil {
 			end()
 			s.Close()
+			backfills.Close()
 			return
 		}
 		subs[m.Sub] = end
+		writers.Go(func() {
+			defer end()
+			defer backfills.Close()
+			for {
+				gap, err := backfills.Next(subCtx)
+				if err != nil || send(conn, c, backfilled{"backfilled", m.Sub, gap.From, gap.To}) != nil {
+					return
+				}
+			}
+		})
 		writers.Go(func() {
 			defer end()
 			defer s.Close()
@@ -316,6 +332,13 @@ func newCandle(sub string, seq int64, u marketdata.CandleUpdate) candle {
 		state = "closed"
 	}
 	return candle{"candle", sub, seq, u.T, u.O, u.H, u.L, u.C, u.V, state, u.Rev}
+}
+
+type backfilled struct {
+	Type string `json:"type"`
+	Sub  string `json:"sub"`
+	From int64  `json:"from"`
+	To   int64  `json:"to"`
 }
 
 type pong struct {
