@@ -59,7 +59,7 @@ check in CI):
 
 | State | Lives in | Why |
 |---|---|---|
-| Chart state that belongs in the URL: layout ID, active instrument, timeframe | **Router search params** (typed) | Shareable, bookmarkable, back/forward works |
+| Chart state that belongs in the URL: layout ID, active instrument, timeframe, indicators (until layouts hold them: a JSON list of `{id, params}`) | **Router search params** (typed) | Shareable, bookmarkable, back/forward works |
 | Server data: layouts, alerts, watchlists, descriptors, instrument search | **TanStack Query** cache | Caching, retries, invalidation, optimistic updates |
 | Live market data: candles, indicator values | **Chart core buffers** (outside React) | Ticks must not cause React renders |
 | Low-rate live summaries: last price per watchlist row, connection status | **Zustand vanilla store**, updated at most once per animation frame | Cheap selective subscriptions |
@@ -84,6 +84,13 @@ flowchart LR
   `realtime/`, with unit tests for every race.
 * **Performance assertion:** E2E tests use the React Profiler API to assert that
   zero React commits are caused by candle ticks on the chart route.
+* **Indicators** are listed on the candle subscription. Each `indicator` message is
+  applied with its candle, for the newest bar only. History loads (after
+  subscribing, a `backfilled`, or a correction of an older bar, which changes the
+  indicator values after it) fetch each indicator's series with the candles, up
+  to the same `lastClosedT`. Overlays draw on the price pane; an indicator with
+  `pane: separate` gets a pane of its own with its `levels` and fixed `range`.
+  `null` values are whitespace points, never 0.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 
