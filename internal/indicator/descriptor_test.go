@@ -46,8 +46,10 @@ func TestResolveChecksParamsAndFillsDefaults(t *testing.T) {
 		{"source": "volume"},
 		{"period": 14},
 	} {
-		if _, err := d.Resolve(bad); !errors.Is(err, indicator.ErrParams) {
-			t.Errorf("Resolve(%v) = %v, want ErrParams", bad, err)
+		_, err := d.Resolve(bad)
+		var pe *indicator.ParamError
+		if !errors.Is(err, indicator.ErrParams) || !errors.As(err, &pe) || bad[pe.Param] == nil {
+			t.Errorf("Resolve(%v) = %v, want ErrParams naming the param", bad, err)
 		}
 	}
 }
