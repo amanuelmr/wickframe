@@ -626,18 +626,41 @@ func TestStreamChangesSubscriptionsOnTheOpenConnection(t *testing.T) {
 		t.Errorf("requests (-want +got):\n%s", diff)
 	}
 
+	// The connector routes a stream until just after sending its UNSUBSCRIBE,
+	// so BTC updates may still arrive for a moment. A round sends BTC then ETH
+	// and counts the BTC updates before the ETH one; once a round has none,
+	// routing has stopped, and it must stay stopped.
 	kline := `{"stream":%q,"data":{"e":"kline","k":{"t":%d,"o":"1","h":"1","l":"1","c":"1","v":"0","x":false}}}`
-	send <- fmt.Sprintf(kline, "btcusdt@kline_1m", t0) // late, after the unsubscribe
-	send <- fmt.Sprintf(kline, "ethusdt@kline_1h", t0)
-	select {
-	case u := <-updates:
-		if u.Sub != eth1h {
-			t.Errorf("got an update for %+v, want only ETHUSDT 1h after the change", u.Sub)
+	round := func() (btc int) {
+		t.Helper()
+		send <- fmt.Sprintf(kline, "btcusdt@kline_1m", t0)
+		send <- fmt.Sprintf(kline, "ethusdt@kline_1h", t0)
+		for {
+			select {
+			case u := <-updates:
+				switch u.Sub {
+				case eth1h:
+					return btc
+				case btc1m:
+					btc++
+				default:
+					t.Fatalf("got an update for %+v", u.Sub)
+				}
+			case err := <-done:
+				t.Fatalf("Stream returned %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("no ETHUSDT 1h update within 5s")
+			}
 		}
-	case err := <-done:
-		t.Fatalf("Stream returned %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("no update within 5s")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for round() > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("BTCUSDT 1m still routed 5s after the unsubscribe")
+		}
+	}
+	if n := round(); n > 0 {
+		t.Errorf("got %d BTCUSDT 1m updates after routing stopped", n)
 	}
 	stop()
 	if err := <-done; !errors.Is(err, context.Canceled) {
