@@ -11,7 +11,7 @@ import { type ChartSearch, timeframes } from './search';
 export function ChartScreen({
   symbol,
   tf,
-  indicators,
+  indicators = [],
   onChange,
 }: ChartSearch & { onChange: (next: ChartSearch) => void }) {
   return (

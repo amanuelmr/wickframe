@@ -28,17 +28,17 @@ function withQueries(ui: ReactNode) {
 }
 
 test('chart search params fall back to the demo market in 1m', () => {
-  expect(parseChartSearch({})).toEqual({ symbol: 'fake:DEMO', tf: '1m', indicators: [] });
+  expect(parseChartSearch({})).toEqual({ symbol: 'fake:DEMO', tf: '1m' });
   expect(parseChartSearch({ symbol: 'binance:BTCUSDT', tf: '4h' })).toEqual({
     symbol: 'binance:BTCUSDT',
     tf: '4h',
-    indicators: [],
   });
   expect(parseChartSearch({ symbol: 'BTCUSDT', tf: '7m', indicators: 'rsi' })).toEqual({
     symbol: 'fake:DEMO',
     tf: '1m',
-    indicators: [],
   });
+  // An empty list is left out of the URL.
+  expect(parseChartSearch({ indicators: [] })).toEqual({ symbol: 'fake:DEMO', tf: '1m' });
 });
 
 test('chart search params keep the indicators, dropping malformed and repeated ones', () => {

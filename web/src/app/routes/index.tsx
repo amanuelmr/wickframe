@@ -9,6 +9,11 @@ export const Route = createFileRoute('/')({
   component: function Chart() {
     const search = Route.useSearch();
     const navigate = Route.useNavigate();
-    return <ChartScreen {...search} onChange={(next) => navigate({ search: next })} />;
+    return (
+      <ChartScreen
+        {...search}
+        onChange={(next) => navigate({ search: parseChartSearch({ ...next }) })}
+      />
+    );
   },
 });
