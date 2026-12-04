@@ -70,8 +70,21 @@ per-indicator frontend code:
 | `levels` | `[30, 70]` (default horizontal guides) |
 | `range` | `[0, 100]` |
 | `warmUp(params)` | `length` |
+| `settle(params)` | `373` (`⌈ln(1e-12) / ln(1 − 1/length)⌉`) |
 | `reference` | TA-Lib `RSI`; formula document link |
 | `version` | `1`. Bumped if output semantics change. Saved layouts record the version. |
+
+`warmUp` and `settle` are required of every indicator. `warmUp` is the number of
+leading `null` outputs. `settle` is how many bars after the warm-up the outputs
+take to stop depending on the bar the computation started at: 0 for an
+indicator over a finite window (SMA, Bollinger, Donchian), and for a recursive
+one, the least `n` whose weight on the starting state, `(1 − α)^n`, is below
+1e-12, with `α` its smoothing factor (`2 / (length + 1)` for EMA, `1 / length`
+for Wilder smoothing in RSI, ATR and ADX). A composite adds the settle periods
+of its chained parts. Any computation that starts `warmUp + settle` bars before
+a range gives the range the same values as one from the first bar, within the
+reference tolerance (§6), which a test checks for every built-in on every
+dataset. Each formula page states the indicator's rule.
 
 ## 3. Built-in indicator set (M1)
 

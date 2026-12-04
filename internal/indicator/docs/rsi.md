@@ -43,6 +43,14 @@ oversold.
 
 `length` bars: `length` price changes need `length + 1` bars.
 
+## Settle period
+
+Wilder smoothing multiplies the weight of the average gain and loss before
+each bar by `1 − α`, with `α = 1 / length`, so the values never quite forget
+the bar the computation started at. The settle period is the least `n` with
+`(1 − α)^n < 1e-12`, that is `⌈ln(1e-12) / ln(1 − α)⌉` bars after the
+warm-up: 373 for `length` 14.
+
 ## Outputs
 
 | Output | Kind | Range | Levels |

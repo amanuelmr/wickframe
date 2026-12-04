@@ -19,6 +19,7 @@ var smaDescriptor = Descriptor{
 	Outputs:   []OutputDesc{{ID: "sma", Kind: OutputLine}},
 	Pane:      PaneOverlay,
 	WarmUp:    func(p Params) int { return p.Int("length") - 1 },
+	Settle:    func(Params) int { return 0 },
 	Reference: Reference{TALib: "SMA", Doc: "internal/indicator/docs/sma.md"},
 	Version:   1,
 }

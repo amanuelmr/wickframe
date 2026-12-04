@@ -33,7 +33,7 @@ func builtins() *Registry {
 }
 
 func (r *Registry) register(d Descriptor, build func(Params) Indicator) {
-	if _, ok := r.byID[d.ID]; ok || len(d.Outputs) > MaxOutputs {
+	if _, ok := r.byID[d.ID]; ok || len(d.Outputs) > MaxOutputs || d.WarmUp == nil || d.Settle == nil {
 		panic("indicator: bad registration of " + d.ID)
 	}
 	r.ids = append(r.ids, d.ID)
