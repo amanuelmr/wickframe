@@ -4,6 +4,7 @@ package marketdata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -38,7 +39,15 @@ type Gaps struct {
 
 	mu      sync.Mutex
 	resumed []resumption
+	retries map[id.ID]*gapRetry // gaps whose last backfill failed
 	wake    chan struct{}
+}
+
+// gapRetry is a failing gap's backoff; the gap waits until its timer fires.
+type gapRetry struct {
+	failures int
+	waiting  bool
+	timer    *time.Timer
 }
 
 // resumption is a series' first closed bar since its stream started.
@@ -51,7 +60,10 @@ type resumption struct {
 // on hub's ClosedTopic, and publishes each gap it closes on notices under the
 // series' CandleTopic.
 func NewGaps(store GapStore, history *History, hub *bus.Hub[CandleUpdate], notices *bus.Hub[Gap], clk clock.Clock, log *slog.Logger) *Gaps {
-	return &Gaps{store: store, history: history, hub: hub, notices: notices, clk: clk, log: log, wake: make(chan struct{}, 1)}
+	return &Gaps{
+		store: store, history: history, hub: hub, notices: notices, clk: clk, log: log,
+		retries: make(map[id.ID]*gapRetry), wake: make(chan struct{}, 1),
+	}
 }
 
 // Resumed reports a series' first closed bar since its stream started or
@@ -60,6 +72,10 @@ func (g *Gaps) Resumed(s Series, t int64) {
 	g.mu.Lock()
 	g.resumed = append(g.resumed, resumption{s, t})
 	g.mu.Unlock()
+	g.signal()
+}
+
+func (g *Gaps) signal() {
 	select {
 	case g.wake <- struct{}{}:
 	default:
@@ -67,8 +83,17 @@ func (g *Gaps) Resumed(s Series, t int64) {
 }
 
 // Run records and backfills gaps until ctx is done, starting with those still
-// pending, and retries with backoff while the store or a source fails.
+// pending. A gap whose backfill fails is retried with its own backoff, while
+// the others carry on; one the source refuses is unrecoverable. Store failures
+// outside a gap are retried with backoff.
 func (g *Gaps) Run(ctx context.Context) error {
+	defer func() {
+		g.mu.Lock()
+		for _, r := range g.retries {
+			r.timer.Stop()
+		}
+		g.mu.Unlock()
+	}()
 	for failures := 0; ; {
 		wait := g.wake
 		var retry <-chan time.Time
@@ -149,13 +174,54 @@ func (g *Gaps) backfill(ctx context.Context) error {
 		}
 	}
 	for _, gap := range pending {
-		if in, ok := instruments[gap.InstrumentID]; ok {
-			if err := g.recover(ctx, in, gap); err != nil {
-				return err
-			}
+		in, ok := instruments[gap.InstrumentID]
+		g.mu.Lock()
+		waiting := g.retries[gap.ID] != nil && g.retries[gap.ID].waiting
+		g.mu.Unlock()
+		if !ok || waiting {
+			continue
 		}
+		err := g.recover(ctx, in, gap)
+		switch {
+		case ctx.Err() != nil:
+			return fmt.Errorf("backfill: %w", ctx.Err())
+		case errors.Is(err, ErrRefused):
+			g.log.Warn("the source refused a gap", "instrument", in.Key(), "tf", gap.TF.String(), logx.KeyErr, err)
+			err = g.close(ctx, in, gap, GapUnrecoverable, 0)
+		case err != nil:
+			g.retryLater(in, gap, err)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		g.mu.Lock()
+		delete(g.retries, gap.ID)
+		g.mu.Unlock()
 	}
 	return nil
+}
+
+// retryLater makes a failed gap wait out its next backoff before Run tries it
+// again.
+func (g *Gaps) retryLater(in Instrument, gap Gap, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r := g.retries[gap.ID]
+	if r == nil {
+		r = &gapRetry{}
+		g.retries[gap.ID] = r
+	}
+	delay := gapBackoff.Delay(r.failures)
+	r.failures++
+	r.waiting = true
+	r.timer = time.AfterFunc(delay, func() {
+		g.mu.Lock()
+		r.waiting = false
+		g.mu.Unlock()
+		g.signal()
+	})
+	g.log.Warn("backfill failed", "instrument", in.Key(), "tf", gap.TF.String(), logx.KeyErr, err, "retry_in", delay)
 }
 
 // recover fetches a gap's bars the store lacks, publishes all its bars as
@@ -190,11 +256,16 @@ func (g *Gaps) recover(ctx context.Context, in Instrument, gap Gap) error {
 			})
 		}
 	}
+	return g.close(ctx, in, gap, status, len(cs))
+}
+
+// close gives a gap its final status and tells the series' subscribers.
+func (g *Gaps) close(ctx context.Context, in Instrument, gap Gap, status GapStatus, bars int) error {
 	gap.Status, gap.UpdatedAt = status, g.clk.Now().UnixMilli()
 	if err := g.store.SetGapStatus(ctx, gap.ID, gap.Status, gap.UpdatedAt); err != nil {
 		return fmt.Errorf("backfill %s: %w", in.Key(), err)
 	}
 	g.notices.Publish(CandleTopic(in.ID, gap.TF), gap)
-	g.log.Info("backfilled a gap", "instrument", in.Key(), "tf", gap.TF.String(), "from", r.From, "to", r.To, "status", gap.Status, "bars", len(cs))
+	g.log.Info("closed a gap", "instrument", in.Key(), "tf", gap.TF.String(), "from", gap.From, "to", gap.To, "status", gap.Status, "bars", bars)
 	return nil
 }
