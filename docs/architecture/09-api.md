@@ -33,7 +33,7 @@ Guidelines) adapted to Wickframe.
 | Data sources | `GET/POST /sources` (until `data_sources` exists, `GET` lists the sources enabled with `--sources`: slug, connector, name, terms URL, freshness) · `GET/PATCH/DELETE /sources/{id}` · `POST /sources/{id}:test` · `GET /connectors` (available connector types and settings schemas) |
 | Instruments | `GET /instruments?query=&source=&kind=&pageSize=&pageToken=` (local catalogue only; `query` is a case-insensitive prefix of the symbol or display name) · `GET /instruments/{key}` |
 | Candles | `GET /candles?instrument=&tf=&from=&to=&limit=` (`from` and `to` inclusive; the newest `limit` bars of the range, max 5,000, default 2,000; returns `bars` oldest first, `nextTo` for paging backwards, `historyComplete`) |
-| Indicators | `GET /indicators` · `GET /indicators/{id}/series?…` · `POST /indicators:batchSeries` |
+| Indicators | `GET /indicators` (the catalogue: each descriptor with its `params` as an ordered list of `{id, title, schema}`, where `schema` is the param's JSON Schema) · `GET /indicators/{id}/series?instrument=&tf=&from=&to=&limit=&params=` (`params` is a JSON object such as `{"length":14}`, defaults where left out; ranges and paging as `/candles`; returns `points` of `{t, values}` with `null` values during warm-up; an invalid param is a 422 whose error `location` is `query.params.<param>`) · `POST /indicators:batchSeries` (planned) |
 | Layouts | `GET/POST /layouts` · `GET/PUT/PATCH/DELETE /layouts/{id}` |
 | Drawings | `GET /layouts/{id}/drawings` · `POST /drawings` · `PATCH/DELETE /drawings/{id}` · `POST /drawings:batchUpdate` |
 | Watchlists | `GET/POST /watchlists` · `GET/PATCH/DELETE /watchlists/{id}` · `PUT /watchlists/{id}/items` |

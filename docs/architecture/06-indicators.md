@@ -140,9 +140,14 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
 ## 5. API surface
 
 * `GET /api/v1/indicators`: the descriptor catalogue.
-* `GET /api/v1/indicators/{id}/series?instrument&tf&from&to&params…`: values
-  aligned to bar times; `null` during warm-up. A batch form returns several
-  indicators in one request (used when opening a layout).
+* `GET /api/v1/indicators/{id}/series?instrument&tf&from&to&limit&params`:
+  values aligned to bar times; `null` during warm-up. `params` is one query
+  parameter holding a JSON object, such as `params={"length":14}`, so values
+  keep the types the descriptor's schema gives them; params left out take
+  their defaults. An invalid param is a 422 naming it ([API](09-api.md)). A
+  live series that holds every requested bar answers from its ring, so the
+  values equal what subscribers were sent. A batch form returning several
+  indicators in one request (for opening a layout) is planned.
 * WebSocket: `indicators` listed on a `subscribe` message produce `indicator`
   messages after each `candle` message ([real-time](05-realtime.md#24-server--client)).
 

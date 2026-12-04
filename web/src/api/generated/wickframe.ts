@@ -46,6 +46,83 @@ export interface CandlePage {
   nextTo?: number;
 }
 
+export type DescriptorCategory = typeof DescriptorCategory[keyof typeof DescriptorCategory];
+
+
+export const DescriptorCategory = {
+  moving_average: 'moving_average',
+  momentum: 'momentum',
+} as const;
+
+export type OutputKind = typeof OutputKind[keyof typeof OutputKind];
+
+
+export const OutputKind = {
+  line: 'line',
+} as const;
+
+export interface Output {
+  id: string;
+  kind: OutputKind;
+}
+
+/**
+ * Drawn over the candles, or in a pane of its own.
+ */
+export type DescriptorPane = typeof DescriptorPane[keyof typeof DescriptorPane];
+
+
+export const DescriptorPane = {
+  overlay: 'overlay',
+  separate: 'separate',
+} as const;
+
+/**
+ * JSON Schema of the value, with its default.
+ */
+export type ParamSchema = {[key: string]: unknown};
+
+export interface Param {
+  id: string;
+  /** JSON Schema of the value, with its default. */
+  schema: ParamSchema;
+  title: string;
+}
+
+export interface Reference {
+  /** The formula page, relative to the repository root. */
+  doc: string;
+  /** The TA-Lib function the values are verified against. */
+  taLib?: string;
+}
+
+export interface Descriptor {
+  category: DescriptorCategory;
+  id: string;
+  /** Default horizontal guides. */
+  levels: number[];
+  name: string;
+  outputs: Output[];
+  /** Drawn over the candles, or in a pane of its own. */
+  pane: DescriptorPane;
+  /** In the order the settings form shows them. */
+  params: Param[];
+  /**
+     * The fixed range of the values, if they have one.
+     * @minItems 2
+     * @maxItems 2
+     */
+  range?: number[];
+  reference: Reference;
+  shortName: string;
+  /** Bumped when the outputs' meaning changes; saved layouts record it. */
+  version: number;
+}
+
+export interface Catalogue {
+  indicators: Descriptor[];
+}
+
 export interface ErrorDetail {
   /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
   location?: string;
@@ -53,6 +130,27 @@ export interface ErrorDetail {
   message?: string;
   /** The value at the given location */
   value?: unknown;
+}
+
+/**
+ * Each output by id, null during warm-up or where it is not valid.
+ */
+export type PointValues = {[key: string]: number | null};
+
+export interface Point {
+  /** Open time of the bar, Unix ms. */
+  t: number;
+  /** Each output by id, null during warm-up or where it is not valid. */
+  values: PointValues;
+}
+
+export interface IndicatorSeries {
+  /** Whether no bars exist before the first one returned. */
+  historyComplete: boolean;
+  /** The to of the next older page, when the range has more bars. */
+  nextTo?: number;
+  /** One per closed bar, oldest first: the newest ones in the range, up to limit. */
+  points: Point[];
 }
 
 export type InstrumentKind = typeof InstrumentKind[keyof typeof InstrumentKind];
@@ -174,6 +272,50 @@ export type GetCandlesTf = typeof GetCandlesTf[keyof typeof GetCandlesTf];
 
 
 export const GetCandlesTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+export type GetIndicatorSeriesParams = {
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+  /** Timeframe. */
+  tf: GetIndicatorSeriesTf;
+  /**
+   * Oldest open time to include, Unix ms.
+   * @minimum 0
+   */
+  from?: number;
+  /**
+   * Newest open time to include, Unix ms. Defaults to the newest bar.
+   * @minimum 0
+   */
+  to?: number;
+  /**
+   * Maximum number of bars.
+   * @minimum 1
+   * @maximum 5000
+   */
+  limit?: number;
+  /** The params as a JSON object, such as {"length":14}; those left out take their defaults. */
+  params?: string;
+};
+
+export type GetIndicatorSeriesTf = typeof GetIndicatorSeriesTf[keyof typeof GetIndicatorSeriesTf];
+
+
+export const GetIndicatorSeriesTf = {
   '1m': '1m',
   '3m': '3m',
   '5m': '5m',
@@ -344,6 +486,249 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCandlesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListIndicatorsUrl = () => {
+
+
+
+
+  return `/api/v1/indicators`
+}
+
+/**
+ * Returns the indicators and what the UI needs to configure and draw them.
+ * @summary Indicator catalogue
+ */
+export const listIndicators = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Catalogue> => {
+
+  return apiFetch<Catalogue>(getListIndicatorsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListIndicatorsQueryKey = () => {
+    return [
+    `/api/v1/indicators`
+    ] as const;
+    }
+
+
+export const getListIndicatorsQueryOptions = <TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIndicators>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListIndicatorsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listIndicators>>> = ({ signal }) => listIndicators({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listIndicators>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListIndicatorsQueryResult = NonNullable<Awaited<ReturnType<typeof listIndicators>>>
+export type ListIndicatorsQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the indicators and what the UI needs to configure and draw them.
+ * @summary Indicator catalogue
+ */
+export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIndicators>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIndicators>>,
+          TError,
+          Awaited<ReturnType<typeof listIndicators>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the indicators and what the UI needs to configure and draw them.
+ * @summary Indicator catalogue
+ */
+export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIndicators>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIndicators>>,
+          TError,
+          Awaited<ReturnType<typeof listIndicators>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the indicators and what the UI needs to configure and draw them.
+ * @summary Indicator catalogue
+ */
+export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIndicators>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the indicators and what the UI needs to configure and draw them.
+ * @summary Indicator catalogue
+ */
+export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIndicators>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListIndicatorsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetIndicatorSeriesUrl = (id: string,
+    params: GetIndicatorSeriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/indicators/${id}/series?${stringifiedParams}` : `/api/v1/indicators/${id}/series`
+}
+
+/**
+ * Returns an indicator's values for the closed bars of a range, paged like the candles. The values match what live subscribers are sent.
+ * @summary Indicator series
+ */
+export const getIndicatorSeries = async (id: string,
+    params: GetIndicatorSeriesParams, options?: Parameters<typeof apiFetch>[1]): Promise<IndicatorSeries> => {
+
+  return apiFetch<IndicatorSeries>(getGetIndicatorSeriesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetIndicatorSeriesQueryKey = (id: string,
+    params?: GetIndicatorSeriesParams,) => {
+    return [
+    `/api/v1/indicators/${id}/series`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetIndicatorSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getIndicatorSeries>>, TError = ErrorType<Problem>>(id: string,
+    params: GetIndicatorSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIndicatorSeries>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetIndicatorSeriesQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getIndicatorSeries>>> = ({ signal }) => getIndicatorSeries(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIndicatorSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetIndicatorSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getIndicatorSeries>>>
+export type GetIndicatorSeriesQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns an indicator's values for the closed bars of a range, paged like the candles. The values match what live subscribers are sent.
+ * @summary Indicator series
+ */
+export function useGetIndicatorSeries<TData = Awaited<ReturnType<typeof getIndicatorSeries>>, TError = ErrorType<Problem>>(
+ id: string,
+    params: GetIndicatorSeriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIndicatorSeries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getIndicatorSeries>>,
+          TError,
+          Awaited<ReturnType<typeof getIndicatorSeries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns an indicator's values for the closed bars of a range, paged like the candles. The values match what live subscribers are sent.
+ * @summary Indicator series
+ */
+export function useGetIndicatorSeries<TData = Awaited<ReturnType<typeof getIndicatorSeries>>, TError = ErrorType<Problem>>(
+ id: string,
+    params: GetIndicatorSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIndicatorSeries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getIndicatorSeries>>,
+          TError,
+          Awaited<ReturnType<typeof getIndicatorSeries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns an indicator's values for the closed bars of a range, paged like the candles. The values match what live subscribers are sent.
+ * @summary Indicator series
+ */
+export function useGetIndicatorSeries<TData = Awaited<ReturnType<typeof getIndicatorSeries>>, TError = ErrorType<Problem>>(
+ id: string,
+    params: GetIndicatorSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIndicatorSeries>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns an indicator's values for the closed bars of a range, paged like the candles. The values match what live subscribers are sent.
+ * @summary Indicator series
+ */
+export function useGetIndicatorSeries<TData = Awaited<ReturnType<typeof getIndicatorSeries>>, TError = ErrorType<Problem>>(
+ id: string,
+    params: GetIndicatorSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIndicatorSeries>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetIndicatorSeriesQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

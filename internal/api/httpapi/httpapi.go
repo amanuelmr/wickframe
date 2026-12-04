@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
@@ -21,6 +22,7 @@ import (
 type Services struct {
 	Instruments marketdata.InstrumentRepository
 	History     *marketdata.History
+	Indicators  *cache.Cache
 	Sources     map[string]marketdata.ConnectorInfo // the enabled sources by slug
 	Log         *slog.Logger
 }
@@ -36,6 +38,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	config.CreateHooks = nil
 	api := humago.New(mux, config)
 	registerCandles(api, s)
+	registerIndicators(api, s)
 	registerInstruments(api, s)
 	registerSources(api, s)
 	return api
