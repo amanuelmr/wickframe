@@ -215,7 +215,7 @@ data" instead of silently stopping.
 |---|---|
 | Stream reconnect after an outage, or a series starting again after a server restart or a linger | Record a `disconnect` gap for the bars between the newest stored bar and the series' first closed bar since its stream started, if any are missing. REST-fetch that range, upsert, publish the recovered closed bars **in order** (the alert engine evaluates them and marks resulting events `late`, FR-ALERT-10), then mark the gap `backfilled`. |
 | Sequence discontinuity (sources with sequence numbers, for example Coinbase) | Same as above, for the affected window. |
-| Source cannot provide the range (older than its history depth) | Fetch the part within the depth, mark the gap `unrecoverable` and show it on the chart (FR-DATA-08). |
+| Source cannot provide the range (older than its history depth, or refused for good, such as a symbol delisted since) | Fetch the part within the depth, mark the gap `unrecoverable` and show it on the chart (FR-DATA-08). |
 | Scheduled audit (every 6 h) | Scan recent coverage for unexpected holes on liquid instruments, and backfill them. |
 
 How backfill works today (M1):
@@ -227,10 +227,12 @@ How backfill works today (M1):
 * **Backfill.** One worker fills the pending gaps, oldest first, through the
   history service's fill, so it shares the limiter and the per-series
   single-flight with chart loads. A range the source has no bars for (a halt)
-  is recorded as covered and the gap is `backfilled`. Source or store failures
-  are retried with backoff (1 s to 1 min). Gaps still pending when the server
-  starts are picked up then; gaps of a source that is not enabled stay
-  pending.
+  is recorded as covered and the gap is `backfilled`. A gap whose backfill
+  fails waits out its own backoff (1 s to 1 min) while the others carry on.
+  A refusal the connector marks `ErrRefused` (Binance: an HTTP 4xx other than
+  408, 418 and 429) makes the gap `unrecoverable`; any other error is taken as
+  transient. Gaps still pending when the server starts are picked up then;
+  gaps of a source that is not enabled stay pending.
 * **Publishing.** Recovered bars are published on `candle.closed` only, with
   the revision the store holds, which is the higher of the source's and any
   live correction's. They are not published on the series topic, whose newest

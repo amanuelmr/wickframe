@@ -368,6 +368,28 @@ func TestHistoryRejectsAMalformedKline(t *testing.T) {
 	}
 }
 
+func TestHistoryMarksOnlyAClientErrorRefused(t *testing.T) {
+	for _, tt := range []struct {
+		status  int
+		body    string
+		refused bool
+	}{
+		{http.StatusBadRequest, `{"code":-1121,"msg":"Invalid symbol."}`, true},
+		{http.StatusNotFound, ``, true},
+		{http.StatusRequestTimeout, ``, false},
+		{http.StatusInternalServerError, ``, false},
+		{http.StatusServiceUnavailable, `{"code":-1001,"msg":"Internal error."}`, false},
+	} {
+		src := &source{}
+		src.queue(tt.status, "", tt.body)
+		c := newConnector(src, time.UnixMilli(t0+10*minute), "")
+		_, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "BTCUSDT", TF: marketdata.TF1m, From: t0, To: t0 + minute})
+		if err == nil || errors.Is(err, marketdata.ErrRefused) != tt.refused {
+			t.Errorf("HTTP %d: History error %v, want refused %v", tt.status, err, tt.refused)
+		}
+	}
+}
+
 type sinkFunc func(marketdata.CandleUpdate)
 
 func (f sinkFunc) Candle(u marketdata.CandleUpdate) { f(u) }

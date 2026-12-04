@@ -193,7 +193,7 @@ type exchangeInfo struct {
 func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
 	interval, ok := intervals[req.TF]
 	if !ok {
-		return nil, fmt.Errorf("binance history: timeframe %v is not available", req.TF)
+		return nil, fmt.Errorf("binance history: timeframe %v is not available: %w", req.TF, marketdata.ErrRefused)
 	}
 	var out []marketdata.Candle
 	for from := req.From; from < req.To; {
@@ -262,7 +262,12 @@ func (c *Connector) get(ctx context.Context, path string, q url.Values, weight i
 		case http.StatusTeapot:
 			c.weight.Ban(retryAfter(res, defaultBan))
 			return nil, fmt.Errorf("%w: %s", marketdata.ErrBanned, apiError(body))
+		case http.StatusRequestTimeout:
+			return nil, fmt.Errorf("HTTP %d: %s", res.StatusCode, apiError(body))
 		default:
+			if res.StatusCode >= 400 && res.StatusCode < 500 {
+				return nil, fmt.Errorf("%w: HTTP %d: %s", marketdata.ErrRefused, res.StatusCode, apiError(body))
+			}
 			return nil, fmt.Errorf("HTTP %d: %s", res.StatusCode, apiError(body))
 		}
 	}

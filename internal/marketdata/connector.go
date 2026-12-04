@@ -4,8 +4,14 @@ package marketdata
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrRefused marks a source's answer that the same request will never
+// succeed, such as an unknown symbol. Connectors wrap it; the core takes any
+// other error as transient and retries.
+var ErrRefused = errors.New("source refused the request")
 
 // Connector is a market data source. Connectors translate the source's protocol
 // and nothing else; the core retries, validates and stores.

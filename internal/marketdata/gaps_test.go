@@ -5,7 +5,9 @@ package marketdata_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -295,6 +297,73 @@ func TestGapsWaitForAChartLoadOfTheSameSeriesInsteadOfAskingTwice(t *testing.T) 
 		expectClosed(t, r, 991, 992, 993, 994)
 		if diff := cmp.Diff([]marketdata.Range{{From: bar(990).T, To: bar(1000).T}}, src.requests); diff != "" {
 			t.Errorf("requests (-want +got):\n%s", diff)
+		}
+	})
+}
+
+// failingBefore returns src's connector, failing every request that starts
+// before bar(n) with err.
+func failingBefore(src *source, n int64, err error) *stubConnector {
+	c := src.connector()
+	history := c.history
+	c.history = func(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+		if req.From < bar(n).T {
+			src.mu.Lock()
+			src.requests = append(src.requests, marketdata.Range{From: req.From, To: req.To})
+			src.mu.Unlock()
+			return nil, err
+		}
+		return history(ctx, req)
+	}
+	return c
+}
+
+func addPending(t *testing.T, store *memStore, rs ...marketdata.Range) {
+	t.Helper()
+	for _, r := range rs {
+		if err := store.AddGap(t.Context(), marketdata.Gap{
+			ID: id.New(now), Series: series1m, Range: r, Reason: marketdata.GapDisconnect, Status: marketdata.GapPending,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestGapsMarkAGapTheSourceRefusesUnrecoverableAndBackfillTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		refused, next := marketdata.Range{From: bar(5).T, To: bar(7).T}, marketdata.Range{From: bar(20).T, To: bar(22).T}
+		addPending(t, store, refused, next)
+		r := runGaps(t, store, failingBefore(src, 10, fmt.Errorf("HTTP 400: %w", marketdata.ErrRefused)))
+		expectClosed(t, r, 20, 21)
+		expectNotice(t, r, refused, marketdata.GapUnrecoverable)
+		expectNotice(t, r, next, marketdata.GapBackfilled)
+		if pending, _ := store.PendingGaps(t.Context()); len(pending) > 0 {
+			t.Errorf("pending gaps %+v, want none", pending)
+		}
+	})
+}
+
+func TestGapsRetryAFailingGapOnItsOwnWithoutHoldingUpTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, src := newMemStore(), &source{}
+		failing, next := marketdata.Range{From: bar(5).T, To: bar(7).T}, marketdata.Range{From: bar(20).T, To: bar(22).T}
+		addPending(t, store, failing, next)
+		r := runGaps(t, store, failingBefore(src, 10, errors.New("HTTP 503")))
+		// No time has passed: the next gap did not wait for the failing one.
+		expectClosed(t, r, 20, 21)
+		expectNotice(t, r, next, marketdata.GapBackfilled)
+
+		time.Sleep(time.Second) // the first backoff is at most 1 s
+		synctest.Wait()
+		src.mu.Lock()
+		retried := slices.ContainsFunc(src.requests[1:], func(q marketdata.Range) bool { return q == failing })
+		src.mu.Unlock()
+		if !retried {
+			t.Errorf("requests %+v, want the failing gap asked for again after its backoff", src.requests)
+		}
+		if pending, _ := store.PendingGaps(t.Context()); len(pending) != 1 || pending[0].Range != failing {
+			t.Errorf("pending gaps %+v, want only the failing one", pending)
 		}
 	})
 }
