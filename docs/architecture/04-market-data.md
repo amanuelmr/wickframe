@@ -205,7 +205,7 @@ When a chart requests `(instrument, tf, from, to)`:
    recorded as covered (empty), not as gaps.
 5. **Return** the merged result.
 
-Depth limits: a source's history depth (for example Kraken's 720 bars) is reported
+Depth limits: a source's history depth (`Limits.HistoryDepth`, for example Kraken's 720 bars) is reported
 to the UI, which shows "No more history from this source — import CSV for older
 data" instead of silently stopping.
 
@@ -213,10 +213,33 @@ data" instead of silently stopping.
 
 | Trigger | Action |
 |---|---|
-| Stream reconnect after an outage | Record a `disconnect` gap from the last closed bar to the reconnect time. REST-fetch that range, upsert, publish the recovered closed bars **in order** (the alert engine evaluates them and marks resulting events `late`, FR-ALERT-10), then mark the gap `backfilled`. |
+| Stream reconnect after an outage, or a series starting again after a server restart or a linger | Record a `disconnect` gap for the bars between the newest stored bar and the series' first closed bar since its stream started, if any are missing. REST-fetch that range, upsert, publish the recovered closed bars **in order** (the alert engine evaluates them and marks resulting events `late`, FR-ALERT-10), then mark the gap `backfilled`. |
 | Sequence discontinuity (sources with sequence numbers, for example Coinbase) | Same as above, for the affected window. |
-| Source cannot provide the range | Mark the gap `unrecoverable` and show it on the chart (FR-DATA-08). |
+| Source cannot provide the range (older than its history depth) | Fetch the part within the depth, mark the gap `unrecoverable` and show it on the chart (FR-DATA-08). |
 | Scheduled audit (every 6 h) | Scan recent coverage for unexpected holes on liquid instruments, and backfill them. |
+
+How backfill works today (M1):
+
+* **Detection.** The stream manager marks each series' first closed bar after
+  its stream starts or restarts. Gap tracking then reads the newest stored bar
+  before it. A series with no stored bar gets no gap; its history loads
+  cache-first (§6).
+* **Backfill.** One worker fills the pending gaps, oldest first, through the
+  history service's fill, so it shares the limiter and the per-series
+  single-flight with chart loads. A range the source has no bars for (a halt)
+  is recorded as covered and the gap is `backfilled`. Source or store failures
+  are retried with backoff (1 s to 1 min). Gaps still pending when the server
+  starts are picked up then; gaps of a source that is not enabled stay
+  pending.
+* **Publishing.** Recovered bars are published on `candle.closed` only, with
+  the revision the store holds, which is the higher of the source's and any
+  live correction's. They are not published on the series topic, whose newest
+  closed bar seeds new UI subscribers (§1.1 of [real-time](05-realtime.md)).
+  Charts learn of the backfill from a `backfilled` message and reload their
+  history ([real-time §2.4](05-realtime.md#24-server--client)).
+* **Coverage.** Only history fills record coverage. The persister stores live
+  bars without it, so a missed stretch between covered and live bars stays
+  uncovered and a history load fetches it.
 
 ## 8. Instrument catalogue
 
