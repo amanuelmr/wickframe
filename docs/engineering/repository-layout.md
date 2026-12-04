@@ -62,7 +62,7 @@ wickframe/
 │   └── connectors/           # recorded sessions per connector
 ├── tools/                    # go.mod: Go dev tools (sqlc, govulncheck) via `tool` directives, kept out of the app module
 │   ├── lint/                 # go.mod: golangci-lint alone, so no other tool can change its dependencies
-│   └── refgen/               # offline TA-Lib fixture generator (Python, not shipped)
+│   └── refgen/               # offline fixture generators: datasets (Go), TA-Lib outputs (Python); not shipped
 ├── docs/                     # this documentation
 ├── .editorconfig  .gitignore  .gitattributes
 ├── .golangci.yml             # golangci-lint v2 config

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **Last reviewed** | 2026-11-13 |
+| **Last reviewed** | 2026-12-04 |
 | **Requirements** | FR-IND-01…07, FR-CHART-04, NFR-PERF-01/05 |
 | **Decisions** | [ADR-0010](../adr/0010-single-indicator-engine.md), [ADR-0011](../adr/0011-scripting-engine.md) |
 
@@ -26,6 +26,8 @@ type Indicator interface {
     Update(b Candle) Output // revise the forming bar; idempotent for the same (t, rev)
     Close(b Candle) Output  // commit bar b; state advances
     WarmUp() int            // bars before outputs are valid
+    Snapshot() State        // copy of the committed state
+    Restore(s State) error  // replace the committed state with a snapshot
 }
 ```
 
@@ -37,11 +39,18 @@ type Indicator interface {
   vectorised batch implementation that could disagree.
 * **Corrections** (`rev` > 0 on a closed bar): the cache restores the nearest
   snapshot at or before the corrected bar and replays from there (see §4).
+* **Snapshots** are in-memory values, opaque outside the indicator. A snapshot
+  owns its data: later `Close` calls do not change it, and `Restore` copies it,
+  so one snapshot can be restored any number of times. `Restore` returns an
+  error for a snapshot taken from another indicator type or other params. Its
+  size is that of the indicator's state, for example one float per bar of an
+  SMA's window.
 
 ### 2.2 Output
 
-An `Output` is a fixed-size array of `float64` values, one per declared output (for
-example MACD has `macd`, `signal`, `histogram`). **Invalid values are `NaN`
+An `Output` is a fixed-size array of `float64` values (`MaxOutputs`, 5), one per
+declared output (for example MACD has `macd`, `signal`, `histogram`). The slots
+past the declared outputs are `NaN`. **Invalid values are `NaN`
 internally** and are serialised as JSON `null`. They occur during warm-up and when
 an output is undefined (for example Parabolic SAR at a reversal).
 
@@ -82,6 +91,8 @@ This covers FR-IND-01's list plus common extras.
 |---|---|
 | EMA seeding | The first EMA value is the SMA of the first `length` values (matches TA-Lib). |
 | Wilder smoothing (RSI, ATR, ADX) | Smoothing factor `1/length`, seeded with the simple average of the first `length` values (matches TA-Lib). |
+| RSI with no price change | 50, the neutral value (matches TA-Lib since 0.8; earlier versions gave 0). |
+| Window sums | Compensated (Neumaier) running sums, so a large value that leaves the window leaves no rounding error behind. TA-Lib's plain running sums can drift, so their fixtures are computed per window. |
 | Standard deviation (Bollinger) | **Population** standard deviation (matches TA-Lib and most charting platforms). |
 | VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. |
 | Source price | `close` by default; `hl2`, `hlc3`, `ohlc4` are available. |
@@ -124,10 +135,15 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
      stretches, gaps, extreme values and very small prices), plus a real-data
      sample where the source's terms permit redistribution (ADR-0006 rule 6).
      Each dataset has ≥ 5,000 bars.
-   * Expected outputs are generated **offline** with **TA-Lib** (C library v0.8.x,
-     BSD-3-Clause, via the BSD-2 Python wrapper `ta-lib-python`) by a script in
-     `tools/refgen/`. The fixtures are committed, so CI does not need Python or
-     TA-Lib.
+   * The datasets are written by a Go generator in `tools/refgen/`, with no real
+     market data.
+   * Expected outputs are generated **offline** with **TA-Lib** (C library 0.8.3,
+     BSD-3-Clause, via the BSD-2 Python wrapper `ta-lib-python` 0.8.3.post1, which
+     bundles it) by a script in `tools/refgen/`, with every unstable period at 0.
+     The versions are pinned in `tools/refgen/requirements.txt`. The fixtures are
+     committed, so CI does not need Python or TA-Lib.
+     [`tools/refgen/README.md`](../../tools/refgen/README.md) says how to
+     regenerate them.
    * Indicators without a TA-Lib equivalent get fixtures from an independent
      implementation of the documented formula, written separately (different
      author or different language) and reviewed against a cited published source.
