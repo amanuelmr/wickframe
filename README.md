@@ -12,6 +12,8 @@ What works today:
 - Live and historical candles from the built-in fake market and Binance spot.
 - Closed candles are stored, so history you have loaded comes from the database next
   time.
+- Bars missed while a stream was down or the server was stopped are fetched from
+  the source and appear on an open chart without a reload.
 - Symbol search and a timeframe picker.
 
 Not built yet: indicators, drawings, alerts, accounts and login.
