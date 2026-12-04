@@ -87,6 +87,8 @@ func TestRestoreRejectsASnapshotOfAnotherIndicator(t *testing.T) {
 	for _, c := range []struct{ from, to indicator.Indicator }{
 		{mk("sma", map[string]any{"length": 10}), mk("sma", map[string]any{"length": 20})},
 		{mk("sma", map[string]any{"source": "open"}), mk("sma", nil)},
+		{mk("ema", nil), mk("rsi", nil)},
+		{mk("rsi", nil), mk("sma", nil)},
 	} {
 		if err := c.to.Restore(c.from.Snapshot()); !errors.Is(err, indicator.ErrState) {
 			t.Errorf("Restore = %v, want ErrState", err)
