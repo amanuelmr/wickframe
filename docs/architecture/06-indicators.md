@@ -64,7 +64,7 @@ per-indicator frontend code:
 | `id` | `rsi` |
 | `name`, `shortName` | "Relative Strength Index", "RSI" |
 | `category` | `momentum` |
-| `params` | JSON Schema: `length` integer 2–500, default 14; `source` enum (close, open, high, low, hl2, hlc3, ohlc4), default close |
+| `params` | A list of params (kind, default, bounds), served as JSON Schema: `length` integer 2–500, default 14; `source` enum (close, open, high, low, hl2, hlc3, ohlc4), default close |
 | `outputs` | `[{id: "rsi", kind: "line"}]` |
 | `pane` | `separate` (default) or `overlay` |
 | `levels` | `[30, 70]` (default horizontal guides) |
@@ -149,8 +149,8 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
      author or different language) and reviewed against a cited published source.
 2. **Tolerance:** after warm-up, `|actual − expected| ≤ 1e-9 × max(s, |expected|)`,
    where `s` is 1 for an indicator with a fixed `range` (RSI's 0–100) and otherwise
-   the dataset's median absolute close. The bound then stays relative for very small
-   prices and for outputs that cross zero. Warm-up outputs must be `null` exactly
+   the bar's absolute close. The bound then stays relative at every price, however
+   small, and for outputs that cross zero. Warm-up outputs must be `null` exactly
    where the reference has no value.
 3. **Path equivalence:** every test runs (a) full replay, (b) live simulation
    (each bar sent through multiple `Update` calls with partial OHLC, then `Close`),
