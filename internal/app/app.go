@@ -16,6 +16,8 @@ import (
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
@@ -90,8 +92,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		}
 		return func() {}
 	}
+	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
+	children = append(children, supervise.Child{Name: "indicators", Run: indicators.Run})
 	gateway := ws.New(ws.Config{
-		Hub: hub, Backfills: backfills, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire, Origins: names.origins, Clock: clk,
+		Hub: hub, Backfills: backfills, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire,
+		Indicators: indicators, Origins: names.origins, Clock: clk,
 	})
 
 	mux := http.NewServeMux()

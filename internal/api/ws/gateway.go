@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"sync"
@@ -14,6 +16,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/webaddr"
@@ -26,6 +30,7 @@ const (
 	maxMessageSize   = 64 << 10
 	writeTimeout     = 10 * time.Second
 	maxSubscriptions = 200 // per connection
+	maxIndicators    = 10  // per subscription
 	subscribeRate    = 20  // subscribe and unsubscribe messages a second, and the burst
 	pingInterval     = 20 * time.Second
 	pongTimeout      = 40 * time.Second
@@ -41,6 +46,8 @@ type Config struct {
 	LastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error)
 	// Acquire holds a subscribed series in use until release is called.
 	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
+	// Indicators computes the indicators listed on a subscription.
+	Indicators *cache.Cache
 	// Origins are the browser origins allowed to connect, such as
 	// "http://127.0.0.1:7317", compared without case or default ports.
 	// Requests without an Origin header are not from a browser page and are
@@ -181,12 +188,30 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			continue
 		}
 
+		if len(m.Indicators) > maxIndicators {
+			reject("limit_exceeded", "at most 10 indicators per subscription")
+			continue
+		}
+		// Acquired before the candle subscription, so each series has seen
+		// every bar the client is sent.
+		inds, err := g.acquireIndicators(conn, in, tf, m.Indicators)
+		if err != nil {
+			reject("invalid_message", err.Error())
+			continue
+		}
+
 		// Subscribed before reading the store, so a bar that closes or a gap
 		// that is backfilled in between still reaches the client.
 		topic := marketdata.CandleTopic(in.ID, tf)
 		s := g.cfg.Hub.Subscribe(topic)
 		backfills := g.cfg.Backfills.SubscribeLossless(topic)
-		release := sync.OnceFunc(g.cfg.Acquire(in, tf))
+		releaseCandles := g.cfg.Acquire(in, tf)
+		release := sync.OnceFunc(func() {
+			releaseCandles()
+			for _, ind := range inds {
+				ind.h.Release()
+			}
+		})
 		subCtx, stopSub := context.WithCancel(conn)
 		end := func() {
 			stopSub()
@@ -212,7 +237,16 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			defer backfills.Close()
 			for {
 				gap, err := backfills.Next(subCtx)
-				if err != nil || send(conn, c, backfilled{"backfilled", m.Sub, gap.From, gap.To}) != nil {
+				if err != nil {
+					return
+				}
+				// Applied first, so the indicator series the client refetches
+				// include the recovered bars. A failure is logged by the cache,
+				// which also applies the gap itself.
+				for _, ind := range inds {
+					_ = ind.h.Backfilled(subCtx, gap)
+				}
+				if send(conn, c, backfilled{"backfilled", m.Sub, gap.From, gap.To}) != nil {
 					return
 				}
 			}
@@ -227,6 +261,16 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 				}
 				if err != nil || send(conn, c, newCandle(m.Sub, seq, u)) != nil {
 					return
+				}
+				for _, ind := range inds {
+					out, ok := ind.h.Value(subCtx, u)
+					if !ok {
+						continue
+					}
+					seq++
+					if send(conn, c, ind.message(m.Sub, seq, u, out)) != nil {
+						return
+					}
 				}
 			}
 		})
@@ -278,6 +322,46 @@ func (b *bucket) take() bool {
 	return true
 }
 
+// subIndicator is an indicator listed on a subscription.
+type subIndicator struct {
+	key string
+	h   *cache.Handle
+}
+
+// acquireIndicators holds the series of specs, or none and an error naming
+// the spec that is invalid.
+func (g *Gateway) acquireIndicators(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, specs []indicatorSpec) ([]subIndicator, error) {
+	inds := make([]subIndicator, 0, len(specs))
+	fail := func(err error) ([]subIndicator, error) {
+		for _, ind := range inds {
+			ind.h.Release()
+		}
+		return nil, err
+	}
+	for _, spec := range specs {
+		if spec.Key == "" || slices.ContainsFunc(inds, func(ind subIndicator) bool { return ind.key == spec.Key }) {
+			return fail(errors.New("each indicator needs a unique key"))
+		}
+		h, err := g.cfg.Indicators.Acquire(ctx, in, tf, spec.ID, spec.Params)
+		if err != nil {
+			return fail(fmt.Errorf("indicator %s: %w", spec.Key, err))
+		}
+		inds = append(inds, subIndicator{spec.Key, h})
+	}
+	return inds, nil
+}
+
+func (ind subIndicator) message(sub string, seq int64, u marketdata.CandleUpdate, out indicator.Output) indicatorMessage {
+	values := make(map[string]*float64)
+	for i, o := range ind.h.Descriptor().Outputs {
+		values[o.ID] = nil
+		if v := out[i]; !math.IsNaN(v) {
+			values[o.ID] = &v
+		}
+	}
+	return indicatorMessage{"indicator", sub, seq, ind.key, u.T, values, state(u)}
+}
+
 func (g *Gateway) instrument(ctx context.Context, key string) (marketdata.Instrument, error) {
 	source, symbol, ok := marketdata.ParseInstrumentKey(key)
 	if !ok {
@@ -297,12 +381,19 @@ func send(ctx context.Context, c *websocket.Conn, msg any) error {
 }
 
 type clientMessage struct {
-	Type       string `json:"type"`
-	ID         string `json:"id"`
-	Sub        string `json:"sub"`
-	Channel    string `json:"channel"`
-	Instrument string `json:"instrument"`
-	TF         string `json:"tf"`
+	Type       string          `json:"type"`
+	ID         string          `json:"id"`
+	Sub        string          `json:"sub"`
+	Channel    string          `json:"channel"`
+	Instrument string          `json:"instrument"`
+	TF         string          `json:"tf"`
+	Indicators []indicatorSpec `json:"indicators"`
+}
+
+type indicatorSpec struct {
+	Key    string         `json:"key"`
+	ID     string         `json:"id"`
+	Params map[string]any `json:"params"`
 }
 
 type subscribed struct {
@@ -327,11 +418,25 @@ type candle struct {
 }
 
 func newCandle(sub string, seq int64, u marketdata.CandleUpdate) candle {
-	state := "forming"
+	return candle{"candle", sub, seq, u.T, u.O, u.H, u.L, u.C, u.V, state(u), u.Rev}
+}
+
+func state(u marketdata.CandleUpdate) string {
 	if u.Closed {
-		state = "closed"
+		return "closed"
 	}
-	return candle{"candle", sub, seq, u.T, u.O, u.H, u.L, u.C, u.V, state, u.Rev}
+	return "forming"
+}
+
+type indicatorMessage struct {
+	Type string `json:"type"`
+	Sub  string `json:"sub"`
+	Seq  int64  `json:"seq"`
+	Key  string `json:"key"`
+	T    int64  `json:"t"`
+	// Values holds each output, null where it is not valid.
+	Values map[string]*float64 `json:"values"`
+	State  string              `json:"state"`
 }
 
 type backfilled struct {
