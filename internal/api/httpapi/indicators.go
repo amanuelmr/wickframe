@@ -144,7 +144,10 @@ func registerIndicators(api huma.API, s Services) {
 			return nil, huma.Error502BadGateway("source " + source.Source + " failed")
 		}
 		if err != nil {
-			s.Log.ErrorContext(ctx, "compute an indicator series", logx.KeyErr, err)
+			// A request the client gave up on, as a chart does when rebuilt, is not an error.
+			if ctx.Err() == nil {
+				s.Log.ErrorContext(ctx, "compute an indicator series", logx.KeyErr, err)
+			}
 			return nil, huma.Error500InternalServerError("")
 		}
 		out := &seriesOutput{}
