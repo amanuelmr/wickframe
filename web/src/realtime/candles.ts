@@ -32,9 +32,10 @@ export interface IndicatorSpec {
 /**
  * Joins history with live updates: updates are held until the history has
  * loaded, then those at or after its last bar are applied, and older ones only
- * if they correct a bar on the chart. Indicator values are applied for the
- * newest bar only; a correction changes them for the bars after it too, so
- * onCorrection may reload the history instead.
+ * if they correct a bar on the chart. Indicator values are applied the same
+ * way, for the newest bar or as the correction of a bar on the chart; a
+ * correction changes them for the bars after it too, so onCorrection may
+ * reload the history.
  */
 export class Stitcher {
   private held: (Candle | IndicatorValues)[] | null = [];
@@ -44,13 +45,14 @@ export class Stitcher {
   /** apply gets historical true for a correction to a bar before the newest one. */
   constructor(
     private readonly apply: (c: Candle, historical: boolean) => void,
-    private readonly applyIndicator: (v: IndicatorValues) => void = () => {},
+    private readonly applyIndicator: (v: IndicatorValues, historical: boolean) => void = () => {},
     private readonly onCorrection: () => void = () => {},
   ) {}
 
   indicator(v: IndicatorValues): void {
     if (this.held) this.held.push(v);
-    else if (v.t >= this.lastT) this.applyIndicator(v);
+    else if (v.t >= this.lastT) this.applyIndicator(v, false);
+    else if (this.revs.has(v.t)) this.applyIndicator(v, true);
   }
 
   live(c: Candle): void {
@@ -100,7 +102,8 @@ export interface SeriesOptions {
    */
   loadHistory(lastClosedT: number, signal: AbortSignal): Promise<{ t: number; rev: number }[]>;
   onCandle(c: Candle, historical: boolean): void;
-  onIndicator?(v: IndicatorValues): void;
+  /** Gets historical true for the correction of a value before the newest one. */
+  onIndicator?(v: IndicatorValues, historical: boolean): void;
   /** Gets the server's refusal of this series, such as unknown_instrument. */
   onError?(code: string, message: string): void;
   /** Hears when the server cannot be reached, and when it can again. */
@@ -268,7 +271,7 @@ export class CandleConnection {
       this.failures = 0;
       const stitch = new Stitcher(
         sub.opts.onCandle,
-        (v) => sub.opts.onIndicator?.(v),
+        (v, historical) => sub.opts.onIndicator?.(v, historical),
         () => {
           if (!sub.opts.indicators?.length) return;
           stitch.reload();

@@ -98,12 +98,12 @@ describe('Stitcher', () => {
     ]);
   });
 
-  test('holds indicator values with the candles and applies them for the newest bar only', () => {
+  test('holds indicator values with the candles and applies them like candles', () => {
     const got: string[] = [];
     let corrections = 0;
     const s = new Stitcher(
       (c, historical) => got.push(`candle ${c.t}${historical ? ' historical' : ''}`),
-      (v) => got.push(`${v.key} ${v.t}`),
+      (v, historical) => got.push(`${v.key} ${v.t}${historical ? ' historical' : ''}`),
       () => corrections++,
     );
     const rsi = (t: number): IndicatorValues => ({
@@ -115,10 +115,17 @@ describe('Stitcher', () => {
     s.live(bar(120_000, 'closed'));
     s.indicator(rsi(120_000));
     s.loaded(shown([60_000, 0], [120_000, 0]));
-    s.indicator(rsi(60_000)); // older than the newest bar
+    s.indicator(rsi(60_000)); // the correction of a bar on the chart
+    s.indicator(rsi(0)); // a bar the chart does not show
     s.live(bar(180_000, 'forming'));
     s.indicator(rsi(180_000));
-    expect(got).toEqual(['candle 120000', 'rsi 120000', 'candle 180000', 'rsi 180000']);
+    expect(got).toEqual([
+      'candle 120000',
+      'rsi 120000',
+      'rsi 60000 historical',
+      'candle 180000',
+      'rsi 180000',
+    ]);
     expect(corrections).toBe(0);
 
     s.live(bar(60_000, 'closed', 1));
@@ -279,7 +286,7 @@ describe('CandleConnection', () => {
     expect(values).toEqual([]);
     history[1]?.resolve(shown([60_000, 1], [120_000, 0]));
     await vi.runAllTimersAsync();
-    expect(values.map((v) => v.t)).toEqual([180_000]);
+    expect(values.map((v) => v.t)).toEqual([60_000, 180_000]);
   });
 
   test('a backfill during the first load replaces it', async () => {
