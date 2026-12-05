@@ -259,13 +259,13 @@ func TestStreamsSetTheInstrumentIDAndDropStoppedSeries(t *testing.T) {
 	})
 }
 
-func TestStreamsMarkTheFirstClosedBarAfterEachStartResumed(t *testing.T) {
+func TestStreamsMarkTheFirstClosedBarAfterEachStartResumedWithTheNewestBefore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stub := &streamStub{fail: make(chan error)}
-		var resumed []int64
+		var resumed [][2]int64
 		s := running(t, stub, sinkFunc(func(u marketdata.CandleUpdate) {
 			if u.Resumed {
-				resumed = append(resumed, u.T)
+				resumed = append(resumed, [2]int64{u.After, u.T})
 			}
 		}))
 		s.Acquire(instA, marketdata.TF1m)
@@ -285,7 +285,7 @@ func TestStreamsMarkTheFirstClosedBarAfterEachStartResumed(t *testing.T) {
 		send(5, false)
 		send(5, true)
 		send(6, true)
-		if diff := cmp.Diff([]int64{1, 5}, resumed); diff != "" {
+		if diff := cmp.Diff([][2]int64{{0, 1}, {2, 5}}, resumed); diff != "" {
 			t.Errorf("resumed bars (-want +got):\n%s", diff)
 		}
 	})
