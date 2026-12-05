@@ -121,4 +121,7 @@ type CandleUpdate struct {
 	// Resumed marks the first closed candle of a series since its stream
 	// started or restarted; set by the core.
 	Resumed bool
+	// After is, on a Resumed candle, the open time of the newest closed
+	// candle the series' stream delivered before it, or 0; set by the core.
+	After int64
 }

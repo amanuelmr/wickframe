@@ -50,6 +50,7 @@ type seriesUse struct {
 	// resumed is true until the first closed bar since the series' stream
 	// started or restarted.
 	resumed bool
+	last    int64 // open time of the newest closed bar delivered
 }
 
 type streamConn struct {
@@ -220,7 +221,7 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 	}
 }
 
-// deliver sets an update's InstrumentID and Resumed and passes it on,
+// deliver sets an update's InstrumentID, Resumed and After and passes it on,
 // dropping updates of series that have stopped.
 func (s *Streams) deliver(u CandleUpdate) {
 	s.mu.Lock()
@@ -229,6 +230,12 @@ func (s *Streams) deliver(u CandleUpdate) {
 		u.InstrumentID = use.id
 		u.Resumed = u.Closed && use.resumed
 		use.resumed = use.resumed && !u.Closed
+		if u.Closed {
+			if u.Resumed {
+				u.After = use.last
+			}
+			use.last = max(use.last, u.T)
+		}
 	}
 	s.mu.Unlock()
 	if use != nil {
