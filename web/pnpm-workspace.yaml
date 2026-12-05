@@ -7,7 +7,9 @@ allowBuilds:
 auditConfig:
   ignoreGhsas:
     # cross-spawn 7.0.6 reaches us only as orval -> execa -> cross-spawn, a
-    # dev-only tool, and both flaws are Windows only. On or after 2026-12-13,
-    # remove both and override to cross-spawn 7.1.x.
+    # dev-only tool, and all three flaws are Windows only. The last is fixed
+    # only from 7.1.1. On or after 2026-12-13, remove all three and override
+    # to cross-spawn 7.1.2.
     - GHSA-ghv9-86vm-4v8m
     - GHSA-m6qr-m48x-3xhh
+    - GHSA-w3gc-668g-rf8f
