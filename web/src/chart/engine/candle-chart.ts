@@ -39,8 +39,8 @@ export interface CandleChart {
   update(bar: Bar, historical?: boolean): void;
   /** Replaces every value of an indicator. */
   setIndicator(key: string, points: IndicatorPoint[]): void;
-  /** Updates an indicator's last value or appends a newer one. */
-  updateIndicator(key: string, point: IndicatorPoint): void;
+  /** Updates an indicator's last value or appends a newer one; historical updates an older one. */
+  updateIndicator(key: string, point: IndicatorPoint, historical?: boolean): void;
   destroy(): void;
 }
 
@@ -105,8 +105,9 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
         series.setData(points.map((p) => toLine(p, output)));
       }
     },
-    updateIndicator: (key, point) => {
-      for (const { output, series } of lines.get(key) ?? []) series.update(toLine(point, output));
+    updateIndicator: (key, point, historical) => {
+      for (const { output, series } of lines.get(key) ?? [])
+        series.update(toLine(point, output), historical);
     },
     destroy: () => chart.remove(),
   };

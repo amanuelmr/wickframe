@@ -82,7 +82,7 @@ export function LiveChart({
         return page.bars;
       },
       onCandle: (c, historical) => chart.update(c, historical),
-      onIndicator: (v) => chart.updateIndicator(v.key, v),
+      onIndicator: (v, historical) => chart.updateIndicator(v.key, v, historical),
       onError: (_, message) => setNotice({ kind: 'error', message }),
       onStatus: (status) => {
         setNotice(status === 'unreachable' ? { kind: 'unreachable' } : null);
