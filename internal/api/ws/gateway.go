@@ -234,46 +234,75 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		subs[m.Sub] = end
 		writers.Go(func() {
 			defer end()
-			defer backfills.Close()
-			for {
-				gap, err := backfills.Next(subCtx)
-				if err != nil {
-					return
-				}
-				// Applied first, so the indicator series the client refetches
-				// include the recovered bars. A failure is logged by the cache,
-				// which also applies the gap itself.
-				for _, ind := range inds {
-					_ = ind.h.Backfilled(subCtx, gap)
-				}
-				if send(conn, c, backfilled{"backfilled", m.Sub, gap.From, gap.To}) != nil {
-					return
-				}
-			}
-		})
-		writers.Go(func() {
-			defer end()
 			defer s.Close()
-			for seq := int64(1); ; seq++ {
-				u, err := s.Next(subCtx)
-				if errors.Is(err, bus.ErrLagging) {
-					_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
-				}
-				if err != nil || send(conn, c, newCandle(m.Sub, seq, u)) != nil {
-					return
-				}
-				for _, ind := range inds {
-					out, ok := ind.h.Value(subCtx, u)
-					if !ok {
-						continue
-					}
-					seq++
-					if send(conn, c, ind.message(m.Sub, seq, u, out)) != nil {
-						return
-					}
-				}
+			defer backfills.Close()
+			err := stream(subCtx, m.Sub, s, backfills, inds, func(msg any) error { return send(conn, c, msg) })
+			if errors.Is(err, bus.ErrLagging) {
+				_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
 			}
 		})
+	}
+}
+
+// stream sends a subscription's candles, each followed by its indicator
+// values, and its backfills, until ctx ends or a send fails. One goroutine
+// sends them all, so a value read before its series applied a gap is sent
+// before the gap's backfilled message, which makes the client reload it.
+func stream(ctx context.Context, sub string, candles *bus.Sub[marketdata.CandleUpdate], backfills *bus.Sub[marketdata.Gap],
+	inds []subIndicator, send func(any) error,
+) error {
+	var readers sync.WaitGroup
+	defer readers.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	updates, gaps := make(chan marketdata.CandleUpdate), make(chan marketdata.Gap)
+	errc := make(chan error, 2)
+	readers.Go(func() { errc <- forward(ctx, candles, updates) })
+	readers.Go(func() { errc <- forward(ctx, backfills, gaps) })
+	for seq := int64(1); ; {
+		select {
+		case err := <-errc:
+			return err
+		case u := <-updates:
+			if send(newCandle(sub, seq, u)) != nil {
+				return nil
+			}
+			seq++
+			for _, ind := range inds {
+				out, ok := ind.h.Value(ctx, u)
+				if !ok {
+					continue
+				}
+				if send(ind.message(sub, seq, u, out)) != nil {
+					return nil
+				}
+				seq++
+			}
+		case gap := <-gaps:
+			// Applied first, so the indicator series the client refetches
+			// include the recovered bars. A failure is logged by the cache,
+			// which also applies the gap itself.
+			for _, ind := range inds {
+				_ = ind.h.Backfilled(ctx, gap)
+			}
+			if send(backfilled{"backfilled", sub, gap.From, gap.To}) != nil {
+				return nil
+			}
+		}
+	}
+}
+
+func forward[T any](ctx context.Context, sub *bus.Sub[T], to chan<- T) error {
+	for {
+		v, err := sub.Next(ctx)
+		if err != nil {
+			return err //nolint:wrapcheck // the caller only tests for ErrLagging
+		}
+		select {
+		case to <- v:
+		case <-ctx.Done():
+			return nil
+		}
 	}
 }
 

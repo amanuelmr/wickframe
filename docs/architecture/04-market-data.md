@@ -213,7 +213,7 @@ data" instead of silently stopping.
 
 | Trigger | Action |
 |---|---|
-| Stream reconnect after an outage, or a series starting again after a server restart or a linger | Record a `disconnect` gap for the bars between the newest stored bar and the series' first closed bar since its stream started, if any are missing. REST-fetch that range, upsert, publish the recovered closed bars **in order** (the alert engine evaluates them and marks resulting events `late`, FR-ALERT-10), then mark the gap `backfilled`. |
+| Stream reconnect after an outage, or a series starting again after a server restart or a linger | Record a `disconnect` gap for the bars between the newest bar both stored and streamed and the series' first closed bar since its stream started, if any are missing. REST-fetch that range, upsert, publish the recovered closed bars **in order** (the alert engine evaluates them and marks resulting events `late`, FR-ALERT-10), then mark the gap `backfilled`. |
 | Sequence discontinuity (sources with sequence numbers, for example Coinbase) | Same as above, for the affected window. |
 | Source cannot provide the range (older than its history depth, or refused for good, such as a symbol delisted since) | Fetch the part within the depth, mark the gap `unrecoverable` and show it on the chart (FR-DATA-08). |
 | Scheduled audit (every 6 h) | Scan recent coverage for unexpected holes on liquid instruments, and backfill them. |
@@ -221,9 +221,13 @@ data" instead of silently stopping.
 How backfill works today (M1):
 
 * **Detection.** The stream manager marks each series' first closed bar after
-  its stream starts or restarts. Gap tracking then reads the newest stored bar
-  before it. A series with no stored bar gets no gap; its history loads
-  cache-first (§6).
+  its stream starts or restarts, with the newest closed bar it streamed
+  before. Gap tracking starts the gap after the older of that bar and the
+  newest stored one. A history load while the stream is down stores bars that
+  live subscribers, such as the indicator cache, never receive, so the newest
+  stored bar alone would leave them out of the gap. After a server restart or
+  a linger there is no streamed bar, and the newest stored one is used. A
+  series with no stored bar gets no gap; its history loads cache-first (§6).
 * **Backfill.** One worker fills the pending gaps, oldest first, through the
   history service's fill, so it shares the limiter and the per-series
   single-flight with chart loads. A range the source has no bars for (a halt)

@@ -52,8 +52,9 @@ type gapRetry struct {
 
 // resumption is a series' first closed bar since its stream started.
 type resumption struct {
-	s Series
-	t int64
+	s     Series
+	after int64
+	t     int64
 }
 
 // NewGaps returns Gaps that fetches through history, publishes recovered bars
@@ -67,10 +68,11 @@ func NewGaps(store GapStore, history *History, hub *bus.Hub[CandleUpdate], notic
 }
 
 // Resumed reports a series' first closed bar since its stream started or
-// restarted, opening at t. It never blocks.
-func (g *Gaps) Resumed(s Series, t int64) {
+// restarted, opening at t, and the newest closed bar its stream delivered
+// before, opening at after, or 0 if none. It never blocks.
+func (g *Gaps) Resumed(s Series, after, t int64) {
 	g.mu.Lock()
-	g.resumed = append(g.resumed, resumption{s, t})
+	g.resumed = append(g.resumed, resumption{s, after, t})
 	g.mu.Unlock()
 	g.signal()
 }
@@ -119,8 +121,10 @@ func (g *Gaps) Run(ctx context.Context) error {
 }
 
 // detect records a disconnect gap for each resumed series whose bars stop
-// short of its first bar since resuming. A series with no stored bars before
-// it has no gap: its history loads cache-first.
+// short of its first bar since resuming. The gap starts after the newest bar
+// both stored and delivered by the stream: a history load may have stored
+// newer bars that the series' subscribers never received. A series with no
+// stored bars before it has no gap: its history loads cache-first.
 func (g *Gaps) detect(ctx context.Context) error {
 	for {
 		g.mu.Lock()
@@ -135,7 +139,11 @@ func (g *Gaps) detect(ctx context.Context) error {
 			return fmt.Errorf("gap %d/%d: %w", r.s.InstrumentID, r.s.TF, err)
 		}
 		if len(last) > 0 {
-			from := barsBefore(time.UnixMilli(last[0].T).UTC(), r.s.TF, -1).UnixMilli()
+			newest := last[0].T
+			if r.after > 0 {
+				newest = min(newest, r.after)
+			}
+			from := barsBefore(time.UnixMilli(newest).UTC(), r.s.TF, -1).UnixMilli()
 			if from < r.t {
 				now := g.clk.Now()
 				gap := Gap{

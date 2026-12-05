@@ -3,6 +3,7 @@
 package ws
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -59,8 +60,8 @@ func newCandleStore() *candleStore {
 func (s *candleStore) add(t int64, c float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bars = append(s.bars, marketdata.Candle{InstrumentID: 1, TF: marketdata.TF1m, T: t, O: c, H: c, L: c, C: c})
-	slices.SortFunc(s.bars, func(a, b marketdata.Candle) int { return int(a.T - b.T) })
+	i, _ := slices.BinarySearchFunc(s.bars, t, func(b marketdata.Candle, t int64) int { return cmp.Compare(b.T, t) })
+	s.bars = slices.Insert(s.bars, i, marketdata.Candle{InstrumentID: 1, TF: marketdata.TF1m, T: t, O: c, H: c, L: c, C: c})
 }
 
 func (s *candleStore) Candles(_ context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error) {

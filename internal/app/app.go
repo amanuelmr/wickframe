@@ -130,7 +130,7 @@ func (p publisher) Candle(u marketdata.CandleUpdate) {
 		return
 	}
 	if u.Resumed {
-		p.gaps.Resumed(marketdata.Series{InstrumentID: u.InstrumentID, TF: u.Sub.TF}, u.T)
+		p.gaps.Resumed(marketdata.Series{InstrumentID: u.InstrumentID, TF: u.Sub.TF}, u.After, u.T)
 	}
 	topic := marketdata.CandleTopic(u.InstrumentID, u.Sub.TF)
 	if u.Closed {
