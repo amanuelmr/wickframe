@@ -138,6 +138,27 @@ func TestTheNewestClosedBarPublishedBeforeTheSeriesIsKept(t *testing.T) {
 	}
 }
 
+func TestABarArrivingAgainIsKeptOnce(t *testing.T) {
+	all := walk(6, 1300)
+	r := newRig(t, all[:1200], nil)
+	// The newest stored bar is loaded and seeded, and the bars from 1190 are
+	// both loaded and published live.
+	r.publish(update(all[1199], true))
+	h := r.acquire("ema", map[string]any{"length": 50})
+	for _, b := range all[1190:] {
+		r.publish(update(b, true))
+	}
+	if _, ok := h.Value(t.Context(), update(all[len(all)-1], true)); !ok {
+		t.Fatal("the last live bar was not processed")
+	}
+	r.store.upsert(all[1200:]...)
+	overlap := marketdata.Range{From: all[1150].T, To: all[1250].T}
+	if err := h.Backfilled(t.Context(), marketdata.Gap{Series: marketdata.Series{InstrumentID: in.ID, TF: marketdata.TF1m}, Range: overlap, Status: marketdata.GapBackfilled}); err != nil {
+		t.Fatal(err)
+	}
+	r.expectSeries(t, "ema", 50, all, all[1000:])
+}
+
 func TestOlderRangesAreReplayedFromWarmUpAndSettleBarsLoadedFromTheSource(t *testing.T) {
 	all := walk(5, 1000)
 	src := &source{bars: all}
