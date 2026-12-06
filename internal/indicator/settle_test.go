@@ -62,6 +62,7 @@ func TestSettle(t *testing.T) {
 		{"ema", 50, 691},
 		{"rsi", 14, 373},
 		{"wma", 20, 0},
+		{"vwma", 20, 0},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(map[string]any{"length": tt.length})
