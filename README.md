@@ -1,4 +1,9 @@
-# Wickframe
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/design/brand/lockup-dark.svg">
+    <img src="docs/design/brand/lockup-light.svg" alt="Wickframe" height="48">
+  </picture>
+</h1>
 
 **Free, open-source, self-hostable charting and technical analysis.**
 Professional charts, indicators, drawings and 24/7 alerts that run on your own
@@ -9,14 +14,18 @@ machine or server, using market data you connect yourself.
 
 What works today:
 
-- Live and historical candles from the built-in fake market and Binance spot.
+- Live and historical candles from the built-in fake market, and from Binance,
+  Kraken and Coinbase spot when you turn them on.
 - Closed candles are stored, so history you have loaded comes from the database next
   time.
 - Bars missed while a stream was down or the server was stopped are fetched from
   the source and appear on an open chart without a reload.
 - Symbol search and a timeframe picker.
+- Twelve indicators, each checked against a reference implementation: SMA, EMA,
+  WMA, DEMA, TEMA, HMA, VWMA, RSI, Bollinger Bands, ATR, Keltner Channels and
+  Donchian Channels.
 
-Not built yet: indicators, drawings, alerts, accounts and login.
+Not built yet: drawings, alerts, accounts and login.
 
 ## Why Wickframe?
 
