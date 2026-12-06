@@ -73,7 +73,7 @@ make dev ARGS="--sources fake,binance"
 |---|---|---|
 | `--addr` | `127.0.0.1:7317` | Address to listen on |
 | `--data-dir` | your user data directory | Where the database is kept |
-| `--sources` | `fake` | Market data sources: `fake`, `binance` |
+| `--sources` | `fake` | Market data sources: `fake`, `binance`, `kraken` |
 | `--public-url` | none | URL browsers use to reach the server; required for any `--addr` other than loopback |
 
 The server only answers requests for its own host name. Behind a reverse proxy,
