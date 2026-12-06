@@ -7,7 +7,7 @@ export function ChartNotice({ notice, onRetry }: { notice: Notice; onRetry: () =
   return (
     <div
       role="alert"
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white/80 text-neutral-900 dark:bg-neutral-900/80 dark:text-neutral-100"
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-surface/80 text-foreground"
     >
       {notice.kind === 'error' ? (
         <p>{notice.message}</p>
