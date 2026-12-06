@@ -5,8 +5,8 @@ import type { Descriptor } from '../../api/generated/wickframe';
 
 /**
  * An indicator's settings, generated from its descriptor: one field per
- * param in descriptor order, an integer as a number field within its schema's
- * bounds and an enum as a select.
+ * param in descriptor order, an integer or a number as a number field within
+ * its schema's bounds and an enum as a select.
  */
 export function IndicatorForm({
   descriptor,
@@ -30,7 +30,7 @@ export function IndicatorForm({
       Object.fromEntries(
         descriptor.params.map((p) => {
           const v = values[p.id] ?? '';
-          return [p.id, p.schema.type === 'integer' ? Number(v) : v];
+          return [p.id, p.schema.type === 'string' ? v : Number(v)];
         }),
       ),
     );
@@ -66,7 +66,7 @@ export function IndicatorForm({
                 id={id}
                 type="number"
                 required
-                step={1}
+                step={schema.type === 'integer' ? 1 : 'any'}
                 min={schema.minimum as number | undefined}
                 max={schema.maximum as number | undefined}
                 value={values[p.id]}

@@ -29,7 +29,9 @@ func FuzzBuiltins(f *testing.F) {
 				switch p.Kind {
 				case indicator.ParamInt:
 					// Short windows, so that the bars get past the warm-up.
-					params[p.ID] = p.Min + c%(min(p.Max-p.Min, 40)+1)
+					params[p.ID] = int(p.Min) + c%(min(int(p.Max-p.Min), 40)+1)
+				case indicator.ParamNumber:
+					params[p.ID] = p.Min + float64(c)/255*(p.Max-p.Min)
 				case indicator.ParamSource:
 					params[p.ID] = indicator.Sources[c%len(indicator.Sources)]
 				}

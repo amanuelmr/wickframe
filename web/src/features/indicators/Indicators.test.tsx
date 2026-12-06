@@ -95,6 +95,26 @@ test('the settings form has a field per param, in descriptor order, from its sch
   expect(onSubmit).toHaveBeenCalledWith({ length: 7, source: 'close' });
 });
 
+test('a number param takes a fraction', () => {
+  const onSubmit = vi.fn();
+  const bands: Descriptor = {
+    ...sma,
+    params: [
+      {
+        id: 'mult',
+        title: 'Multiplier',
+        schema: { title: 'Multiplier', type: 'number', default: 2, minimum: 0.1, maximum: 10 },
+      },
+    ],
+  };
+  render(<IndicatorForm descriptor={bands} params={{}} onSubmit={onSubmit} onCancel={() => {}} />);
+  const mult = screen.getByRole('spinbutton') as HTMLInputElement;
+  expect([mult.value, mult.step, mult.min, mult.max]).toEqual(['2', 'any', '0.1', '10']);
+  fireEvent.change(mult, { target: { value: '2.5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(onSubmit).toHaveBeenCalledWith({ mult: 2.5 });
+});
+
 function Harness({ initial = [] }: { initial?: ChartIndicator[] }) {
   const [indicators, setIndicators] = useState(initial);
   return (

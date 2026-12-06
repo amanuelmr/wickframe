@@ -50,6 +50,7 @@ type Category string
 const (
 	CategoryMovingAverage Category = "moving_average"
 	CategoryMomentum      Category = "momentum"
+	CategoryVolatility    Category = "volatility"
 )
 
 // Pane is where an indicator is drawn by default.
@@ -84,25 +85,30 @@ type Param struct {
 	ID       string
 	Title    string
 	Kind     ParamKind
-	Default  any // int for ParamInt, Source for ParamSource
-	Min, Max int // bounds of a ParamInt, inclusive
+	Default  any     // int for ParamInt, float64 for ParamNumber, Source for ParamSource
+	Min, Max float64 // bounds of a ParamInt or ParamNumber, inclusive
 }
 
 // ParamKind is a parameter's type.
 type ParamKind string
 
-// ParamInt is an integer within bounds, and ParamSource one of Sources.
+// ParamInt is an integer within bounds, ParamNumber a number within bounds,
+// and ParamSource one of Sources.
 const (
 	ParamInt    ParamKind = "integer"
+	ParamNumber ParamKind = "number"
 	ParamSource ParamKind = "source"
 )
 
 // Params are an indicator's resolved params: every param of its descriptor,
-// as an int or a Source.
+// as an int, a float64 or a Source.
 type Params map[string]any
 
 // Int returns the integer param id.
 func (p Params) Int(id string) int { return p[id].(int) }
+
+// Float returns the number param id.
+func (p Params) Float(id string) float64 { return p[id].(float64) }
 
 // Source returns the source param id.
 func (p Params) Source(id string) Source { return p[id].(Source) }
@@ -146,10 +152,24 @@ func (p Param) resolve(v any) (any, error) {
 		default:
 			return nil, fmt.Errorf("%v is not an integer", v)
 		}
-		if n < p.Min || n > p.Max {
-			return nil, fmt.Errorf("%d is outside [%d, %d]", n, p.Min, p.Max)
+		if float64(n) < p.Min || float64(n) > p.Max {
+			return nil, fmt.Errorf("%d is outside [%v, %v]", n, p.Min, p.Max)
 		}
 		return n, nil
+	case ParamNumber:
+		var x float64
+		switch v := v.(type) {
+		case int:
+			x = float64(v)
+		case float64:
+			x = v
+		default:
+			return nil, fmt.Errorf("%v is not a number", v)
+		}
+		if x < p.Min || x > p.Max {
+			return nil, fmt.Errorf("%v is outside [%v, %v]", x, p.Min, p.Max)
+		}
+		return x, nil
 	case ParamSource:
 		var s Source
 		switch v := v.(type) {
@@ -181,6 +201,8 @@ func (p Param) Schema() map[string]any {
 	switch p.Kind {
 	case ParamInt:
 		s["type"], s["minimum"], s["maximum"] = "integer", p.Min, p.Max
+	case ParamNumber:
+		s["type"], s["minimum"], s["maximum"] = "number", p.Min, p.Max
 	case ParamSource:
 		s["type"], s["enum"] = "string", Sources
 	}
