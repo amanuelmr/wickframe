@@ -73,6 +73,7 @@ components:
           enum:
             - moving_average
             - momentum
+            - volatility
           type: string
         id:
           type: string

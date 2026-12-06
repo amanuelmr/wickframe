@@ -63,8 +63,8 @@ per-indicator frontend code:
 |---|---|
 | `id` | `rsi` |
 | `name`, `shortName` | "Relative Strength Index", "RSI" |
-| `category` | `momentum` |
-| `params` | A list of params (kind, default, bounds), served as JSON Schema: `length` integer 2–500, default 14; `source` enum (close, open, high, low, hl2, hlc3, ohlc4), default close |
+| `category` | `momentum` (others: `moving_average`, `volatility`) |
+| `params` | A list of params (kind, default, bounds), served as JSON Schema: `length` integer 2–500, default 14; `source` enum (close, open, high, low, hl2, hlc3, ohlc4), default close. A param is an integer, a number (such as Bollinger's multiplier, 0.1–10) or a source. |
 | `outputs` | `[{id: "rsi", kind: "line"}]` |
 | `pane` | `separate` (default) or `overlay` |
 | `levels` | `[30, 70]` (default horizontal guides) |

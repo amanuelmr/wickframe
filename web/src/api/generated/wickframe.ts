@@ -52,6 +52,7 @@ export type DescriptorCategory = typeof DescriptorCategory[keyof typeof Descript
 export const DescriptorCategory = {
   moving_average: 'moving_average',
   momentum: 'momentum',
+  volatility: 'volatility',
 } as const;
 
 export type OutputKind = typeof OutputKind[keyof typeof OutputKind];

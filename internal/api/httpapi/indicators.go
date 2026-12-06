@@ -28,7 +28,7 @@ type descriptor struct {
 	ID        string             `json:"id"`
 	Name      string             `json:"name"`
 	ShortName string             `json:"shortName"`
-	Category  indicator.Category `json:"category" enum:"moving_average,momentum"`
+	Category  indicator.Category `json:"category" enum:"moving_average,momentum,volatility"`
 	Version   int                `json:"version" doc:"Bumped when the outputs' meaning changes; saved layouts record it."`
 	Params    []param            `json:"params" doc:"In the order the settings form shows them."`
 	Outputs   []output           `json:"outputs"`

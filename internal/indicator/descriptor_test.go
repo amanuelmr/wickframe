@@ -54,6 +54,31 @@ func TestResolveChecksParamsAndFillsDefaults(t *testing.T) {
 	}
 }
 
+func TestResolveTakesANumberWithinBounds(t *testing.T) {
+	t.Parallel()
+	d := indicator.Descriptor{Params: []indicator.Param{
+		{ID: "mult", Title: "Multiplier", Kind: indicator.ParamNumber, Default: 2.0, Min: 0.1, Max: 10},
+	}}
+	for in, want := range map[any]float64{2.5: 2.5, 3: 3, 0.1: 0.1} {
+		if p, err := d.Resolve(map[string]any{"mult": in}); err != nil || p.Float("mult") != want {
+			t.Errorf("Resolve(%v) = %v, %v", in, p, err)
+		}
+	}
+	if p, err := d.Resolve(nil); err != nil || p.Float("mult") != 2 {
+		t.Errorf("Resolve(nil) = %v, %v", p, err)
+	}
+	for _, bad := range []any{0.05, 10.5, "2"} {
+		if _, err := d.Resolve(map[string]any{"mult": bad}); !errors.Is(err, indicator.ErrParams) {
+			t.Errorf("Resolve(%v) = %v, want ErrParams", bad, err)
+		}
+	}
+	got, err := json.Marshal(d.ParamsSchema())
+	if want := `{"additionalProperties":false,"properties":{` +
+		`"mult":{"default":2,"maximum":10,"minimum":0.1,"title":"Multiplier","type":"number"}},"type":"object"}`; err != nil || string(got) != want {
+		t.Errorf("schema\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestNewRejectsAnUnknownIndicator(t *testing.T) {
 	t.Parallel()
 	if _, err := indicator.Builtins.New("nope", nil); !errors.Is(err, indicator.ErrUnknown) {
