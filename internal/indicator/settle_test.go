@@ -54,34 +54,36 @@ func TestSettle(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		id     string
-		length int
+		params map[string]any
 		// The smoothing factor, and how many smoothings are chained; 0 for a
 		// finite window.
 		alpha float64
 		chain int
 		want  int
 	}{
-		{"sma", 20, 0, 0, 0},
-		{"ema", 1, 1, 1, 0},
-		{"ema", 50, 2.0 / 51, 1, 691},
-		{"rsi", 14, 1.0 / 14, 1, 373},
-		{"wma", 20, 0, 0, 0},
-		{"vwma", 20, 0, 0, 0},
-		{"dema", 50, 2.0 / 51, 2, 1382},
-		{"tema", 50, 2.0 / 51, 3, 2073},
-		{"hma", 20, 0, 0, 0},
-		{"bbands", 20, 0, 0, 0},
-		{"atr", 14, 1.0 / 14, 1, 373},
+		{"sma", map[string]any{"length": 20}, 0, 0, 0},
+		{"ema", map[string]any{"length": 1}, 1, 1, 0},
+		{"ema", map[string]any{"length": 50}, 2.0 / 51, 1, 691},
+		{"rsi", map[string]any{"length": 14}, 1.0 / 14, 1, 373},
+		{"wma", map[string]any{"length": 20}, 0, 0, 0},
+		{"vwma", map[string]any{"length": 20}, 0, 0, 0},
+		{"dema", map[string]any{"length": 50}, 2.0 / 51, 2, 1382},
+		{"tema", map[string]any{"length": 50}, 2.0 / 51, 3, 2073},
+		{"hma", map[string]any{"length": 20}, 0, 0, 0},
+		{"bbands", map[string]any{"length": 20}, 0, 0, 0},
+		{"atr", map[string]any{"length": 14}, 1.0 / 14, 1, 373},
+		{"keltner", map[string]any{"length": 20}, 2.0 / 21, 1, 277}, // the EMA settles last
+		{"keltner", map[string]any{"length": 2, "atrLength": 14}, 1.0 / 14, 1, 373},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
-		p, _ := d.Resolve(map[string]any{"length": tt.length})
+		p, _ := d.Resolve(tt.params)
 		n := d.Settle(p)
 		if n != tt.want {
-			t.Errorf("%s %d: settle %d, want %d", tt.id, tt.length, n, tt.want)
+			t.Errorf("%s %v: settle %d, want %d", tt.id, tt.params, n, tt.want)
 		}
 		// Each smoothing in the chain settles in the least m with (1−α)^m < 1e-12.
 		if m := n / max(tt.chain, 1); m > 0 && (math.Pow(1-tt.alpha, float64(m)) >= 1e-12 || math.Pow(1-tt.alpha, float64(m-1)) < 1e-12) {
-			t.Errorf("%s %d: settle %d is not %d times the least m with (1−α)^m < 1e-12", tt.id, tt.length, n, tt.chain)
+			t.Errorf("%s %v: settle %d is not %d times the least m with (1−α)^m < 1e-12", tt.id, tt.params, n, tt.chain)
 		}
 	}
 }
