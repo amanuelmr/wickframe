@@ -39,6 +39,12 @@
 | [15 Risks](architecture/15-risks.md) | Risk register, technical debt, open questions |
 | [Glossary](architecture/glossary.md) | Terms |
 
+## Design
+
+| Document | Content |
+|---|---|
+| [brand.md](design/brand.md) | Mark, wordmark, colour, type, and the asset files |
+
 ## Decisions
 
 [ADR index](adr/README.md) · [template](adr/template.md)
