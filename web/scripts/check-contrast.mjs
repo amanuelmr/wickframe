@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// WCAG 2.2 contrast check for tokens.css. Parses each theme/palette block, resolves the
+// effective tokens (base → theme → palette), and checks every pair the UI actually uses.
+// Exit code 1 on any failure, so it can run in CI (`pnpm check:contrast`).
+//
+// Usage: node check-contrast.mjs [path/to/tokens.css]
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const file = process.argv[2] ?? fileURLToPath(new URL('../src/ui/tokens.css', import.meta.url));
+const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+function block(selector) {
+  const i = css.indexOf(`${selector} {`);
+  if (i < 0) throw new Error(`missing block: ${selector}`);
+  const body = css.slice(css.indexOf('{', i) + 1, css.indexOf('}', i));
+  return Object.fromEntries(
+    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
+  );
+}
+
+const base = block(':root');
+const dark = block(':root[data-theme="dark"]');
+const variants = {
+  'light / default': base,
+  'dark / default': { ...base, ...dark },
+  'light / east-asia': { ...base, ...block(':root[data-palette="east-asia"]') },
+  'dark / east-asia': {
+    ...base,
+    ...dark,
+    ...block(':root[data-theme="dark"][data-palette="east-asia"]'),
+  },
+  'light / cvd': { ...base, ...block(':root[data-palette="cvd"]') },
+  'dark / cvd': { ...base, ...dark, ...block(':root[data-theme="dark"][data-palette="cvd"]') },
+};
+
+function lum(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) throw new Error(`not a 6-digit hex colour: ${hex}`);
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = Number.parseInt(m[1].slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const ratio = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+
+// [foreground, background, minimum]: 4.5 for text (1.4.3), 3 for UI parts and chart marks (1.4.11).
+const PAIRS = [
+  ['--foreground', '--background', 4.5],
+  ['--foreground', '--surface', 4.5],
+  ['--foreground', '--surface-raised', 4.5],
+  ['--muted-foreground', '--background', 4.5],
+  ['--muted-foreground', '--surface', 4.5],
+  ['--up', '--surface', 4.5],
+  ['--down', '--surface', 4.5],
+  ['--up', '--background', 4.5],
+  ['--down', '--background', 4.5],
+  ['--warning', '--surface', 4.5],
+  ['--warning', '--background', 4.5],
+  ['--danger', '--surface', 4.5],
+  ['--accent-foreground', '--accent', 4.5],
+  ['--accent', '--surface', 3],
+  ['--accent', '--background', 3],
+  ['--border-strong', '--surface', 1.5], // decorative separator, not a WCAG requirement
+  ['--chart-text', '--chart-background', 4.5],
+  ['--chart-up', '--chart-background', 3],
+  ['--chart-down', '--chart-background', 3],
+];
+
+let failures = 0;
+
+// The OS-preference dark block duplicates [data-theme="dark"]; they must not drift apart.
+const osDark = block(':root:not([data-theme])');
+for (const [k, v] of Object.entries(dark)) {
+  if (k !== 'color-scheme' && osDark[k] !== v) {
+    failures++;
+    console.log(
+      `FAIL prefers-color-scheme block: ${k} is ${osDark[k] ?? 'missing'}, [data-theme="dark"] has ${v}`,
+    );
+  }
+}
+
+for (const [name, t] of Object.entries(variants)) {
+  for (const [fg, bg, min] of PAIRS) {
+    const r = ratio(t[fg], t[bg]);
+    if (r < min) {
+      failures++;
+      console.log(`FAIL ${name.padEnd(18)} ${fg} on ${bg}: ${r.toFixed(2)} < ${min}`);
+    }
+  }
+}
+const checks = Object.keys(variants).length * PAIRS.length;
+console.log(
+  failures ? `${failures} of ${checks} checks failed` : `all ${checks} contrast checks pass`,
+);
+process.exit(failures ? 1 : 0);
