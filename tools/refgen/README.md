@@ -43,6 +43,6 @@ cell is empty where TA-Lib gives no value. The Go tests build each case through
 the registry, so adding an indicator means adding its cases to `CASES` in
 `refgen.py` and regenerating.
 
-SMA is the one exception to calling TA-Lib once per series. Its running total
-keeps the rounding error of prices that have left the window: up to 4e-5
-relative on `extreme`. So `refgen.py` calls TA-Lib's SMA on each window alone.
+SMA and WMA are the exceptions to calling TA-Lib once per series. Their running
+sums keep the rounding error of prices that have left the window: up to 4e-5
+relative on `extreme`. So `refgen.py` calls TA-Lib on each window alone.
