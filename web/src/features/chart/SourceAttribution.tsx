@@ -9,7 +9,7 @@ export function SourceAttribution({ instrument }: { instrument: string }) {
   const source = sources.data?.items.find((s) => s.slug === slug);
   if (!source) return null;
   return (
-    <p className="text-sm text-neutral-500">
+    <p className="text-sm text-muted-foreground">
       Data from {source.name} ·{' '}
       <a href={source.termsURL} target="_blank" rel="noopener noreferrer" className="underline">
         Terms of use
