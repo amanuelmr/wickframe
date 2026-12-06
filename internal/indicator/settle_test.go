@@ -71,6 +71,7 @@ func TestSettle(t *testing.T) {
 		{"tema", 50, 2.0 / 51, 3, 2073},
 		{"hma", 20, 0, 0, 0},
 		{"bbands", 20, 0, 0, 0},
+		{"atr", 14, 1.0 / 14, 1, 373},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(map[string]any{"length": tt.length})

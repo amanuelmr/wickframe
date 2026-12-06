@@ -109,6 +109,11 @@ def tema(p, bars):
     return {"tema": talib.TEMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
+def atr(p, bars):
+    _, h, l, c, _ = bars
+    return {"atr": talib.ATR(h, l, c, timeperiod=p["length"])}
+
+
 def rsi(p, bars):
     return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -160,6 +165,11 @@ CASES = {
         {"length": 2, "mult": 1, "source": "close"},
         {"length": 20, "mult": 2, "source": "close"},
         {"length": 200, "mult": 2.5, "source": "hlc3"},
+    ]),
+    "atr": (atr, [
+        {"length": 1},
+        {"length": 14},
+        {"length": 100},
     ]),
 }
 
