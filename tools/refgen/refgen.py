@@ -74,6 +74,10 @@ def dema(p, bars):
     return {"dema": talib.DEMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
+def tema(p, bars):
+    return {"tema": talib.TEMA(source(p["source"], *bars), timeperiod=p["length"])}
+
+
 def rsi(p, bars):
     return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -107,6 +111,11 @@ CASES = {
         {"length": 200, "source": "hlc3"},
     ]),
     "dema": (dema, [
+        {"length": 2, "source": "close"},
+        {"length": 20, "source": "ohlc4"},
+        {"length": 200, "source": "close"},
+    ]),
+    "tema": (tema, [
         {"length": 2, "source": "close"},
         {"length": 20, "source": "ohlc4"},
         {"length": 200, "source": "close"},
