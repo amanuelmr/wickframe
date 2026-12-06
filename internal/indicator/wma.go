@@ -40,10 +40,7 @@ func (w *wmaIndicator) Update(b marketdata.Candle) Output {
 }
 
 func (w *wmaIndicator) Close(b marketdata.Candle) Output {
-	x := w.source.price(b)
-	v := w.wma.value(x)
-	w.wma.push(x)
-	return output(v)
+	return output(w.wma.push(w.source.price(b)))
 }
 
 func (w *wmaIndicator) Snapshot() State { return wmaIndicator{w.source, w.wma.clone()} }
@@ -81,9 +78,10 @@ func (w *wma) value(x float64) float64 {
 	return w.weighted.addProduct(l, x).value() / (l * (l + 1) / 2)
 }
 
-// push commits x: every older value loses one weight, which drops the one
-// leaving the window, and x joins with weight length-1.
-func (w *wma) push(x float64) {
+// push commits x and returns its WMA. Every older value loses one weight,
+// which drops the one leaving the window, and x joins with weight length-1.
+func (w *wma) push(x float64) float64 {
+	v := w.value(x)
 	w.ring[w.next] = x
 	w.next = (w.next + 1) % w.length
 	w.weighted = w.weighted.sub(w.total).addProduct(float64(w.length-1), x)
@@ -93,6 +91,7 @@ func (w *wma) push(x float64) {
 	if w.n < w.length-1 {
 		w.n++
 	}
+	return v
 }
 
 func (w *wma) clone() wma {

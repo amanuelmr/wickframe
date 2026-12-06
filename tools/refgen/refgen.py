@@ -66,6 +66,26 @@ def vwma(p, bars):
     return {"vwma": out}
 
 
+def plain_wma(x, n):
+    """The weighted moving average of x over n values, newest weighted n,
+    each window summed exactly; NaN until the first full window of numbers."""
+    weights = np.arange(1, n + 1, dtype=float)
+    out = np.full(len(x), np.nan)
+    for i in range(n - 1, len(x)):
+        w = x[i - n + 1 : i + 1]
+        if not np.isnan(w).any():
+            out[i] = math.fsum(weights * w) / (n * (n + 1) / 2)
+    return out
+
+
+def hma(p, bars):
+    # Not in TA-Lib: WMA(2·WMA(x, n // 2) − WMA(x, n), round(√n)), with the
+    # half length rounded down and the square root rounded half up.
+    x, n = source(p["source"], *bars), p["length"]
+    diff = 2 * plain_wma(x, n // 2) - plain_wma(x, n)
+    return {"hma": plain_wma(diff, int(math.floor(math.sqrt(n) + 0.5)))}
+
+
 def ema(p, bars):
     return {"ema": talib.EMA(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -120,10 +140,15 @@ CASES = {
         {"length": 20, "source": "ohlc4"},
         {"length": 200, "source": "close"},
     ]),
+    "hma": (hma, [
+        {"length": 2, "source": "close"},
+        {"length": 9, "source": "close"},
+        {"length": 220, "source": "hlc3"},
+    ]),
 }
 
 # The indicators TA-Lib does not have, whose reference is their formula above.
-FORMULAS = {"vwma"}
+FORMULAS = {"vwma", "hma"}
 
 
 def read(path):
