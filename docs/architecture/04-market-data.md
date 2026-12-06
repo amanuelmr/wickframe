@@ -97,10 +97,12 @@ recorded fixtures:
 
 * Instrument parsing (precision, kinds).
 * History pagination and boundary correctness (no overlap, no holes for liquid
-  instruments).
+  instruments), and an empty answer for a range without bars.
 * Forming-to-closed transitions.
 * Correct handling of the source's error and rate-limit responses.
 * Context cancellation (no goroutine leaks).
+* A dropped connection ends the stream with an error, so the core reconnects
+  and backfills.
 * Metadata completeness (ADR-0006 confirmation).
 
 ## 3. Built-in connector plan

@@ -24,9 +24,14 @@ type Fixture struct {
 	// step. The source also has a bar opening at To, which History must leave
 	// out. The range should need more than one request to the source.
 	History marketdata.HistoryRequest
+	// Empty is a range of the series in which the source has no bars.
+	Empty marketdata.HistoryRequest
 	// Stream is a series whose fixture sends forming updates and then closes
 	// the bar.
 	Stream marketdata.StreamSub
+	// Dropped returns a connector whose stream server closes the connection
+	// once Stream has subscribed; nil for a source without a connection.
+	Dropped func(t *testing.T) marketdata.Connector
 }
 
 // Run runs the kit. Its subtests do not run in parallel, so the goroutine
@@ -35,8 +40,10 @@ func Run(t *testing.T, f Fixture) {
 	t.Run("metadata is complete", func(t *testing.T) { checkInfo(t, f) })
 	t.Run("instruments are complete", func(t *testing.T) { checkInstruments(t, f) })
 	t.Run("history covers the range in order", func(t *testing.T) { checkHistory(t, f) })
+	t.Run("history of a range without bars is empty", func(t *testing.T) { checkEmpty(t, f) })
 	t.Run("history stops with the context", func(t *testing.T) { checkHistoryCancel(t, f) })
 	t.Run("stream goes from forming to closed and stops with the context", func(t *testing.T) { checkStream(t, f) })
+	t.Run("stream fails when the connection drops", func(t *testing.T) { checkDropped(t, f) })
 }
 
 func checkInfo(t *testing.T, f Fixture) {
@@ -131,6 +138,13 @@ func checkHistory(t *testing.T, f Fixture) {
 	}
 }
 
+func checkEmpty(t *testing.T, f Fixture) {
+	got, err := f.New(t).History(t.Context(), f.Empty)
+	if err != nil || len(got) != 0 {
+		t.Errorf("History(%+v) = %d bars, %v; want none and no error", f.Empty, len(got), err)
+	}
+}
+
 func checkHistoryCancel(t *testing.T, f Fixture) {
 	c := f.New(t)
 	before := runtime.NumGoroutine()
@@ -196,6 +210,29 @@ func checkStream(t *testing.T, f Fixture) {
 			t.Fatal("Stream did not return within 5s of cancellation")
 		}
 		break
+	}
+	checkNoLeak(t, before)
+}
+
+// checkDropped checks that Stream returns an error other than a cancellation,
+// so the core reconnects and backfills the gap.
+func checkDropped(t *testing.T, f Fixture) {
+	if f.Dropped == nil {
+		t.Skip("the source has no connection to drop")
+	}
+	c := f.Dropped(t)
+	before := runtime.NumGoroutine()
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Stream(t.Context(), []marketdata.StreamSub{f.Stream}, nil, sink(make(chan marketdata.CandleUpdate, 100)))
+	}()
+	select {
+	case err := <-done:
+		if err == nil || errors.Is(err, context.Canceled) {
+			t.Errorf("Stream after the connection dropped = %v, want an error", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Stream did not return within 10s of the connection dropping")
 	}
 	checkNoLeak(t, before)
 }
