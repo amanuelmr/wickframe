@@ -31,6 +31,7 @@ func builtins() *Registry {
 	r.register(rsiDescriptor, newRSI)
 	r.register(wmaDescriptor, newWMA)
 	r.register(vwmaDescriptor, newVWMA)
+	r.register(demaDescriptor, newDEMA)
 	return r
 }
 
