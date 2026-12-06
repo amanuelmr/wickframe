@@ -238,12 +238,8 @@ func (g *Gaps) retryLater(in Instrument, gap Gap, err error) {
 func (g *Gaps) recover(ctx context.Context, in Instrument, gap Gap) error {
 	c := g.history.connectors[in.Source]
 	r, status := gap.Range, GapBackfilled
-	if depth := c.Info().Limits.HistoryDepth; depth > 0 {
-		// The forming bar is one of the depth bars.
-		oldest := barsBefore(barOpen(g.clk.Now(), gap.TF), gap.TF, depth-1).UnixMilli()
-		if r.From < oldest {
-			r.From, status = min(oldest, r.To), GapUnrecoverable
-		}
+	if oldest, ok := oldestOpen(c.Info(), gap.TF, g.clk.Now()); ok && r.From < oldest {
+		r.From, status = min(oldest, r.To), GapUnrecoverable
 	}
 	var cs []Candle
 	if r.From < r.To {

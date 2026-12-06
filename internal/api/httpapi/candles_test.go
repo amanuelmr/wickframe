@@ -165,6 +165,8 @@ func (failingRepo) Candles(context.Context, marketdata.CandleRange) ([]marketdat
 // failingSource is a connector whose History always fails.
 type failingSource struct{ marketdata.Connector }
 
+func (failingSource) Info() marketdata.ConnectorInfo { return marketdata.ConnectorInfo{} }
+
 func (failingSource) History(context.Context, marketdata.HistoryRequest) ([]marketdata.Candle, error) {
 	return nil, errors.New("dial tcp: connection refused")
 }

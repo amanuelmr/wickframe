@@ -82,6 +82,8 @@ type countingSource struct {
 	calls *atomic.Int32
 }
 
+func (countingSource) Info() marketdata.ConnectorInfo { return marketdata.ConnectorInfo{} }
+
 func (c countingSource) History(context.Context, marketdata.HistoryRequest) ([]marketdata.Candle, error) {
 	c.calls.Add(1)
 	return nil, nil

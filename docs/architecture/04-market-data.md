@@ -168,11 +168,21 @@ native series. The preference order is: native kline stream → finer native kli
 | Close | Close of the last constituent |
 | Volume | Sum |
 | Boundaries | Per the timeframe alignment and the instrument's daily boundary policy ([domain §2.3](03-domain-model.md#23-timeframe)) |
-| Forming → closed | A derived bar closes when the bucket end passes **and** the last constituent is closed. A grace window (default 2 s, per connector) absorbs late source messages. |
+| Forming → closed | A derived bar closes when its last constituent closes, or, where the source has no bar for it, when a constituent of a later bucket arrives. A bar built from trades closes when the source's clock passes the bucket end plus a grace window (2 s), which absorbs late trades. |
 | From trades | Bucket by the **exchange trade timestamp**, never by arrival time. |
 
 The aggregator is a pure, deterministic function, tested with property-based tests
 (for example: aggregating 1m to 5m to 15m equals aggregating 1m to 15m directly).
+
+How it works today (M1): `marketdata.Derive` wraps every connector. A timeframe
+the source lacks is built from the coarsest timeframe it has whose bars nest in
+it, from `NativeTimeframes` for history and from `StreamTimeframes` for streams,
+so each timeframe has one chain per source (§3). Streams and history share the
+fold, oldest constituent first. When a derived series starts streaming, its
+bucket's earlier bars are loaded with history, coarsest timeframe first, so a
+month takes a few requests and its first bar is complete. That bar's volume may
+then differ from history's in the last bits, because it is summed from other
+constituents.
 
 ### 5.3 Publishing
 
@@ -207,7 +217,10 @@ When a chart requests `(instrument, tf, from, to)`:
 
 Depth limits: a source's history depth (`Limits.HistoryDepth`, for example Kraken's 720 bars) is reported
 to the UI, which shows "No more history from this source — import CSV for older
-data" instead of silently stopping.
+data" instead of silently stopping. The depth counts bars of the timeframe a
+series is built from, so Kraken keeps 720 1m bars but 240 3m ones. History
+loads ask for nothing older than the oldest bar the source keeps, and so never
+record an older period as covered; the API then reports `historyComplete`.
 
 ## 7. Gap detection and backfill
 

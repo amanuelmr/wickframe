@@ -45,8 +45,9 @@ func NewHistory(candles CandleRepository, coverage CoverageRepository, clk clock
 
 // Candles returns the newest limit candles of an instrument with
 // r.From <= T < r.To, oldest first. It first fetches from the source the parts
-// of the span those candles can occupy that the store does not cover, up to
-// the last closed bar. A source failure is a *SourceError.
+// of the span those candles can occupy that the store does not cover, from
+// the oldest bar the source keeps up to the last closed bar. A source failure
+// is a *SourceError.
 func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Range, limit int) ([]Candle, error) {
 	s := Series{InstrumentID: in.ID, TF: tf}
 	if c := h.connectors[in.Source]; c != nil {
@@ -55,6 +56,10 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 		if end > r.From {
 			last := barOpen(time.UnixMilli(end-1), tf)
 			window := Range{From: max(r.From, barsBefore(last, tf, limit-1).UnixMilli()), To: end}
+			// Older bars are gone from the source, not missing from the market.
+			if oldest, ok := oldestOpen(c.Info(), tf, h.clk.Now()); ok {
+				window.From = max(window.From, min(oldest, end))
+			}
 			if err := h.once(ctx, s, func(ctx context.Context) error {
 				return h.fill(ctx, c, in, tf, window)
 			}); err != nil {

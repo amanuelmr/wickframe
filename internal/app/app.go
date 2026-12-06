@@ -53,9 +53,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	limiters := marketdata.NewHostLimiters(clk)
 	connectors := make(map[string]marketdata.Connector, len(opts.Sources))
 	for _, slug := range opts.Sources {
-		if connectors[slug], err = newConnector(slug, clk, limiters); err != nil {
+		c, err := newConnector(slug, clk, limiters)
+		if err != nil {
 			return err
 		}
+		connectors[slug] = marketdata.Derive(c, clk)
 	}
 
 	if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
