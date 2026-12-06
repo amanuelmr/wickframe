@@ -36,14 +36,14 @@ type chartClient struct {
 
 func (cl *chartClient) reload() {
 	for _, spec := range cl.specs {
-		bars, outs, _, err := cl.c.Series(cl.ctx, demoInstrument, marketdata.TF1m, spec.ID, spec.Params,
+		page, outs, _, err := cl.c.Series(cl.ctx, demoInstrument, marketdata.TF1m, spec.ID, spec.Params,
 			marketdata.Range{To: math.MaxInt64}, 2000)
 		if err != nil {
 			cl.t.Errorf("reload %s: %v", spec.Key, err)
 			return
 		}
 		cl.values[spec.Key] = make(map[int64]float64)
-		for i, b := range bars {
+		for i, b := range page.Candles {
 			cl.values[spec.Key][b.T] = outs[i][0]
 			cl.lastT = b.T
 		}

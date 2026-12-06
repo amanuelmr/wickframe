@@ -70,8 +70,8 @@ type seriesOutput struct {
 
 type indicatorSeries struct {
 	Points          []point `json:"points" doc:"One per closed bar, oldest first: the newest ones in the range, up to limit."`
-	NextTo          *int64  `json:"nextTo,omitempty" doc:"The to of the next older page, when the range has more bars."`
-	HistoryComplete bool    `json:"historyComplete" doc:"Whether no bars exist before the first one returned."`
+	NextTo          *int64  `json:"nextTo,omitempty" doc:"The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one."`
+	HistoryComplete bool    `json:"historyComplete" doc:"Whether the source keeps no bars, or has none, before the first one returned."`
 }
 
 type point struct {
@@ -133,7 +133,7 @@ func registerIndicators(api huma.API, s Services) {
 			end = in.To + 1
 		}
 		// One bar more than asked for tells whether older bars remain.
-		bars, outs, d, err := s.Indicators.Series(ctx, instrument, tf, in.ID, params, marketdata.Range{From: in.From, To: end}, in.Limit+1)
+		page, outs, d, err := s.Indicators.Series(ctx, instrument, tf, in.ID, params, marketdata.Range{From: in.From, To: end}, in.Limit+1)
 		if pe := (*indicator.ParamError)(nil); errors.As(err, &pe) {
 			return nil, huma.Error422UnprocessableEntity("invalid param "+pe.Param, &huma.ErrorDetail{
 				Location: "query.params." + pe.Param, Message: pe.Err.Error(), Value: params[pe.Param],
@@ -151,12 +151,9 @@ func registerIndicators(api huma.API, s Services) {
 			return nil, huma.Error500InternalServerError("")
 		}
 		out := &seriesOutput{}
-		if len(bars) > in.Limit {
-			bars, outs = bars[1:], outs[1:]
-			next := bars[0].T - 1
-			out.Body.NextTo = &next
-		}
-		out.Body.HistoryComplete = out.Body.NextTo == nil && in.From == 0
+		skip, next, complete := paged(page, in.Limit, in.From)
+		out.Body.NextTo, out.Body.HistoryComplete = next, complete
+		bars, outs := page.Candles[skip:], outs[skip:]
 		out.Body.Points = make([]point, len(bars))
 		for i, b := range bars {
 			values := make(outputValues, len(d.Outputs))

@@ -31,13 +31,17 @@ var (
 	all = marketdata.Range{From: 0, To: math.MaxInt64}
 )
 
-// source is a 1m series from listT up to the forming bar, recording requests.
+// source is a series from listT up to the forming bar, with a trade each
+// minute, or each every minutes, recording requests.
 type source struct {
 	mu       sync.Mutex
 	requests []marketdata.Range
+	tfs      []marketdata.Timeframe // of requests
 	fail     error
 	block    chan struct{}
-	quiet    []int64 // bars without trades, which the source leaves out
+	quiet    []int64 // minutes without trades, which the source leaves out
+	every    int64
+	now      time.Time // the clock's time, if not now
 }
 
 func (s *source) connector() *stubConnector {
@@ -48,16 +52,29 @@ func (s *source) connector() *stubConnector {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.requests = append(s.requests, marketdata.Range{From: req.From, To: req.To})
+		s.tfs = append(s.tfs, req.TF)
 		if s.fail != nil {
 			return nil, s.fail
 		}
+		length := 1440 * minute // 1D, the only longer timeframe asked for
+		if d, ok := marketdata.BarLength(req.TF); ok {
+			length = d.Milliseconds()
+		}
+		end, every := now.UnixMilli(), max(s.every, 1)
+		if !s.now.IsZero() {
+			end = s.now.UnixMilli()
+		}
 		var out []marketdata.Candle
-		first := listT + max(0, (req.From-listT+minute-1)/minute)*minute // the first aligned open at or after From
-		for t := first; t < req.To && t+minute <= now.UnixMilli(); t += minute {
-			if slices.Contains(s.quiet, (t-listT)/minute) {
+		for m := int64(0); listT+m*minute < end; m += every {
+			t := listT + m*minute
+			open := t - t%length
+			if slices.Contains(s.quiet, m) || open < req.From || open+length > end || len(out) > 0 && out[len(out)-1].T == open {
 				continue
 			}
-			out = append(out, marketdata.Candle{TF: req.TF, T: t, O: 1, H: 1, L: 1, C: 1})
+			if open >= req.To {
+				break
+			}
+			out = append(out, marketdata.Candle{TF: req.TF, T: open, O: 1, H: 1, L: 1, C: 1})
 		}
 		return out, nil
 	}}
@@ -66,6 +83,9 @@ func (s *source) connector() *stubConnector {
 func newHistory(store *memStore, src *source) *marketdata.History {
 	return marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": src.connector()})
 }
+
+// bars returns the bars of a page.
+func bars(p marketdata.Page, err error) ([]marketdata.Candle, error) { return p.Candles, err }
 
 func times(cs []marketdata.Candle) []int64 {
 	out := make([]int64, len(cs))
@@ -88,7 +108,7 @@ func TestHistoryFetchesWhatTheStoreLacksOnceAndUpToTheLastClosedBar(t *testing.T
 	h := newHistory(store, src)
 
 	for range 2 {
-		got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+		got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +123,7 @@ func TestHistoryFetchesWhatTheStoreLacksOnceAndUpToTheLastClosedBar(t *testing.T
 	}
 
 	// A longer page fetches only the older part.
-	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 15)
+	got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 15))
 	if err != nil || len(got) != 15 {
 		t.Fatalf("Candles = %d bars, %v", len(got), err)
 	}
@@ -117,7 +137,7 @@ func TestHistoryRecordsAPeriodWithoutBarsAsCovered(t *testing.T) {
 	h := newHistory(store, src)
 	before := marketdata.Range{From: listT - 100*minute, To: listT + 5*minute}
 	for range 2 {
-		got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, before, 1000)
+		got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, before, 1000))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +153,7 @@ func TestHistoryRecordsAPeriodWithoutBarsAsCovered(t *testing.T) {
 func TestHistoryFetchesFurtherBackWhenASourceLeavesOutBars(t *testing.T) {
 	store, src := newMemStore(), &source{quiet: []int64{995}}
 	h := newHistory(store, src)
-	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+	got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,14 +164,63 @@ func TestHistoryFetchesFurtherBackWhenASourceLeavesOutBars(t *testing.T) {
 	if diff := cmp.Diff([]marketdata.Range{{From: end - 10*minute, To: end}, {From: end - 20*minute, To: end - 10*minute}}, src.requests); diff != "" {
 		t.Errorf("requests (-want +got):\n%s", diff)
 	}
+}
 
-	// A window with no bars ends the search, as before the first bar.
-	src.requests = nil
-	if got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 2000); err != nil || len(got) != 999 {
-		t.Fatalf("Candles = %d bars, %v; want the source's 999", len(got), err)
+func TestHistoryReportsCompleteAtARecentlyListedPairsFirstBar(t *testing.T) {
+	src := &source{}
+	p, err := newHistory(newMemStore(), src).Candles(t.Context(), aaa, marketdata.TF1m, all, 2000)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if diff := cmp.Diff([]marketdata.Range{{From: end - 2000*minute, To: end - 20*minute}, {From: end - 4000*minute, To: end - 2000*minute}}, src.requests); diff != "" {
+	if !p.Complete || len(p.Candles) != 1000 || p.Candles[0].T != listT {
+		t.Errorf("page = %d bars from %d, complete %v; want the source's 1000 from %d, complete", len(p.Candles), p.Candles[0].T, p.Complete, listT)
+	}
+	// Before the first bar, a window and the daily bars before it are empty.
+	end := listT + 1000*minute
+	if diff := cmp.Diff([]marketdata.Range{
+		{From: end - 2000*minute, To: end}, {From: end - 4000*minute, To: end - 2000*minute}, {From: end - 4000*minute - 1000*1440*minute, To: end - 4000*minute},
+	}, src.requests); diff != "" {
 		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+}
+
+func TestHistoryScrollsBackThroughAPairThatTradesRarely(t *testing.T) {
+	src := &source{every: 3000, now: time.UnixMilli(listT + 100*1440*minute + 30_000)}
+	h := marketdata.NewHistory(newMemStore(), newMemStore(), clock.NewFake(src.now), map[string]marketdata.Connector{"src": src.connector()})
+	var got []int64
+	to := int64(math.MaxInt64)
+	for call := 0; ; call++ {
+		if call == 100 {
+			t.Fatalf("100 pages back, at bar %d", got[0])
+		}
+		src.requests, src.tfs = nil, nil
+		p, err := h.Candles(t.Context(), aaa, marketdata.TF1m, marketdata.Range{To: to}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(src.requests) > 3 {
+			t.Fatalf("page %d asked the source %d times: %+v", call, len(src.requests), src.requests)
+		}
+		for i, r := range src.requests {
+			if src.tfs[i] == marketdata.TF1m && r.To-r.From > (1440+10)*minute {
+				t.Fatalf("page %d asked for %d minutes, more than a day and a page", call, (r.To-r.From)/minute)
+			}
+		}
+		got = append(times(p.Candles), got...)
+		if p.Complete {
+			break
+		}
+		to = p.Before
+		if len(p.Candles) == 10 {
+			to = p.Candles[0].T
+		}
+	}
+	var want []int64
+	for m := int64(0); m < 100*1440; m += 3000 {
+		want = append(want, m)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("bars (-want +got):\n%s", diff)
 	}
 }
 
@@ -163,7 +232,7 @@ func TestHistoryAsksTheSourceOnceForConcurrentRequests(t *testing.T) {
 		results := make([][]marketdata.Candle, 3)
 		for i := range results {
 			wg.Go(func() {
-				got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+				got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10))
 				if err != nil {
 					t.Error(err)
 				}
@@ -193,7 +262,7 @@ func TestHistoryReportsASourceFailureAndRetriesLater(t *testing.T) {
 		t.Fatalf("Candles = %v, want a SourceError for src", err)
 	}
 	src.fail = nil
-	if got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10); err != nil || len(got) != 10 {
+	if got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)); err != nil || len(got) != 10 {
 		t.Fatalf("Candles after the source recovers = %d bars, %v", len(got), err)
 	}
 	if len(src.requests) != 2 {
@@ -205,7 +274,7 @@ func TestHistoryServesTheStoreForASourceWithoutAConnector(t *testing.T) {
 	store := newMemStore()
 	_ = store.UpsertCandles(t.Context(), []marketdata.Candle{{InstrumentID: 1, TF: marketdata.TF1m, T: listT, O: 1, H: 1, L: 1, C: 1}})
 	h := marketdata.NewHistory(store, store, clock.NewFake(now), nil)
-	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+	got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10))
 	if err != nil || !slices.Equal(times(got), []int64{0}) {
 		t.Errorf("Candles = %v, %v; want the stored bar", times(got), err)
 	}
@@ -259,8 +328,9 @@ func TestHistoryFetchesABarAsSoonAsItsCalendarPeriodEnds(t *testing.T) {
 		if _, err := h.Candles(t.Context(), aaa, tt.tf, all, 3); err != nil {
 			t.Fatal(err)
 		}
-		if diff := cmp.Diff([]marketdata.Range{tt.want}, got); diff != "" {
-			t.Errorf("%v requests (-want +got):\n%s", tt.tf, diff)
+		// The source has no bars, so a probe for older daily bars follows.
+		if len(got) == 0 || got[0] != tt.want {
+			t.Errorf("%v requests = %+v, want %+v first", tt.tf, got, tt.want)
 		}
 	}
 }
@@ -273,7 +343,7 @@ func TestHistoryLoadThatWaitedStillFetchesWhatItsWindowLacks(t *testing.T) {
 		got := make([]int, 2)
 		for i, limit := range []int{10, 20} {
 			wg.Go(func() {
-				cs, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, limit)
+				cs, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, limit))
 				if err != nil {
 					t.Error(err)
 				}
@@ -322,7 +392,7 @@ func TestHistoryFetchesAHoleBetweenCoveredAndLiveBars(t *testing.T) {
 			t.Errorf("coverage after storing live bars = %+v, want only the loaded %+v", cov, want)
 		}
 
-		got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 30)
+		got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 30))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -349,8 +419,9 @@ func TestHistoryAsksForNothingOlderThanTheSourcesDepth(t *testing.T) {
 		c := src.connector()
 		c.depth, c.native = 10, []marketdata.Timeframe{marketdata.TF1m}
 		h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": marketdata.Derive(c, clock.NewFake(now))})
-		if _, err := h.Candles(t.Context(), aaa, tt.tf, all, 100); err != nil {
-			t.Fatal(err)
+		p, err := h.Candles(t.Context(), aaa, tt.tf, all, 100)
+		if err != nil || !p.Complete {
+			t.Fatalf("%v Candles = complete %v, %v; want complete at the depth", tt.tf, p.Complete, err)
 		}
 		if diff := cmp.Diff([]marketdata.Range{tt.want}, src.requests); diff != "" {
 			t.Errorf("%v requests (-want +got):\n%s", tt.tf, diff)

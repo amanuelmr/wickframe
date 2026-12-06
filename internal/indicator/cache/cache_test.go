@@ -165,7 +165,8 @@ func TestOlderRangesAreReplayedFromWarmUpAndSettleBarsLoadedFromTheSource(t *tes
 	r := newRig(t, nil, src)
 	from, to := all[800].T, all[849].T+1
 	const start = 800 - 14 - 373 // RSI 14's warm-up and settle period
-	bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: from, To: to}, 1000)
+	page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: from, To: to}, 1000)
+	bars := page.Candles
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,13 +292,14 @@ func (r *rig) publish(u marketdata.CandleUpdate) marketdata.CandleUpdate {
 // all, bit for bit.
 func (r *rig) expectSeries(t *testing.T, id string, length int, all, bars []marketdata.Candle) {
 	t.Helper()
-	got, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, id, map[string]any{"length": length},
+	page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, id, map[string]any{"length": length},
 		marketdata.Range{From: bars[0].T, To: bars[len(bars)-1].T + 1}, len(bars))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := replay(t, id, length, all)
 	off := indexOf(all, bars[0].T)
+	got := page.Candles
 	if len(got) != len(bars) {
 		t.Fatalf("got %d bars, want %d", len(got), len(bars))
 	}
@@ -516,10 +518,10 @@ func TestRecursiveIndicatorsAgreeWhereverTheComputationStarts(t *testing.T) {
 			// paging back through history asks for them.
 			page := func(to, limit int) {
 				t.Helper()
-				bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, tt.id, tt.params,
+				got, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, tt.id, tt.params,
 					marketdata.Range{From: 0, To: all[to].T}, limit)
-				if err != nil || len(bars) != limit {
-					t.Fatalf("page before bar %d: %d bars, %v", to, len(bars), err)
+				if err != nil || len(got.Candles) != limit {
+					t.Fatalf("page before bar %d: %d bars, %v", to, len(got.Candles), err)
 				}
 				for k, o := range outs {
 					i := to - limit + k

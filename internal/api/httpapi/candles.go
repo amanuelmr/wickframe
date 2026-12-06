@@ -28,8 +28,8 @@ type candlesOutput struct {
 
 type candlePage struct {
 	Bars            []bar  `json:"bars" doc:"Closed bars, oldest first: the newest ones in the range, up to limit."`
-	NextTo          *int64 `json:"nextTo,omitempty" doc:"The to of the next older page, when the range has more bars."`
-	HistoryComplete bool   `json:"historyComplete" doc:"Whether no bars exist before the first one returned."`
+	NextTo          *int64 `json:"nextTo,omitempty" doc:"The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one."`
+	HistoryComplete bool   `json:"historyComplete" doc:"Whether the source keeps no bars, or has none, before the first one returned."`
 }
 
 type bar struct {
@@ -40,6 +40,21 @@ type bar struct {
 	C   float64 `json:"c"`
 	V   float64 `json:"v"`
 	Rev int16   `json:"rev" doc:"Revision; a correction has a higher one."`
+}
+
+// paged returns how many bars to leave out from the front of page, which
+// may hold one more than limit, the to of the next older page, and whether
+// there is none down to from.
+func paged(page marketdata.Page, limit int, from int64) (int, *int64, bool) {
+	switch {
+	case len(page.Candles) > limit:
+		next := page.Candles[1].T - 1
+		return 1, &next, false
+	case !page.Complete:
+		next := page.Before - 1
+		return 0, &next, false
+	}
+	return 0, nil, from == 0
 }
 
 func registerCandles(api huma.API, s Services) {
@@ -62,7 +77,7 @@ func registerCandles(api huma.API, s Services) {
 			end = in.To + 1
 		}
 		// One bar more than asked for tells whether older bars remain.
-		cs, err := s.History.Candles(ctx, instrument, tf, marketdata.Range{From: in.From, To: end}, in.Limit+1)
+		page, err := s.History.Candles(ctx, instrument, tf, marketdata.Range{From: in.From, To: end}, in.Limit+1)
 		if source := (*marketdata.SourceError)(nil); errors.As(err, &source) {
 			s.Log.WarnContext(ctx, "load history from the source", logx.KeyErr, err)
 			return nil, huma.Error502BadGateway("source " + source.Source + " failed")
@@ -72,12 +87,9 @@ func registerCandles(api huma.API, s Services) {
 			return nil, huma.Error500InternalServerError("")
 		}
 		out := &candlesOutput{}
-		if len(cs) > in.Limit {
-			cs = cs[1:]
-			next := cs[0].T - 1
-			out.Body.NextTo = &next
-		}
-		out.Body.HistoryComplete = out.Body.NextTo == nil && in.From == 0
+		skip, next, complete := paged(page, in.Limit, in.From)
+		out.Body.NextTo, out.Body.HistoryComplete = next, complete
+		cs := page.Candles[skip:]
 		out.Body.Bars = make([]bar, len(cs))
 		for i, c := range cs {
 			out.Body.Bars[i] = bar{c.T, c.O, c.H, c.L, c.C, c.V, c.Rev}

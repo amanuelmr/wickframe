@@ -46,10 +46,10 @@ components:
             $ref: "#/components/schemas/Bar"
           type: array
         historyComplete:
-          description: Whether no bars exist before the first one returned.
+          description: Whether the source keeps no bars, or has none, before the first one returned.
           type: boolean
         nextTo:
-          description: The to of the next older page, when the range has more bars.
+          description: The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one.
           format: int64
           type: integer
       required:
@@ -144,10 +144,10 @@ components:
       additionalProperties: false
       properties:
         historyComplete:
-          description: Whether no bars exist before the first one returned.
+          description: Whether the source keeps no bars, or has none, before the first one returned.
           type: boolean
         nextTo:
-          description: The to of the next older page, when the range has more bars.
+          description: The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one.
           format: int64
           type: integer
         points:

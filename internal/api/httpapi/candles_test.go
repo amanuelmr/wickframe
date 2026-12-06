@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -169,6 +171,66 @@ func (failingSource) Info() marketdata.ConnectorInfo { return marketdata.Connect
 
 func (failingSource) History(context.Context, marketdata.HistoryRequest) ([]marketdata.Candle, error) {
 	return nil, errors.New("dial tcp: connection refused")
+}
+
+// rareSource is a connector with an hourly bar every 50 hours from first,
+// closed by now, and the daily bars they make.
+type rareSource struct {
+	marketdata.Connector
+	first, now int64
+}
+
+func (rareSource) Info() marketdata.ConnectorInfo { return marketdata.ConnectorInfo{} }
+
+func (s rareSource) History(_ context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+	length := time.Hour.Milliseconds()
+	if req.TF == marketdata.TF1D {
+		length *= 24
+	}
+	var out []marketdata.Candle
+	for t := s.first; t < req.To; t += 50 * time.Hour.Milliseconds() {
+		open := t - t%length
+		if open >= req.From && open < req.To && open+length <= s.now && (len(out) == 0 || out[len(out)-1].T != open) {
+			out = append(out, marketdata.Candle{TF: req.TF, T: open, O: 1, H: 1, L: 1, C: 1, V: 1})
+		}
+	}
+	return out, nil
+}
+
+func TestCandlesPageOnThroughShortPagesToTheFirstBar(t *testing.T) {
+	store := newStore(t)
+	now, hour := time.Now().UnixMilli(), time.Hour.Milliseconds()
+	src := rareSource{first: now - now%hour - 1000*hour, now: now}
+	h := handler(store, store, map[string]marketdata.Connector{"src": src})
+	var got []int64
+	short := 0
+	query := "instrument=src:Y&tf=1h&limit=4"
+	for range 100 {
+		p := getPage(t, h, query)
+		for i := range p.Bars {
+			got = slices.Insert(got, i, p.Bars[i].T)
+		}
+		if p.NextTo == nil {
+			if !p.HistoryComplete {
+				t.Error("the last page is not complete")
+			}
+			break
+		}
+		if len(p.Bars) < 4 {
+			short++
+		}
+		query = fmt.Sprintf("instrument=src:Y&tf=1h&limit=4&to=%d", *p.NextTo)
+	}
+	var want []int64
+	for t := src.first; t+hour <= now; t += 50 * hour {
+		want = append(want, t)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("bars (-want +got):\n%s", diff)
+	}
+	if short == 0 {
+		t.Error("no page was short, so none tested going on past one")
+	}
 }
 
 func TestCandlesErrorsAreProblemDetails(t *testing.T) {
