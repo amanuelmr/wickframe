@@ -40,9 +40,9 @@ export interface Bar {
 export interface CandlePage {
   /** Closed bars, oldest first: the newest ones in the range, up to limit. */
   bars: Bar[];
-  /** Whether no bars exist before the first one returned. */
+  /** Whether the source keeps no bars, or has none, before the first one returned. */
   historyComplete: boolean;
-  /** The to of the next older page, when the range has more bars. */
+  /** The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one. */
   nextTo?: number;
 }
 
@@ -146,9 +146,9 @@ export interface Point {
 }
 
 export interface IndicatorSeries {
-  /** Whether no bars exist before the first one returned. */
+  /** Whether the source keeps no bars, or has none, before the first one returned. */
   historyComplete: boolean;
-  /** The to of the next older page, when the range has more bars. */
+  /** The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one. */
   nextTo?: number;
   /** One per closed bar, oldest first: the newest ones in the range, up to limit. */
   points: Point[];

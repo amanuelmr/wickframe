@@ -198,46 +198,47 @@ func (c *Cache) Users(key Key) (int, bool) {
 }
 
 // Series returns the outputs of an indicator for the newest limit closed bars
-// with r.From <= T < r.To, with the bars. Bars a live series holds past their
+// with r.From <= T < r.To, with the page of bars. Bars a live series holds past their
 // settle period come from it; the others are computed by replay from WarmUp
 // plus Settle bars earlier, which are loaded cache-first.
 func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any,
 	r marketdata.Range, limit int,
-) ([]marketdata.Candle, []indicator.Output, indicator.Descriptor, error) {
+) (marketdata.Page, []indicator.Output, indicator.Descriptor, error) {
 	key, d, p, err := c.Resolve(in, tf, id, params)
 	if err != nil {
-		return nil, nil, d, err
+		return marketdata.Page{}, nil, d, err
 	}
-	bars, err := c.history.Candles(ctx, in, tf, r, limit)
+	page, err := c.history.Candles(ctx, in, tf, r, limit)
+	bars := page.Candles
 	if err != nil || len(bars) == 0 {
-		return nil, nil, d, err //nolint:wrapcheck // History's own errors, such as a *marketdata.SourceError
+		return page, nil, d, err //nolint:wrapcheck // History's own errors, such as a *marketdata.SourceError
 	}
 	c.mu.Lock()
 	s := c.series[key]
 	c.mu.Unlock()
 	if s != nil {
 		if outs, ok, err := s.outputs(ctx, bars); err != nil || ok {
-			return bars, outs, d, err
+			return page, outs, d, err
 		}
 	}
-	var warm []marketdata.Candle
+	var warm marketdata.Page
 	if n := d.WarmUp(p) + d.Settle(p); n > 0 {
 		if warm, err = c.history.Candles(ctx, in, tf, marketdata.Range{From: 0, To: bars[0].T}, n); err != nil {
-			return nil, nil, d, err //nolint:wrapcheck // as above
+			return marketdata.Page{}, nil, d, err //nolint:wrapcheck // as above
 		}
 	}
 	ind, err := c.reg.New(id, params)
 	if err != nil {
-		return nil, nil, d, fmt.Errorf("indicator series: %w", err)
+		return marketdata.Page{}, nil, d, fmt.Errorf("indicator series: %w", err)
 	}
-	for _, b := range warm {
+	for _, b := range warm.Candles {
 		ind.Close(b)
 	}
 	outs := make([]indicator.Output, len(bars))
 	for i, b := range bars {
 		outs[i] = ind.Close(b)
 	}
-	return bars, outs, d, nil
+	return page, outs, d, nil
 }
 
 // Handle is one user's hold on a live series.
@@ -447,10 +448,11 @@ func (s *series) load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
-	bars, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, RingSize+s.d.WarmUp(s.p)+s.d.Settle(s.p))
+	page, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, RingSize+s.d.WarmUp(s.p)+s.d.Settle(s.p))
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
+	bars := page.Candles
 	s.mu.Lock()
 	s.ind = ind
 	s.ring, s.base = nil, 0

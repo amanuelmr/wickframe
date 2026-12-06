@@ -218,8 +218,12 @@ When a chart requests `(instrument, tf, from, to)`:
 4. **Upsert and extend coverage.** Sparse periods with no bars from the source are
    recorded as covered (empty), not as gaps. A page the fetched range leaves
    short, because the source has no bar for a period without trades, fetches
-   the range before it too, until the page is full or a range has no bars at
-   all, as before the instrument listed.
+   the range before it too. When a range has no bars at all, one request for
+   the source's daily bars before it finds the newest earlier day with trades,
+   and the next range starts there; only when that finds none either does
+   history end. One load asks the source for at most three ranges and probes,
+   and returns what it has with where to go on, so a sparse series pages
+   back over several requests.
 5. **Return** the merged result.
 
 Depth limits: a source's history depth (`Limits.HistoryDepth`, for example Kraken's 720 bars) is reported
@@ -227,7 +231,9 @@ to the UI, which shows "No more history from this source — import CSV for olde
 data" instead of silently stopping. The depth counts bars of the timeframe a
 series is built from, so Kraken keeps 720 1m bars but 240 3m ones. History
 loads ask for nothing older than the oldest bar the source keeps, and so never
-record an older period as covered; the API then reports `historyComplete`.
+record an older period as covered. `historyComplete` means the server knows no
+older bars exist: the source's depth is reached, or the source has none. A
+short or empty page is not the end; its `nextTo` says where to go on.
 
 ## 7. Gap detection and backfill
 

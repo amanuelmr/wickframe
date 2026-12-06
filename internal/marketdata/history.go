@@ -44,45 +44,109 @@ func NewHistory(candles CandleRepository, coverage CoverageRepository, clk clock
 	return &History{candles: candles, coverage: coverage, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
 }
 
+// maxRequests caps the windows and probes one Candles call asks the source
+// for, so a sparse series pages back over several calls, not one long one.
+const maxRequests = 3
+
+// Page is the newest bars of a range, oldest first.
+type Page struct {
+	Candles []Candle
+	// Complete tells whether the range holds no bars older than Candles,
+	// because the source keeps none or has none. Otherwise Before is the end
+	// of the older part not yet searched.
+	Complete bool
+	Before   int64
+}
+
 // Candles returns the newest limit candles of an instrument with
 // r.From <= T < r.To, oldest first. It first fetches from the source the parts
 // of the span those candles can occupy that the store does not cover, from
-// the oldest bar the source keeps up to the last closed bar. A source failure
-// is a *SourceError.
-func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Range, limit int) ([]Candle, error) {
+// the oldest bar the source keeps up to the last closed bar. When the source
+// has no bars for periods without trades, it searches further back, asking
+// for at most maxRequests windows and probes. A source failure is a
+// *SourceError.
+func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Range, limit int) (Page, error) {
 	s := Series{InstrumentID: in.ID, TF: tf}
 	c := h.connectors[in.Source]
+	if c == nil {
+		return h.page(ctx, in, tf, r, r.From, limit)
+	}
+	now := h.clk.Now()
 	// Bars opening before the forming bar have closed.
-	end := min(r.To, barOpen(h.clk.Now(), tf).UnixMilli())
-	for {
-		window := Range{From: end, To: end}
-		if c != nil && end > r.From {
-			last := barOpen(time.UnixMilli(end-1), tf)
-			window.From = max(r.From, barsBefore(last, tf, limit-1).UnixMilli())
-			// Older bars are gone from the source, not missing from the market.
-			if oldest, ok := oldestOpen(c.Info(), tf, h.clk.Now()); ok {
-				window.From = max(window.From, min(oldest, end))
-			}
+	end := min(r.To, barOpen(now, tf).UnixMilli())
+	floor := r.From
+	// Older bars are gone from the source, not missing from the market.
+	if oldest, ok := oldestOpen(c.Info(), tf, now); ok {
+		floor = max(floor, min(oldest, end))
+	}
+	day := int64(-1) // the open of the day the last probe found bars in
+	for asked := 0; end > floor; asked++ {
+		if asked == maxRequests {
+			return h.page(ctx, in, tf, r, end, limit)
 		}
-		if window.From < end {
-			if err := h.once(ctx, s, func(ctx context.Context) error {
-				return h.fill(ctx, c, in, tf, window)
-			}); err != nil {
-				return nil, err
-			}
+		last := barOpen(time.UnixMilli(end-1), tf)
+		window := Range{From: barsBefore(last, tf, limit-1).UnixMilli(), To: end}
+		if day >= 0 {
+			window.From = min(window.From, day)
 		}
-		cs, err := h.candles.Candles(ctx, CandleRange{InstrumentID: in.ID, TF: tf, From: r.From, To: r.To, Limit: limit})
-		if err != nil {
-			return nil, fmt.Errorf("history %s: %w", in.Key(), err)
-		}
-		// A source without bars for periods without trades leaves a window
-		// short; the one before it is fetched too, unless this one was empty,
-		// as before the source's first bar.
-		if len(cs) >= limit || window.From == end || !slices.ContainsFunc(cs, func(c Candle) bool { return c.T >= window.From && c.T < end }) {
-			return cs, nil
+		window.From = max(window.From, floor)
+		if err := h.once(ctx, s, func(ctx context.Context) error {
+			return h.fill(ctx, c, in, tf, window)
+		}); err != nil {
+			return Page{}, err
 		}
 		end = window.From
+		p, err := h.page(ctx, in, tf, r, end, limit)
+		if err != nil || len(p.Candles) >= limit {
+			return p, err
+		}
+		if end == floor || slices.ContainsFunc(p.Candles, func(c Candle) bool { return c.T < window.To }) {
+			continue
+		}
+		// An empty window may be a quiet stretch or the time before the
+		// listing: the newest daily bar before it tells which.
+		if asked++; asked == maxRequests {
+			return p, nil
+		}
+		var found bool
+		if day, found, err = newestDay(ctx, c, in, end); err != nil {
+			return Page{}, err
+		}
+		if !found {
+			break
+		}
+		end = max(floor, min(end, day+dayLength))
 	}
+	return h.page(ctx, in, tf, r, r.From, limit)
+}
+
+// page reads the newest limit bars of r from the store that open at or after
+// from, which is r.From when the range holds no older bars.
+func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range, from int64, limit int) (Page, error) {
+	cs, err := h.candles.Candles(ctx, CandleRange{InstrumentID: in.ID, TF: tf, From: from, To: r.To, Limit: limit})
+	if err != nil {
+		return Page{}, fmt.Errorf("history %s: %w", in.Key(), err)
+	}
+	return Page{Candles: cs, Complete: from <= r.From, Before: from}, nil
+}
+
+const dayLength = 24 * 60 * 60 * 1000
+
+// newestDay returns the open of the newest daily bar the source has opening
+// before t, among as many as one request returns, if it has one.
+func newestDay(ctx context.Context, c Connector, in Instrument, t int64) (int64, bool, error) {
+	n := int64(c.Info().Limits.MaxBarsPerRequest)
+	if n == 0 {
+		n = 1000
+	}
+	cs, err := c.History(ctx, HistoryRequest{Symbol: in.Symbol, TF: TF1D, From: max(0, t-n*dayLength), To: t})
+	if err != nil {
+		return 0, false, &SourceError{Source: in.Source, Err: err}
+	}
+	if len(cs) == 0 {
+		return 0, false, nil
+	}
+	return cs[len(cs)-1].T, true, nil
 }
 
 // once runs fill after any fill of the same series already in flight, so
