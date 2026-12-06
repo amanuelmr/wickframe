@@ -127,6 +127,8 @@ func references(t *testing.T, d indicator.Descriptor, ds string) []reference {
 		for k, v := range q {
 			if n, err := strconv.Atoi(v[0]); err == nil {
 				params[k] = n
+			} else if f, err := strconv.ParseFloat(v[0], 64); err == nil {
+				params[k] = f
 			} else {
 				params[k] = v[0]
 			}

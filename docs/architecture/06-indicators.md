@@ -15,7 +15,9 @@
 3. **Verified correctness** against an independent reference.
 4. **O(1) amortised work per update** for all built-ins (O(window) only where
    mathematically unavoidable, for example the max/min in Donchian Channels,
-   which use monotonic deques).
+   which use monotonic deques). Bollinger Bands recompute their window's
+   deviation in O(window) when a bar closes, because every O(1) method loses
+   precision (see its formula page). Updating the forming bar stays O(1).
 
 ## 2. Model
 

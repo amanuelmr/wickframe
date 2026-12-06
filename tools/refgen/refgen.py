@@ -86,6 +86,17 @@ def hma(p, bars):
     return {"hma": plain_wma(diff, int(math.floor(math.sqrt(n) + 0.5)))}
 
 
+def bbands(p, bars):
+    # Per window, as TA-Lib's running sums drift like SMA's.
+    x, n, k = source(p["source"], *bars), p["length"], p["mult"]
+    bands = [np.full(len(x), np.nan) for _ in range(3)]
+    for i in range(n - 1, len(x)):
+        window = talib.BBANDS(x[i - n + 1 : i + 1], timeperiod=n, nbdevup=k, nbdevdn=k, matype=0)
+        for band, values in zip(bands, window):
+            band[i] = values[-1]
+    return dict(zip(["upper", "middle", "lower"], bands))
+
+
 def ema(p, bars):
     return {"ema": talib.EMA(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -144,6 +155,11 @@ CASES = {
         {"length": 2, "source": "close"},
         {"length": 9, "source": "close"},
         {"length": 220, "source": "hlc3"},
+    ]),
+    "bbands": (bbands, [
+        {"length": 2, "mult": 1, "source": "close"},
+        {"length": 20, "mult": 2, "source": "close"},
+        {"length": 200, "mult": 2.5, "source": "hlc3"},
     ]),
 }
 
