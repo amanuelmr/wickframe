@@ -35,6 +35,7 @@ func builtins() *Registry {
 	r.register(temaDescriptor, newTEMA)
 	r.register(hmaDescriptor, newHMA)
 	r.register(bbandsDescriptor, newBBands)
+	r.register(atrDescriptor, newATR)
 	return r
 }
 
