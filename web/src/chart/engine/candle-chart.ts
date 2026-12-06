@@ -2,7 +2,9 @@
 
 import {
   CandlestickSeries,
+  ColorType,
   createChart,
+  type IPriceLine,
   type ISeriesApi,
   LineSeries,
   type UTCTimestamp,
@@ -46,6 +48,53 @@ export interface CandleChart {
 
 const palette = ['#2962ff', '#f57c00', '#9c27b0', '#00897b', '#d81b60'];
 
+/**
+ * The chart's colours, read from the design tokens (src/ui/tokens.css) so the chart always
+ * matches the UI theme. The fallbacks are the light tokens, for environments without styles.
+ */
+export function chartTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  const up = token('--chart-up', '#12945c');
+  const down = token('--chart-down', '#d64541');
+  const grid = token('--chart-grid', '#efefec');
+  const text = token('--chart-text', '#585f67');
+  return {
+    chart: {
+      layout: {
+        background: { type: ColorType.Solid, color: token('--chart-background', '#ffffff') },
+        textColor: text,
+        fontFamily: token('--font-ui', 'system-ui, sans-serif'),
+      },
+      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+    },
+    candles: {
+      upColor: up,
+      downColor: down,
+      borderUpColor: up,
+      borderDownColor: down,
+      wickUpColor: up,
+      wickDownColor: down,
+    },
+    level: text,
+  };
+}
+
+/** Calls onChange whenever the theme or up/down palette changes; returns a stop function. */
+function watchTheme(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'data-palette'],
+  });
+  const dark = window.matchMedia?.('(prefers-color-scheme: dark)');
+  dark?.addEventListener('change', onChange);
+  return () => {
+    observer.disconnect();
+    dark?.removeEventListener('change', onChange);
+  };
+}
+
 const time = (t: number) => (t / 1000) as UTCTimestamp;
 
 const toLW = (b: Bar) => ({ time: time(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
@@ -57,8 +106,14 @@ const toLine = (p: IndicatorPoint, output: string) => {
 };
 
 export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] = []): CandleChart {
-  const chart = createChart(el, { autoSize: true, timeScale: { timeVisible: true } });
-  const series = chart.addSeries(CandlestickSeries);
+  let colours = chartTheme();
+  const chart = createChart(el, {
+    ...colours.chart,
+    autoSize: true,
+    timeScale: { timeVisible: true },
+  });
+  const series = chart.addSeries(CandlestickSeries, colours.candles);
+  const levels: IPriceLine[] = [];
   const lines = new Map<string, { output: string; series: ISeriesApi<'Line'> }[]>();
   let panes = 1;
   let colors = 0;
@@ -86,17 +141,24 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
     if (range)
       outputs[0]?.series.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.05 } });
     for (const price of ind.levels) {
-      outputs[0]?.series.createPriceLine({
+      const level = outputs[0]?.series.createPriceLine({
         price,
-        color: '#787b86',
+        color: colours.level,
         lineStyle: 2,
         axisLabelVisible: true,
       });
+      if (level) levels.push(level);
     }
     lines.set(ind.key, outputs);
   }
   // The candles keep most of the height.
   chart.panes()[0]?.setStretchFactor(3);
+  const unwatch = watchTheme(() => {
+    colours = chartTheme();
+    chart.applyOptions(colours.chart);
+    series.applyOptions(colours.candles);
+    for (const level of levels) level.applyOptions({ color: colours.level });
+  });
   return {
     setData: (bars) => series.setData(bars.map(toLW)),
     update: (b, historical) => series.update(toLW(b), historical),
@@ -109,6 +171,9 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
       for (const { output, series } of lines.get(key) ?? [])
         series.update(toLine(point, output), historical);
     },
-    destroy: () => chart.remove(),
+    destroy: () => {
+      unwatch();
+      chart.remove();
+    },
   };
 }
