@@ -76,6 +76,8 @@ make dev ARGS="--sources fake,binance"
 | `--sources` | `fake` | Market data sources: `fake`, `binance`, `kraken`, `coinbase` |
 | `--public-url` | none | URL browsers use to reach the server; required for any `--addr` other than loopback |
 
+Turning a source on means its terms of use apply to you; `GET /api/v1/sources` links each one.
+
 The server only answers requests for its own host name. Behind a reverse proxy,
 the proxy must pass the browser's `Host` header; see
 [Reverse proxy](docs/architecture/13-deployment.md#41-reverse-proxy).

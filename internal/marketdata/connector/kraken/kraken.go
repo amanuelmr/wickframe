@@ -11,6 +11,11 @@
 //   - https://docs.kraken.com/api/docs/websocket-v2/ohlc
 //   - https://docs.kraken.com/api/docs/websocket-v2/heartbeat
 //   - https://docs.kraken.com/exchange/guides/websockets/introduction
+//
+// Kraken's Global Terms (https://www.kraken.com/legal/global-terms, last
+// updated 2026-12-02) say in §9 that users will not "develop any third-party
+// applications that interact with Our Content without our prior written
+// consent", so the source is off unless the user turns it on.
 package kraken
 
 import (
