@@ -59,6 +59,7 @@ export function chartTheme() {
   const down = token('--chart-down', '#d64541');
   const grid = token('--chart-grid', '#efefec');
   const text = token('--chart-text', '#585f67');
+  const border = token('--border', '#dedfdb');
   return {
     chart: {
       layout: {
@@ -67,6 +68,8 @@ export function chartTheme() {
         fontFamily: token('--font-ui', 'system-ui, sans-serif'),
       },
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+      rightPriceScale: { borderColor: border },
+      timeScale: { borderColor: border },
     },
     candles: {
       upColor: up,
@@ -110,7 +113,7 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
   const chart = createChart(el, {
     ...colours.chart,
     autoSize: true,
-    timeScale: { timeVisible: true },
+    timeScale: { ...colours.chart.timeScale, timeVisible: true },
   });
   const series = chart.addSeries(CandlestickSeries, colours.candles);
   const levels: IPriceLine[] = [];
