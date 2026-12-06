@@ -48,6 +48,7 @@ func TestConformance(t *testing.T) {
 			return c
 		},
 		History: marketdata.HistoryRequest{Symbol: "DEMO", TF: marketdata.TF1m, From: t0, To: t0 + 5*60_000},
+		Empty:   marketdata.HistoryRequest{Symbol: "DEMO", TF: marketdata.TF1m, From: t0 - 5*60_000, To: t0},
 		Stream:  demo,
 	})
 }

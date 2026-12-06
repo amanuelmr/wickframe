@@ -139,6 +139,7 @@ type streamScript struct {
 	streams []string         // names the client must subscribe to, in order
 	reply   func(id int) any // answer to each SUBSCRIBE; nil acknowledges it
 	then    [][]byte         // sent once every stream is subscribed
+	drop    bool             // close the connection after then
 }
 
 type subscribeCall struct {
@@ -200,6 +201,9 @@ func streamServer(t *testing.T, sc streamScript) (string, func() []subscribeCall
 				return
 			}
 		}
+		if sc.drop {
+			return
+		}
 		_, _, _ = c.Read(r.Context())
 	}))
 	t.Cleanup(srv.Close)
@@ -225,7 +229,12 @@ func TestConformance(t *testing.T) {
 		},
 		// 2100 bars take three requests of at most 1000.
 		History: marketdata.HistoryRequest{Symbol: "BTCUSDT", TF: marketdata.TF1m, From: t0, To: t0 + 2100*minute},
+		Empty:   marketdata.HistoryRequest{Symbol: "BTCUSDT", TF: marketdata.TF1m, From: t0 - 100*minute, To: t0},
 		Stream:  btc1m,
+		Dropped: func(t *testing.T) marketdata.Connector {
+			url, _ := streamServer(t, streamScript{streams: []string{"btcusdt@kline_1m"}, then: fixtureLines(t)[:1], drop: true})
+			return newConnector(&source{}, time.UnixMilli(t0), url)
+		},
 	})
 }
 
