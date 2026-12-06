@@ -74,6 +74,7 @@ func TestSettle(t *testing.T) {
 		{"atr", map[string]any{"length": 14}, 1.0 / 14, 1, 373},
 		{"keltner", map[string]any{"length": 20}, 2.0 / 21, 1, 277}, // the EMA settles last
 		{"keltner", map[string]any{"length": 2, "atrLength": 14}, 1.0 / 14, 1, 373},
+		{"donchian", map[string]any{"length": 20}, 0, 0, 0},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(tt.params)
