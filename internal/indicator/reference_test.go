@@ -29,7 +29,7 @@ type reference struct {
 	values []float64
 }
 
-func TestBuiltins_FRIND02_MatchTALib(t *testing.T) {
+func TestBuiltins_FRIND02_MatchTheirReference(t *testing.T) {
 	t.Parallel()
 	for _, d := range indicator.Builtins.Descriptors() {
 		t.Run(d.ID, func(t *testing.T) {
@@ -44,26 +44,26 @@ func TestBuiltins_FRIND02_MatchTALib(t *testing.T) {
 					}
 					p, _ := d.Resolve(ref.params)
 					if lead := leadingNaN(ref.values); ind.WarmUp() != lead || d.WarmUp(p) != lead {
-						t.Fatalf("%s %v: WarmUp() = %d and the descriptor's %d, TA-Lib has %d values missing",
+						t.Fatalf("%s %v: WarmUp() = %d and the descriptor's %d, the reference has %d values missing",
 							ds, ref.params, ind.WarmUp(), d.WarmUp(p), lead)
 					}
 					for i, b := range bars {
 						got, want := ind.Close(b)[ref.output], ref.values[i]
 						if math.IsNaN(got) != math.IsNaN(want) {
-							t.Fatalf("%s %v bar %d: got %v, TA-Lib %v", ds, ref.params, i, got, want)
+							t.Fatalf("%s %v bar %d: got %v, reference %v", ds, ref.params, i, got, want)
 						}
 						if math.IsNaN(want) {
 							continue
 						}
 						scale := toleranceScale(d, b)
 						if !within(got, want, scale) {
-							t.Fatalf("%s %v bar %d: got %.17g, TA-Lib %.17g", ds, ref.params, i, got, want)
+							t.Fatalf("%s %v bar %d: got %.17g, reference %.17g", ds, ref.params, i, got, want)
 						}
 						worst = max(worst, math.Abs(got-want)/max(scale, math.Abs(want)))
 					}
 				}
 			}
-			t.Logf("largest relative error against TA-Lib: %.3g", worst)
+			t.Logf("largest relative error against the reference: %.3g", worst)
 		})
 	}
 }
