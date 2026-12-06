@@ -128,7 +128,9 @@ re-verify them when implemented, because sources change their limits.
   headers). Every request reserves its weight before sending.
 * **Back-off on limit responses:** honour `Retry-After`; otherwise exponential
   backoff with full jitter (base 1 s, cap 5 min). A limit response pauses *all*
-  requests to that host, not just the one that failed.
+  requests to that host, not just the one that failed. A firewall block (an
+  HTTP 403, such as Binance's WAF limit) also pauses the host, for its
+  `Retry-After` or a minute, and fails the request as transient.
 * **Connection budget:** connection attempts are themselves rate-limited per
   source (respecting caps such as Binance's 300 per 5 min and Kraken's attempt
   limits).

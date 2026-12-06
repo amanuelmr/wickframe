@@ -308,6 +308,26 @@ func TestA418StopsEveryRequestUntilTheBanEnds(t *testing.T) {
 	})
 }
 
+func TestA403PausesEveryRequestToTheHost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		src := &source{bars: 10}
+		src.queue(http.StatusForbidden, "", "")
+		c := binance.New(binance.Options{HTTPClient: &http.Client{Transport: src}, Clock: later{}})
+		req := marketdata.HistoryRequest{Symbol: "BTCUSDT", TF: marketdata.TF1m, From: t0, To: t0 + 10*minute}
+
+		if _, err := c.History(t.Context(), req); err == nil || errors.Is(err, marketdata.ErrRefused) {
+			t.Fatalf("History = %v, want an error to retry", err)
+		}
+		start := time.Now()
+		if got, err := c.History(t.Context(), req); err != nil || len(got) != 10 {
+			t.Fatalf("History after the block = %d bars, %v", len(got), err)
+		}
+		if waited := time.Since(start); waited != time.Minute {
+			t.Errorf("the next request waited %v, want a minute", waited)
+		}
+	})
+}
+
 func TestUsedWeightHeaderHoldsTheNextRequestBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute + 10*time.Second)))

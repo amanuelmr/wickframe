@@ -131,6 +131,8 @@ const (
 	// The full exchangeInfo is about 7 MB without permission sets.
 	maxExchangeInfoSize = 32 << 20
 	defaultBan          = 2 * time.Minute // Binance's shortest ban
+	// Binance does not say how long a WAF block lasts.
+	wafPause = time.Minute
 )
 
 var limitBackoff = retry.Backoff{Base: time.Second, Max: 5 * time.Minute}
@@ -228,8 +230,8 @@ func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 }
 
 // get sends a weighted GET to the REST host. A 429 pauses every request to
-// the host for its Retry-After, then this one is sent again; a 418 refuses
-// every request until the ban ends.
+// the host for its Retry-After, then this one is sent again; a 403 pauses them
+// and fails; a 418 refuses every request until the ban ends.
 func (c *Connector) get(ctx context.Context, path string, q url.Values, weight int, maxSize int64) ([]byte, error) {
 	for attempt := 1; ; attempt++ {
 		if err := c.weight.Reserve(ctx, weight); err != nil {
@@ -263,7 +265,10 @@ func (c *Connector) get(ctx context.Context, path string, q url.Values, weight i
 			c.weight.Ban(retryAfter(res, defaultBan))
 			return nil, fmt.Errorf("%w: %s", marketdata.ErrBanned, apiError(body))
 		// A WAF block, which may be a rate limit, passes; so may a timeout.
-		case http.StatusForbidden, http.StatusRequestTimeout:
+		case http.StatusForbidden:
+			c.weight.Pause(retryAfter(res, wafPause))
+			return nil, fmt.Errorf("HTTP %d: %s", res.StatusCode, apiError(body))
+		case http.StatusRequestTimeout:
 			return nil, fmt.Errorf("HTTP %d: %s", res.StatusCode, apiError(body))
 		default:
 			if res.StatusCode >= 400 && res.StatusCode < 500 {
