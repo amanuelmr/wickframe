@@ -11,6 +11,7 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/binance"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/coinbase"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/kraken"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
@@ -32,8 +33,10 @@ func newConnector(slug string, clk clock.Clock, limiters *marketdata.HostLimiter
 		return binance.New(binance.Options{Clock: clk, Limiters: limiters}), nil
 	case "kraken":
 		return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}), nil
+	case "coinbase":
+		return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}), nil
 	}
-	return nil, fmt.Errorf("unknown source %q: the sources are fake, binance and kraken", slug)
+	return nil, fmt.Errorf("unknown source %q: the sources are fake, binance, kraken and coinbase", slug)
 }
 
 // syncCatalogue syncs a source's catalogue and logs the outcome. A failure

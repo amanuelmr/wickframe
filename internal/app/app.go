@@ -34,7 +34,7 @@ const shutdownTimeout = 30 * time.Second
 // Options configure Run.
 type Options struct {
 	DataDir string
-	Sources []string // the connectors to enable, by slug: fake, binance, kraken
+	Sources []string // the connectors to enable, by slug: fake, binance, kraken, coinbase
 	// PublicURL is where browsers reach the server, such as
 	// "https://charts.example.com"; empty for personal mode on loopback.
 	PublicURL string
