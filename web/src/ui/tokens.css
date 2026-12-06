@@ -1,0 +1,183 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*
+ * Wickframe design tokens (docs/design/brand.md).
+ * Imported once from styles.css.
+ *
+ * - One source of truth: Tailwind 4 reads these through @theme inline; the chart engine reads
+ *   the --chart-* variables with getComputedStyle (10-frontend §6).
+ * - Light and dark via [data-theme]; the OS preference applies until the user chooses.
+ * - Up/down conventions via [data-palette]: default green-up, "east-asia" red-up, "cvd"
+ *   blue/orange for colour-vision deficiency.
+ * - Black and white: there is no brand hue, and the accent is the text colour.
+ * - Every text/background pair here passes WCAG 2.2 AA; `pnpm check:contrast` proves it.
+ *   Run it after any colour change.
+ */
+
+/* ---------- light (default) ---------- */
+:root {
+  color-scheme: light;
+
+  --background: #f6f6f4;
+  --surface: #ffffff;
+  --surface-raised: #fbfbfa;
+  --border: #dedfdb;
+  --border-strong: #c4c6c1;
+  --foreground: #16181b;
+  --muted-foreground: #585f67;
+  --accent: #16181b; /* the ink itself: focus ring, active tool, primary action */
+  --accent-foreground: #ffffff;
+  --warning: #8a6000; /* yellow-brown, apart from the cvd orange; always with an icon */
+  --danger: #b42318;
+
+  --up: #0b7a4b;
+  --down: #c0312f;
+  --flat: #585f67;
+
+  --chart-background: #ffffff;
+  --chart-text: #585f67;
+  --chart-grid: #efefec;
+  --chart-up: #12945c;
+  --chart-down: #d64541;
+  --chart-up-muted: rgb(18 148 92 / 0.35);
+  --chart-down-muted: rgb(214 69 65 / 0.35);
+
+  --radius: 4px; /* small radii read as a tool, not a landing page */
+  --font-ui: "IBM Plex Sans", system-ui, sans-serif; /* fonts.css */
+  --font-code: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* ---------- dark ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #0e1013;
+  --surface: #14171b;
+  --surface-raised: #1a1e23;
+  --border: #252a30;
+  --border-strong: #353b43;
+  --foreground: #e4e6e9;
+  --muted-foreground: #959ea8;
+  --accent: #e4e6e9;
+  --accent-foreground: #16181b;
+  --warning: #ecbd3a;
+  --danger: #f2706a;
+
+  --up: #34c17f;
+  --down: #f2706a;
+  --flat: #959ea8;
+
+  --chart-background: #14171b;
+  --chart-text: #959ea8;
+  --chart-grid: #1d2126;
+  --chart-up: #2fb67c;
+  --chart-down: #ef5b5b;
+  --chart-up-muted: rgb(47 182 124 / 0.35);
+  --chart-down-muted: rgb(239 91 91 / 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --background: #0e1013;
+    --surface: #14171b;
+    --surface-raised: #1a1e23;
+    --border: #252a30;
+    --border-strong: #353b43;
+    --foreground: #e4e6e9;
+    --muted-foreground: #959ea8;
+    --accent: #e4e6e9;
+    --accent-foreground: #16181b;
+    --warning: #ecbd3a;
+    --danger: #f2706a;
+    --up: #34c17f;
+    --down: #f2706a;
+    --flat: #959ea8;
+    --chart-background: #14171b;
+    --chart-text: #959ea8;
+    --chart-grid: #1d2126;
+    --chart-up: #2fb67c;
+    --chart-down: #ef5b5b;
+    --chart-up-muted: rgb(47 182 124 / 0.35);
+    --chart-down-muted: rgb(239 91 91 / 0.35);
+  }
+}
+
+/* ---------- up/down conventions (user setting) ---------- */
+:root[data-palette="east-asia"] {
+  --up: #c0312f;
+  --down: #0b7a4b;
+  --chart-up: #d64541;
+  --chart-down: #12945c;
+  --chart-up-muted: rgb(214 69 65 / 0.35);
+  --chart-down-muted: rgb(18 148 92 / 0.35);
+}
+:root[data-theme="dark"][data-palette="east-asia"] {
+  --up: #f2706a;
+  --down: #34c17f;
+  --chart-up: #ef5b5b;
+  --chart-down: #2fb67c;
+  --chart-up-muted: rgb(239 91 91 / 0.35);
+  --chart-down-muted: rgb(47 182 124 / 0.35);
+}
+:root[data-palette="cvd"] {
+  --up: #1d64b0;
+  --down: #a85200;
+  --chart-up: #2a78c8;
+  --chart-down: #d0731c;
+  --chart-up-muted: rgb(42 120 200 / 0.35);
+  --chart-down-muted: rgb(208 115 28 / 0.35);
+}
+:root[data-theme="dark"][data-palette="cvd"] {
+  --up: #6aa9ef;
+  --down: #f0a35a;
+  --chart-up: #4f95e0;
+  --chart-down: #e98c35;
+  --chart-up-muted: rgb(79 149 224 / 0.35);
+  --chart-down-muted: rgb(233 140 53 / 0.35);
+}
+
+/* ---------- Tailwind 4 bridge ---------- */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-flat: var(--flat);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --font-sans: var(
+    --font-ui
+  ); /* distinct source names: var(--font-sans) here would be self-referential */
+  --font-mono: var(--font-code);
+  --text-xs: 0.6875rem; /* 11px: table headers, axis-adjacent labels */
+  --text-sm: 0.75rem; /* 12px: dense table cells */
+  --text-base: 0.8125rem; /* 13px: default UI text in the workspace */
+}
+
+/* Numbers never jitter: tabular figures everywhere numbers live. */
+.num,
+td,
+[data-numeric] {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every component */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win over every component */
+    transition-duration: 0.01ms !important;
+  }
+}
