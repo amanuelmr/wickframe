@@ -7,7 +7,7 @@ neither Python nor TA-Lib.
 | Step | Writes |
 |---|---|
 | `datagen` (Go) | `datasets/<name>.csv`: 5,000 one-minute bars per dataset, `t,o,h,l,c,v`, seeded random walks with no real market data |
-| `refgen.py` (Python, TA-Lib) | `expected/<indicator>/<dataset>.csv`: what TA-Lib computes from each dataset |
+| `refgen.py` (Python, TA-Lib) | `expected/<indicator>/<dataset>.csv`: what TA-Lib computes from each dataset, or for an indicator TA-Lib lacks, what its documented formula gives |
 
 | Dataset | What it exercises |
 |---|---|
@@ -35,11 +35,17 @@ is set to 0, so the EMA and RSI seeds are the simple averages in 06 §3.1.
 regenerate the datasets only when you mean to change them, then rerun
 `refgen.py`.
 
+Indicators TA-Lib doesn't have (`FORMULAS` in `refgen.py`) get their expected
+values from the formula on their page in `internal/indicator/docs/`, written
+out plainly in Python with exactly rounded sums (`math.fsum`). Only the source
+averages (`hl2`, `hlc3`, `ohlc4`) come from TA-Lib. Their files say so in the
+first line.
+
 ## Expected-output format
 
 One column per case, headed `<params as a query string>/<output id>`, for
 example `length=14&source=close/rsi`. There is one row per dataset bar, and a
-cell is empty where TA-Lib gives no value. The Go tests build each case through
+cell is empty where the reference gives no value. The Go tests build each case through
 the registry, so adding an indicator means adding its cases to `CASES` in
 `refgen.py` and regenerating.
 

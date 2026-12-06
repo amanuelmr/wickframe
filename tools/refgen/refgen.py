@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Computes the expected indicator outputs for testdata/indicators with TA-Lib.
+"""Computes the expected indicator outputs for testdata/indicators.
 
 Reads every datasets/<name>.csv and writes expected/<indicator>/<name>.csv: one
 column per case, headed "<params as a query string>/<output id>", one row per
-dataset bar, empty where TA-Lib has no value. Nothing here uses Wickframe's
-own code.
+dataset bar, empty where the reference has no value. The reference is TA-Lib
+where it has the indicator, and otherwise the documented formula, written out
+here. Nothing here uses Wickframe's own code.
 """
 
 import csv
@@ -19,7 +20,7 @@ import talib
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "indicators"
 
 
-def source(name, o, h, l, c):
+def source(name, o, h, l, c, v):
     """The source price, computed with TA-Lib where it is an average."""
     return {
         "close": c,
@@ -50,6 +51,19 @@ def sma(p, bars):
 def wma(p, bars):
     # TA-Lib's running sums drift like SMA's.
     return {"wma": per_window(talib.WMA, source(p["source"], *bars), p["length"])}
+
+
+def vwma(p, bars):
+    # Not in TA-Lib: the sum of price times volume over the window, divided by
+    # the window's volume, each sum exactly rounded.
+    x, v, n = source(p["source"], *bars), bars[4], p["length"]
+    out = np.full(len(x), np.nan)
+    for i in range(n - 1, len(x)):
+        w = slice(i - n + 1, i + 1)
+        volume = math.fsum(v[w])
+        if volume > 0:
+            out[i] = math.fsum(x[w] * v[w]) / volume
+    return {"vwma": out}
 
 
 def ema(p, bars):
@@ -83,13 +97,21 @@ CASES = {
         {"length": 20, "source": "close"},
         {"length": 200, "source": "hlc3"},
     ]),
+    "vwma": (vwma, [
+        {"length": 1, "source": "close"},
+        {"length": 20, "source": "close"},
+        {"length": 200, "source": "hlc3"},
+    ]),
 }
+
+# The indicators TA-Lib does not have, whose reference is their formula above.
+FORMULAS = {"vwma"}
 
 
 def read(path):
     with path.open(newline="") as f:
         rows = list(csv.DictReader(f))
-    return tuple(np.array([float(r[k]) for r in rows]) for k in "ohlc")
+    return tuple(np.array([float(r[k]) for r in rows]) for k in "ohlcv")
 
 
 def cell(x):
@@ -98,10 +120,14 @@ def cell(x):
 
 def main():
     talib.set_unstable_period("ALL", 0)
-    header = (
+    talib_header = (
         f"# TA-Lib {talib.__ta_version__.decode().split()[0]} through "
         f"ta-lib-python {talib.__version__}, unstable periods 0; "
         "written by tools/refgen/refgen.py"
+    )
+    formula_header = (
+        "# The documented formula, written out in tools/refgen/refgen.py "
+        "(source averages from TA-Lib); no Wickframe code"
     )
     for path in sorted((ROOT / "datasets").glob("*.csv")):
         bars = read(path)
@@ -115,7 +141,7 @@ def main():
             dest = ROOT / "expected" / ind / path.name
             dest.parent.mkdir(parents=True, exist_ok=True)
             with dest.open("w", newline="") as f:
-                f.write(header + "\n")
+                f.write((formula_header if ind in FORMULAS else talib_header) + "\n")
                 w = csv.writer(f, lineterminator="\n")
                 w.writerow(names)
                 for row in zip(*cols):
