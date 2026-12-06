@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 )
@@ -33,7 +34,7 @@ func TestTheCatalogueListsParamsInOrderWithTheirSchema(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Indicators) != 3 {
+	if len(got.Indicators) != len(indicator.Builtins.Descriptors()) {
 		t.Fatalf("got %d indicators: %s", len(got.Indicators), rec.Body)
 	}
 	rsi := got.Indicators[2]

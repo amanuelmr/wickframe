@@ -32,15 +32,24 @@ def source(name, o, h, l, c):
     }[name]
 
 
-def sma(p, bars):
-    # TA-Lib's running total keeps the rounding error of every price that has
-    # left the window, up to 4e-5 relative on the extreme dataset, so each
-    # value is TA-Lib's SMA of its window alone.
-    x, n = source(p["source"], *bars), p["length"]
+def per_window(fn, x, n, **kw):
+    """fn's last value for each window of n values, computed on that window
+    alone, so no running total carries error from values that have left it."""
     out = np.full(len(x), np.nan)
     for i in range(n - 1, len(x)):
-        out[i] = talib.SMA(x[i - n + 1 : i + 1], timeperiod=n)[-1]
-    return {"sma": out}
+        out[i] = fn(x[i - n + 1 : i + 1], timeperiod=n, **kw)[-1]
+    return out
+
+
+def sma(p, bars):
+    # TA-Lib's running total keeps the rounding error of every price that has
+    # left the window, up to 4e-5 relative on the extreme dataset.
+    return {"sma": per_window(talib.SMA, source(p["source"], *bars), p["length"])}
+
+
+def wma(p, bars):
+    # TA-Lib's running sums drift like SMA's.
+    return {"wma": per_window(talib.WMA, source(p["source"], *bars), p["length"])}
 
 
 def ema(p, bars):
@@ -68,6 +77,11 @@ CASES = {
         {"length": 2, "source": "close"},
         {"length": 14, "source": "close"},
         {"length": 100, "source": "hl2"},
+    ]),
+    "wma": (wma, [
+        {"length": 1, "source": "close"},
+        {"length": 20, "source": "close"},
+        {"length": 200, "source": "hlc3"},
     ]),
 }
 
