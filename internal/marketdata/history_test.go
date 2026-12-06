@@ -37,6 +37,7 @@ type source struct {
 	requests []marketdata.Range
 	fail     error
 	block    chan struct{}
+	quiet    []int64 // bars without trades, which the source leaves out
 }
 
 func (s *source) connector() *stubConnector {
@@ -53,6 +54,9 @@ func (s *source) connector() *stubConnector {
 		var out []marketdata.Candle
 		first := listT + max(0, (req.From-listT+minute-1)/minute)*minute // the first aligned open at or after From
 		for t := first; t < req.To && t+minute <= now.UnixMilli(); t += minute {
+			if slices.Contains(s.quiet, (t-listT)/minute) {
+				continue
+			}
 			out = append(out, marketdata.Candle{TF: req.TF, T: t, O: 1, H: 1, L: 1, C: 1})
 		}
 		return out, nil
@@ -123,6 +127,31 @@ func TestHistoryRecordsAPeriodWithoutBarsAsCovered(t *testing.T) {
 	}
 	if len(src.requests) != 1 {
 		t.Errorf("sent %d requests, want 1: the empty period before the first bar is covered", len(src.requests))
+	}
+}
+
+func TestHistoryFetchesFurtherBackWhenASourceLeavesOutBars(t *testing.T) {
+	store, src := newMemStore(), &source{quiet: []int64{995}}
+	h := newHistory(store, src)
+	got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(slices.Concat(span(989, 994), span(996, 999)), times(got)); diff != "" {
+		t.Errorf("bars (-want +got):\n%s", diff)
+	}
+	end := listT + 1000*minute
+	if diff := cmp.Diff([]marketdata.Range{{From: end - 10*minute, To: end}, {From: end - 20*minute, To: end - 10*minute}}, src.requests); diff != "" {
+		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+
+	// A window with no bars ends the search, as before the first bar.
+	src.requests = nil
+	if got, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 2000); err != nil || len(got) != 999 {
+		t.Fatalf("Candles = %d bars, %v; want the source's 999", len(got), err)
+	}
+	if diff := cmp.Diff([]marketdata.Range{{From: end - 2000*minute, To: end - 20*minute}, {From: end - 4000*minute, To: end - 2000*minute}}, src.requests); diff != "" {
+		t.Errorf("requests (-want +got):\n%s", diff)
 	}
 }
 

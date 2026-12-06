@@ -5,6 +5,7 @@ package marketdata
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -50,28 +51,38 @@ func NewHistory(candles CandleRepository, coverage CoverageRepository, clk clock
 // is a *SourceError.
 func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Range, limit int) ([]Candle, error) {
 	s := Series{InstrumentID: in.ID, TF: tf}
-	if c := h.connectors[in.Source]; c != nil {
-		// Bars opening before the forming bar have closed.
-		end := min(r.To, barOpen(h.clk.Now(), tf).UnixMilli())
-		if end > r.From {
+	c := h.connectors[in.Source]
+	// Bars opening before the forming bar have closed.
+	end := min(r.To, barOpen(h.clk.Now(), tf).UnixMilli())
+	for {
+		window := Range{From: end, To: end}
+		if c != nil && end > r.From {
 			last := barOpen(time.UnixMilli(end-1), tf)
-			window := Range{From: max(r.From, barsBefore(last, tf, limit-1).UnixMilli()), To: end}
+			window.From = max(r.From, barsBefore(last, tf, limit-1).UnixMilli())
 			// Older bars are gone from the source, not missing from the market.
 			if oldest, ok := oldestOpen(c.Info(), tf, h.clk.Now()); ok {
 				window.From = max(window.From, min(oldest, end))
 			}
+		}
+		if window.From < end {
 			if err := h.once(ctx, s, func(ctx context.Context) error {
 				return h.fill(ctx, c, in, tf, window)
 			}); err != nil {
 				return nil, err
 			}
 		}
+		cs, err := h.candles.Candles(ctx, CandleRange{InstrumentID: in.ID, TF: tf, From: r.From, To: r.To, Limit: limit})
+		if err != nil {
+			return nil, fmt.Errorf("history %s: %w", in.Key(), err)
+		}
+		// A source without bars for periods without trades leaves a window
+		// short; the one before it is fetched too, unless this one was empty,
+		// as before the source's first bar.
+		if len(cs) >= limit || window.From == end || !slices.ContainsFunc(cs, func(c Candle) bool { return c.T >= window.From && c.T < end }) {
+			return cs, nil
+		}
+		end = window.From
 	}
-	cs, err := h.candles.Candles(ctx, CandleRange{InstrumentID: in.ID, TF: tf, From: r.From, To: r.To, Limit: limit})
-	if err != nil {
-		return nil, fmt.Errorf("history %s: %w", in.Key(), err)
-	}
-	return cs, nil
 }
 
 // once runs fill after any fill of the same series already in flight, so

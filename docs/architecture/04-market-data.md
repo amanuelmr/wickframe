@@ -216,7 +216,10 @@ When a chart requests `(instrument, tf, from, to)`:
    timeframe and aggregating), paginated, oldest first, through the limiter.
    Concurrent requests for the same range are **de-duplicated** (single-flight).
 4. **Upsert and extend coverage.** Sparse periods with no bars from the source are
-   recorded as covered (empty), not as gaps.
+   recorded as covered (empty), not as gaps. A page the fetched range leaves
+   short, because the source has no bar for a period without trades, fetches
+   the range before it too, until the page is full or a range has no bars at
+   all, as before the instrument listed.
 5. **Return** the merged result.
 
 Depth limits: a source's history depth (`Limits.HistoryDepth`, for example Kraken's 720 bars) is reported
