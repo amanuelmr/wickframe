@@ -484,25 +484,39 @@ func TestRecursiveIndicatorsAgreeWhereverTheComputationStarts(t *testing.T) {
 	all := joinedDataset(t, "normal")
 	for _, tt := range []struct {
 		id         string
-		length     int
+		params     map[string]any
 		fixedRange bool
-	}{{"ema", 50, false}, {"rsi", 14, true}} {
+	}{
+		{"ema", map[string]any{"length": 50}, false},
+		{"rsi", map[string]any{"length": 14}, true},
+		{"dema", map[string]any{"length": 50}, false},
+		{"tema", map[string]any{"length": 50}, false},
+		{"atr", map[string]any{"length": 14}, false},
+		{"keltner", nil, false},
+	} {
 		t.Run(tt.id, func(t *testing.T) {
 			r := newRig(t, all, nil)
-			h := r.acquire(tt.id, map[string]any{"length": tt.length})
+			h := r.acquire(tt.id, tt.params)
 			if _, ok := h.Value(t.Context(), update(all[len(all)-1], true)); !ok {
 				t.Fatal("the series did not load")
 			}
 			d := h.Descriptor()
-			p, _ := d.Resolve(map[string]any{"length": tt.length})
+			p, _ := d.Resolve(tt.params)
 			lead := d.WarmUp(p) + d.Settle(p)
 			ringStart := len(all) - cache.RingSize - lead
-			from0 := replay(t, tt.id, tt.length, all)
+			ind, err := indicator.Builtins.New(tt.id, tt.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			from0 := make([]indicator.Output, len(all))
+			for i, b := range all {
+				from0[i] = ind.Close(b)
+			}
 			// page returns the newest limit bars before bar to, as a chart
 			// paging back through history asks for them.
 			page := func(to, limit int) {
 				t.Helper()
-				bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, tt.id, map[string]any{"length": tt.length},
+				bars, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, tt.id, tt.params,
 					marketdata.Range{From: 0, To: all[to].T}, limit)
 				if err != nil || len(bars) != limit {
 					t.Fatalf("page before bar %d: %d bars, %v", to, len(bars), err)
@@ -513,9 +527,11 @@ func TestRecursiveIndicatorsAgreeWhereverTheComputationStarts(t *testing.T) {
 					if tt.fixedRange {
 						scale = 1
 					}
-					got, want := o[0], from0[i][0]
-					if math.IsNaN(got) != math.IsNaN(want) || math.Abs(got-want) > 1e-9*max(scale, math.Abs(want)) {
-						t.Fatalf("page of %d before bar %d: bar %d is %.17g, from bar 0 %.17g", limit, to, i, got, want)
+					for j := range d.Outputs {
+						got, want := o[j], from0[i][j]
+						if math.IsNaN(got) != math.IsNaN(want) || math.Abs(got-want) > 1e-9*max(scale, math.Abs(want)) {
+							t.Fatalf("page of %d before bar %d: bar %d output %d is %.17g, from bar 0 %.17g", limit, to, i, j, got, want)
+						}
 					}
 				}
 			}
