@@ -305,3 +305,29 @@ func TestHistoryFetchesAHoleBetweenCoveredAndLiveBars(t *testing.T) {
 		}
 	})
 }
+
+func TestHistoryAsksForNothingOlderThanTheSourcesDepth(t *testing.T) {
+	for _, tt := range []struct {
+		tf   marketdata.Timeframe
+		want marketdata.Range
+	}{
+		// The source keeps 10 bars, the forming 1000 and 991 to 999.
+		{marketdata.TF1m, marketdata.Range{From: listT + 991*minute, To: listT + 1000*minute}},
+		// The 3m bar opening at 990 lacks a minute, so the oldest whole one opens at 993.
+		{marketdata.TF3m, marketdata.Range{From: listT + 993*minute, To: listT + 999*minute}},
+	} {
+		store, src := newMemStore(), &source{}
+		c := src.connector()
+		c.depth, c.native = 10, []marketdata.Timeframe{marketdata.TF1m}
+		h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": marketdata.Derive(c, clock.NewFake(now))})
+		if _, err := h.Candles(t.Context(), aaa, tt.tf, all, 100); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]marketdata.Range{tt.want}, src.requests); diff != "" {
+			t.Errorf("%v requests (-want +got):\n%s", tt.tf, diff)
+		}
+		if cov, _ := store.Coverage(t.Context(), marketdata.Series{InstrumentID: aaa.ID, TF: tt.tf}, all); len(cov) != 1 || cov[0].From != tt.want.From {
+			t.Errorf("%v coverage = %+v, want none before %d", tt.tf, cov, tt.want.From)
+		}
+	}
+}
