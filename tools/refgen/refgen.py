@@ -135,6 +135,12 @@ def atr(p, bars):
     return {"atr": talib.ATR(h, l, c, timeperiod=p["length"])}
 
 
+def donchian(p, bars):
+    _, h, l, _, _ = bars
+    upper, lower = talib.MAX(h, timeperiod=p["length"]), talib.MIN(l, timeperiod=p["length"])
+    return {"upper": upper, "middle": (upper + lower) / 2, "lower": lower}
+
+
 def rsi(p, bars):
     return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -196,6 +202,11 @@ CASES = {
         {"length": 2, "atrLength": 14, "mult": 1, "source": "close"},
         {"length": 20, "atrLength": 10, "mult": 2, "source": "close"},
         {"length": 200, "atrLength": 50, "mult": 1.5, "source": "hlc3"},
+    ]),
+    "donchian": (donchian, [
+        {"length": 2},
+        {"length": 20},
+        {"length": 200},
     ]),
 }
 

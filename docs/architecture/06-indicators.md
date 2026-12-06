@@ -96,7 +96,7 @@ dataset. Each formula page states the indicator's rule.
 | Group | Indicators | Primary reference |
 |---|---|---|
 | Moving averages | SMA, EMA, WMA, VWMA, DEMA, TEMA, HMA | TA-Lib (SMA, EMA, WMA, DEMA, TEMA); formula fixtures (VWMA, HMA) |
-| Volatility and bands | Bollinger Bands, ATR, Keltner Channels, Donchian Channels | TA-Lib (BBANDS, ATR); formula fixtures (Keltner, Donchian) |
+| Volatility and bands | Bollinger Bands, ATR, Keltner Channels, Donchian Channels | TA-Lib (BBANDS, ATR, MAX and MIN for Donchian); formula fixtures (Keltner) |
 | Momentum | RSI, MACD, Stochastic, Stochastic RSI, CCI, Williams %R, ROC, Momentum | TA-Lib |
 | Trend | ADX / +DI / −DI, Parabolic SAR, Ichimoku Cloud, Supertrend | TA-Lib (ADX, SAR); formula fixtures (Ichimoku, Supertrend) |
 | Volume | Volume, OBV, MFI, VWAP (session-anchored), Accumulation/Distribution | TA-Lib (OBV, MFI, AD); formula fixtures (VWAP) |
