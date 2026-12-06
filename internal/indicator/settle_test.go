@@ -55,27 +55,29 @@ func TestSettle(t *testing.T) {
 	for _, tt := range []struct {
 		id     string
 		length int
-		want   int
+		// The smoothing factor, and how many smoothings are chained; 0 for a
+		// finite window.
+		alpha float64
+		chain int
+		want  int
 	}{
-		{"sma", 20, 0},
-		{"ema", 1, 0},
-		{"ema", 50, 691},
-		{"rsi", 14, 373},
-		{"wma", 20, 0},
-		{"vwma", 20, 0},
+		{"sma", 20, 0, 0, 0},
+		{"ema", 1, 1, 1, 0},
+		{"ema", 50, 2.0 / 51, 1, 691},
+		{"rsi", 14, 1.0 / 14, 1, 373},
+		{"wma", 20, 0, 0, 0},
+		{"vwma", 20, 0, 0, 0},
+		{"dema", 50, 2.0 / 51, 2, 1382},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(map[string]any{"length": tt.length})
-		alpha := 2 / float64(tt.length+1)
-		if tt.id == "rsi" {
-			alpha = 1 / float64(tt.length)
-		}
 		n := d.Settle(p)
 		if n != tt.want {
 			t.Errorf("%s %d: settle %d, want %d", tt.id, tt.length, n, tt.want)
 		}
-		if n > 0 && (math.Pow(1-alpha, float64(n)) >= 1e-12 || math.Pow(1-alpha, float64(n-1)) < 1e-12) {
-			t.Errorf("%s %d: settle %d is not the least n with (1−α)^n < 1e-12", tt.id, tt.length, n)
+		// Each smoothing in the chain settles in the least m with (1−α)^m < 1e-12.
+		if m := n / max(tt.chain, 1); m > 0 && (math.Pow(1-tt.alpha, float64(m)) >= 1e-12 || math.Pow(1-tt.alpha, float64(m-1)) < 1e-12) {
+			t.Errorf("%s %d: settle %d is not %d times the least m with (1−α)^m < 1e-12", tt.id, tt.length, n, tt.chain)
 		}
 	}
 }

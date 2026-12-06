@@ -70,6 +70,10 @@ def ema(p, bars):
     return {"ema": talib.EMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
+def dema(p, bars):
+    return {"dema": talib.DEMA(source(p["source"], *bars), timeperiod=p["length"])}
+
+
 def rsi(p, bars):
     return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -101,6 +105,11 @@ CASES = {
         {"length": 1, "source": "close"},
         {"length": 20, "source": "close"},
         {"length": 200, "source": "hlc3"},
+    ]),
+    "dema": (dema, [
+        {"length": 2, "source": "close"},
+        {"length": 20, "source": "ohlc4"},
+        {"length": 200, "source": "close"},
     ]),
 }
 
