@@ -62,7 +62,12 @@ func (c *emaChain) step(x float64, commit bool) float64 {
 		}
 		v[i] = x
 	}
-	return 2*v[0] - v[1]
+	if c.depth == 2 {
+		return 2*v[0] - v[1]
+	}
+	// In TA-Lib's order. The conversions round the products, so no platform
+	// fuses them with the subtraction.
+	return float64(3*v[0]) - float64(3*v[1]) + v[2]
 }
 
 func (c *emaChain) Snapshot() State { return *c }
