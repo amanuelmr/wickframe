@@ -83,7 +83,10 @@ indicator over a finite window (SMA, Bollinger, Donchian), and for a recursive
 one, the least `n` whose weight on the starting state, `(1 − α)^n`, is below
 1e-12, with `α` its smoothing factor (`2 / (length + 1)` for EMA, `1 / length`
 for Wilder smoothing in RSI, ATR and ADX). A composite adds the settle periods
-of its chained parts. Any computation that starts `warmUp + settle` bars before
+of its chained parts (DEMA's two EMAs). Parts that run side by side (Keltner's
+EMA and ATR) settle when the later of them does: the composite's settle period
+is the largest of each part's warm-up plus settle period, less the composite's
+warm-up. Any computation that starts `warmUp + settle` bars before
 a range gives the range the same values as one from the first bar, within the
 reference tolerance (§6), which a test checks for every built-in on every
 dataset. Each formula page states the indicator's rule.

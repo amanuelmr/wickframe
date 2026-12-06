@@ -97,6 +97,27 @@ def bbands(p, bars):
     return dict(zip(["upper", "middle", "lower"], bands))
 
 
+def keltner(p, bars):
+    # Not in TA-Lib: EMA(length) ± mult·ATR(atrLength), the EMA seeded with
+    # the mean of its first length prices and the ATR with that of its first
+    # atrLength true ranges, written out bar by bar.
+    _, h, l, c, _ = bars
+    x, n, m, k = source(p["source"], *bars), p["length"], p["atrLength"], p["mult"]
+    middle = np.full(len(x), np.nan)
+    for i in range(n - 1, len(x)):
+        if i == n - 1:
+            middle[i] = math.fsum(x[:n]) / n
+        else:
+            middle[i] = 2 / (n + 1) * x[i] + (1 - 2 / (n + 1)) * middle[i - 1]
+    atr = np.full(len(x), np.nan)
+    tr = [math.nan] + [max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1])) for i in range(1, len(x))]
+    for i in range(m, len(x)):
+        atr[i] = math.fsum(tr[1 : m + 1]) / m if i == m else (atr[i - 1] * (m - 1) + tr[i]) / m
+    # The channel has values once both the EMA and the ATR do.
+    middle[np.isnan(atr)] = np.nan
+    return {"upper": middle + k * atr, "middle": middle, "lower": middle - k * atr}
+
+
 def ema(p, bars):
     return {"ema": talib.EMA(source(p["source"], *bars), timeperiod=p["length"])}
 
@@ -171,10 +192,15 @@ CASES = {
         {"length": 14},
         {"length": 100},
     ]),
+    "keltner": (keltner, [
+        {"length": 2, "atrLength": 14, "mult": 1, "source": "close"},
+        {"length": 20, "atrLength": 10, "mult": 2, "source": "close"},
+        {"length": 200, "atrLength": 50, "mult": 1.5, "source": "hlc3"},
+    ]),
 }
 
 # The indicators TA-Lib does not have, whose reference is their formula above.
-FORMULAS = {"vwma", "hma"}
+FORMULAS = {"vwma", "hma", "keltner"}
 
 
 def read(path):
