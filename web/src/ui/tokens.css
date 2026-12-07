@@ -43,12 +43,12 @@
   --chart-line: #16181b; /* line and area charts: the ink, as they carry no direction */
   --chart-area: rgb(22 24 27 / 0.12);
   /* Indicator lines, one per indicator (brand.md §4): hues apart from every up/down palette. */
-  --chart-series-1: #703dc6;
-  --chart-series-2: #998700;
-  --chart-series-3: #008a99;
-  --chart-series-4: #a82795;
-  --chart-series-5: #594d00;
-  --chart-series-6: #542467;
+  --chart-series-1: #6e37c3;
+  --chart-series-2: #5a5005;
+  --chart-series-3: #0f7d87;
+  --chart-series-4: #a01996;
+  --chart-series-5: #dc0aaa;
+  --chart-series-6: #552369;
 
   --radius: 4px; /* small radii read as a tool, not a landing page */
   --font-ui: "IBM Plex Sans", system-ui, sans-serif; /* fonts.css */
@@ -84,12 +84,12 @@
   --chart-down-muted: rgb(239 91 91 / 0.35);
   --chart-line: #e4e6e9;
   --chart-area: rgb(228 230 233 / 0.12);
-  --chart-series-1: #ad8dfd;
-  --chart-series-2: #e2cc47;
-  --chart-series-3: #3bcddc;
-  --chart-series-4: #ec71c8;
-  --chart-series-5: #948739;
-  --chart-series-6: #9760af;
+  --chart-series-1: #b9a5ff;
+  --chart-series-2: #e1cd4b;
+  --chart-series-3: #3ccddc;
+  --chart-series-4: #e65fb9;
+  --chart-series-5: #91820a;
+  --chart-series-6: #965faf;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -118,12 +118,12 @@
     --chart-down-muted: rgb(239 91 91 / 0.35);
     --chart-line: #e4e6e9;
     --chart-area: rgb(228 230 233 / 0.12);
-    --chart-series-1: #ad8dfd;
-    --chart-series-2: #e2cc47;
-    --chart-series-3: #3bcddc;
-    --chart-series-4: #ec71c8;
-    --chart-series-5: #948739;
-    --chart-series-6: #9760af;
+    --chart-series-1: #b9a5ff;
+    --chart-series-2: #e1cd4b;
+    --chart-series-3: #3ccddc;
+    --chart-series-4: #e65fb9;
+    --chart-series-5: #91820a;
+    --chart-series-6: #965faf;
   }
 }
 

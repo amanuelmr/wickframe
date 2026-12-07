@@ -98,7 +98,7 @@ export interface CandleChart {
 const nearStartBars = 50;
 
 // The light tokens, for environments without styles.
-const seriesFallback = ['#703dc6', '#998700', '#008a99', '#a82795', '#594d00', '#542467'];
+const seriesFallback = ['#6e37c3', '#5a5005', '#0f7d87', '#a01996', '#dc0aaa', '#552369'];
 
 /**
  * The chart's colours, read from the design tokens (src/ui/tokens.css) so the chart always

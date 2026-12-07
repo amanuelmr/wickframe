@@ -51,12 +51,32 @@ const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
+// Protan and deutan vision, simulated in linear RGB with the Machado 2009 matrices at severity 1.0.
+const VISION = {
+  normal: undefined,
+  protan: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deutan: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+};
+
 // Distance in OKLab, where equal steps look about equally different.
-function oklab(hex) {
-  const [r, g, b] = [0, 2, 4].map((i) => {
+function oklab(hex, vision) {
+  let rgb = [0, 2, 4].map((i) => {
     const c = Number.parseInt(hex.slice(1 + i, 3 + i), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
+  if (vision)
+    rgb = vision.map((row) =>
+      Math.min(1, Math.max(0, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2])),
+    );
+  const [r, g, b] = rgb;
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -66,7 +86,8 @@ function oklab(hex) {
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
 }
-const distance = (a, b) => Math.hypot(...oklab(a).map((v, i) => v - oklab(b)[i]));
+const distance = (a, b, vision) =>
+  Math.hypot(...oklab(a, vision).map((v, i) => v - oklab(b, vision)[i]));
 
 const SERIES = [1, 2, 3, 4, 5, 6].map((i) => `--chart-series-${i}`);
 
@@ -95,17 +116,26 @@ const PAIRS = [
   ...SERIES.map((s) => [s, '--chart-background', 3]),
 ];
 
-// [a, b]: colours that must look apart, so an indicator line is never read as up or down,
-// nor as the price line or another indicator. 0.1 in OKLab is a clearly different colour, not a shade.
+// [a, b, vision, minimum]: colours that must look apart in OKLab, so an indicator line is never
+// read as up or down, nor as the price line or another indicator. 0.1 is a clearly different
+// colour, not a shade; simulated vision loses most of the red–green axis, so it gets less.
 const APART = [
   ...SERIES.flatMap((s) => [
-    [s, '--chart-up'],
-    [s, '--chart-down'],
-    [s, '--chart-line'],
+    ...['--chart-up', '--chart-down'].flatMap((d) => [
+      [s, d, 'normal', 0.1],
+      [s, d, 'protan', 0.07],
+      [s, d, 'deutan', 0.07],
+    ]),
+    [s, '--chart-line', 'normal', 0.1],
   ]),
-  ...SERIES.flatMap((s, i) => SERIES.slice(i + 1).map((t) => [s, t])),
+  ...SERIES.flatMap((s, i) =>
+    SERIES.slice(i + 1).flatMap((t) => [
+      [s, t, 'normal', 0.1],
+      [s, t, 'protan', 0.05],
+      [s, t, 'deutan', 0.05],
+    ]),
+  ),
 ];
-const minDistance = 0.1;
 
 let failures = 0;
 
@@ -128,11 +158,13 @@ for (const [name, t] of Object.entries(variants)) {
       console.log(`FAIL ${name.padEnd(18)} ${fg} on ${bg}: ${r.toFixed(2)} < ${min}`);
     }
   }
-  for (const [a, b] of APART) {
-    const d = distance(t[a], t[b]);
-    if (d < minDistance) {
+  for (const [a, b, vision, min] of APART) {
+    const d = distance(t[a], t[b], VISION[vision]);
+    if (d < min) {
       failures++;
-      console.log(`FAIL ${name.padEnd(18)} ${a} and ${b}: ${d.toFixed(3)} apart < ${minDistance}`);
+      console.log(
+        `FAIL ${name.padEnd(18)} ${a} and ${b}, ${vision}: ${d.toFixed(3)} apart < ${min}`,
+      );
     }
   }
 }
