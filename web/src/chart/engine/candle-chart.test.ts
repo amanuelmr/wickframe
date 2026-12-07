@@ -112,3 +112,22 @@ describe('createCandleChart', () => {
     delete document.documentElement.dataset.theme;
   });
 });
+
+describe('setTickSize', () => {
+  afterEach(() => {
+    lwc.state.series = [];
+  });
+
+  it('shows prices and price-unit indicators to the tick size, and a fixed range as it was', () => {
+    const chart = createCandleChart(document.createElement('div'), [
+      { key: 'sma', outputs: ['sma'], pane: 'overlay', levels: [] },
+      { key: 'rsi', outputs: ['rsi'], pane: 'separate', levels: [70, 30], range: [0, 100] },
+    ]);
+    chart.setTickSize(0.5);
+
+    const [price, sma, rsi] = lwc.state.series.map((s) => s.options.priceFormat);
+    expect(price).toEqual({ type: 'price', precision: 1, minMove: 0.5 });
+    expect(sma).toEqual(price);
+    expect(rsi).toBeUndefined();
+  });
+});

@@ -12,6 +12,7 @@ const chart = vi.hoisted(() => ({
   bars: [] as Bar[],
   points: [] as IndicatorPoint[],
   near: false,
+  tickSize: undefined as number | undefined,
   viewChanged: () => {},
 }));
 
@@ -36,6 +37,9 @@ vi.mock('../../chart/engine/candle-chart', async () => {
         prepend: (bars: Bar[], points: Record<string, IndicatorPoint[]>) => {
           chart.bars = prependOlder(chart.bars, bars);
           chart.points = prependOlder(chart.points, Object.values(points)[0] ?? []);
+        },
+        setTickSize: (tick: number) => {
+          chart.tickSize = tick;
         },
         clear: () => {
           chart.bars = [];
@@ -78,7 +82,8 @@ test('the source line comes back when the chart reconnects', async () => {
   let calls = 0;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => {
+    vi.fn(async (url: string) => {
+      if (!url.startsWith('/api/v1/sources')) return new Response('', { status: 404 });
       calls++;
       if (calls === 1) {
         return new Response('{"type":"about:blank","title":"Bad Gateway","status":502}', {
@@ -149,6 +154,7 @@ function source() {
     'fetch',
     vi.fn(async (input: string) => {
       const url = new URL(input, 'http://localhost');
+      if (url.pathname.startsWith('/api/v1/instruments/')) return json({ tickSize: 0.5 });
       if (url.pathname === '/api/v1/indicators')
         return json({
           indicators: [{ id: 'sma', outputs: [{ id: 'sma' }], pane: 'overlay', levels: [] }],
@@ -177,37 +183,42 @@ const indexes = (items: { t: number }[]) => items.map((b) => index(b.t));
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-describe('a reload', () => {
-  // The newest page, then one older page, as when the user has scrolled back once.
-  async function scrolledBack() {
-    vi.stubGlobal('WebSocket', FakeSocket);
-    const src = source();
-    const before = FakeSocket.sent.length;
-    render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <LiveChart instrument="binance:BTCUSDT" tf="1m" indicators={[{ id: 'sma', params: {} }]} />
-      </QueryClientProvider>,
-    );
-    await vi.waitFor(() => expect(FakeSocket.last).toBeDefined());
-    const ws = FakeSocket.last as FakeSocket;
-    if (ws.readyState !== FakeSocket.OPEN) {
-      ws.readyState = FakeSocket.OPEN;
-      ws.onopen?.();
-    }
-    await vi.waitFor(() =>
-      expect(FakeSocket.sent.slice(before).some((m) => m.type === 'subscribe')).toBe(true),
-    );
-    server({ type: 'subscribed', lastClosedT: time(5000) });
-    await vi.waitFor(() => expect(chart.bars).toHaveLength(2000));
-    chart.near = true;
-    chart.viewChanged();
-    chart.near = false;
-    await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(1001, 5000)));
-    return src;
+// The newest page, then one older page, as when the user has scrolled back once.
+async function scrolledBack() {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  const src = source();
+  const before = FakeSocket.sent.length;
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <LiveChart instrument="binance:BTCUSDT" tf="1m" indicators={[{ id: 'sma', params: {} }]} />
+    </QueryClientProvider>,
+  );
+  await vi.waitFor(() => expect(FakeSocket.last).toBeDefined());
+  const ws = FakeSocket.last as FakeSocket;
+  if (ws.readyState !== FakeSocket.OPEN) {
+    ws.readyState = FakeSocket.OPEN;
+    ws.onopen?.();
   }
+  await vi.waitFor(() =>
+    expect(FakeSocket.sent.slice(before).some((m) => m.type === 'subscribe')).toBe(true),
+  );
+  server({ type: 'subscribed', lastClosedT: time(5000) });
+  await vi.waitFor(() => expect(chart.bars).toHaveLength(2000));
+  chart.near = true;
+  chart.viewChanged();
+  chart.near = false;
+  await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(1001, 5000)));
+  return src;
+}
 
+test("takes the price format from the instrument's tick size", async () => {
+  await scrolledBack();
+  expect(chart.tickSize).toBe(0.5);
+});
+
+describe('a reload', () => {
   test('that reaches the bars shown keeps the older ones and where the next page ends', async () => {
     const src = await scrolledBack();
     src.newest = 5500;
