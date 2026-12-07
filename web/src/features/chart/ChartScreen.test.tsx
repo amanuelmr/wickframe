@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ChartNotice } from './ChartNotice';
+import { ChartScreen } from './ChartScreen';
 import { SourceAttribution } from './SourceAttribution';
 import { SymbolSearch } from './SymbolSearch';
 import { parseChartSearch } from './search';
 
-afterEach(() => vi.unstubAllGlobals());
+// The chart itself has tests of its own, and needs a socket.
+vi.mock('./LiveChart', () => ({ LiveChart: () => null }));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 /** Answers API requests with fixed JSON bodies by path. */
 function stubAPI(bodies: Record<string, unknown>) {
@@ -39,6 +46,48 @@ test('chart search params fall back to the demo market in 1m', () => {
   });
   // An empty list is left out of the URL.
   expect(parseChartSearch({ indicators: [] })).toEqual({ symbol: 'fake:DEMO', tf: '1m' });
+});
+
+test('chart search params keep a chart type and hidden volume, leaving the defaults out', () => {
+  expect(parseChartSearch({ type: 'area', volume: false })).toEqual({
+    symbol: 'fake:DEMO',
+    tf: '1m',
+    type: 'area',
+    volume: false,
+  });
+  expect(parseChartSearch({ type: 'candles', volume: true })).toEqual({
+    symbol: 'fake:DEMO',
+    tf: '1m',
+  });
+  expect(parseChartSearch({ type: 'pie', volume: 'no' })).toEqual({
+    symbol: 'fake:DEMO',
+    tf: '1m',
+  });
+});
+
+test('the toolbar switches the chart type and volume, keeping the rest of the chart', () => {
+  stubAPI({});
+  const onChange = vi.fn();
+  const rsi = [{ id: 'rsi', params: { length: 14 } }];
+  withQueries(
+    <ChartScreen symbol="binance:BTCUSDT" tf="1h" indicators={rsi} onChange={onChange} />,
+  );
+  expect(screen.getByRole('radio', { name: 'Candles' })).toHaveProperty('checked', true);
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Area' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    symbol: 'binance:BTCUSDT',
+    tf: '1h',
+    indicators: rsi,
+    type: 'area',
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Volume' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    symbol: 'binance:BTCUSDT',
+    tf: '1h',
+    indicators: rsi,
+    volume: false,
+  });
 });
 
 test('chart search params keep the indicators, dropping malformed and repeated ones', () => {

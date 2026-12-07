@@ -104,6 +104,12 @@ flowchart LR
   outage longer than a page it replaces them all, indicators too, so no bars are
   cut out unseen, and scroll-back goes on from the new page. Loading stops at 20,000 bars (NFR-PERF-02) rather than
   drop any, and the chart says so.
+* **Chart types and volume (FR-CHART-01).** Candles, OHLC bars, line and area; line
+  and area draw the close in the ink colour. The choice is kept in the URL with the
+  timeframe (`type`, left out for candles). Switching it replaces only the price
+  series, with the same bars, view and price format, so nothing is reloaded. Volume is
+  a histogram on its own scale in the bottom fifth of the price pane, each bar in the
+  muted up or down colour of its candle; it is on unless the URL says `volume=false`.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 

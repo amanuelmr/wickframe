@@ -10,12 +10,22 @@ const lwc = vi.hoisted(() => {
     options: Record<string, unknown>;
     pane: number;
     data: { time: number }[];
+    removed: boolean;
+    order?: number;
   };
-  const state = { series: [] as Series[] };
+  const state = {
+    series: [] as Series[],
+    range: null as { from: number; to: number } | null,
+  };
   const fakeSeries = (type: string, options: Record<string, unknown>, pane = 0) => {
-    const s: Series = { type, options: { ...options }, pane, data: [] };
+    const s: Series = { type, options: { ...options }, pane, data: [], removed: false };
     state.series.push(s);
     return {
+      s,
+      options: () => s.options,
+      setSeriesOrder: (order: number) => {
+        s.order = order;
+      },
       setData: (data: { time: number }[]) => {
         s.data = [...data];
       },
@@ -32,10 +42,15 @@ const lwc = vi.hoisted(() => {
   const createChart = () => ({
     addSeries: (def: string, options: Record<string, unknown>, pane?: number) =>
       fakeSeries(def, options, pane),
+    removeSeries: (series: { s: Series }) => {
+      series.s.removed = true;
+    },
     panes: () => [{ setStretchFactor() {} }],
     timeScale: () => ({
-      getVisibleLogicalRange: () => null,
-      setVisibleLogicalRange() {},
+      getVisibleLogicalRange: () => state.range,
+      setVisibleLogicalRange: (range: { from: number; to: number }) => {
+        state.range = { ...range };
+      },
       subscribeVisibleLogicalRangeChange() {},
     }),
     applyOptions() {},
@@ -47,7 +62,10 @@ const lwc = vi.hoisted(() => {
 vi.mock('lightweight-charts', () => ({
   createChart: lwc.createChart,
   CandlestickSeries: 'Candlestick',
+  BarSeries: 'Bar',
   LineSeries: 'Line',
+  AreaSeries: 'Area',
+  HistogramSeries: 'Histogram',
   ColorType: { Solid: 'solid' },
 }));
 
@@ -125,9 +143,71 @@ describe('setTickSize', () => {
     ]);
     chart.setTickSize(0.5);
 
-    const [price, sma, rsi] = lwc.state.series.map((s) => s.options.priceFormat);
+    const [, price, sma, rsi] = lwc.state.series.map((s) => s.options.priceFormat);
     expect(price).toEqual({ type: 'price', precision: 1, minMove: 0.5 });
     expect(sma).toEqual(price);
     expect(rsi).toBeUndefined();
+  });
+});
+
+const bar = (i: number, o: number, c: number, v = 10) => ({
+  t: i * 60_000,
+  o,
+  h: Math.max(o, c),
+  l: Math.min(o, c),
+  c,
+  v,
+});
+const shown = (type: string) => lwc.state.series.filter((s) => s.type === type && !s.removed);
+
+describe('chart types and volume', () => {
+  afterEach(() => {
+    lwc.state.series = [];
+    lwc.state.range = null;
+  });
+
+  it('switches type keeping the bars, the view and the price format, and follows live bars after', () => {
+    const chart = createCandleChart(document.createElement('div'));
+    chart.setTickSize(0.5);
+    chart.setData([bar(1, 10, 11), bar(2, 11, 9)]);
+    lwc.state.range = { from: 0.5, to: 1.5 };
+
+    chart.setType('area');
+    chart.update(bar(3, 9, 12));
+
+    expect(shown('Candlestick')).toHaveLength(0);
+    const [area] = shown('Area');
+    expect(area?.data).toEqual([
+      { time: 60, value: 11 },
+      { time: 120, value: 9 },
+      { time: 180, value: 12 },
+    ]);
+    expect(area?.options.priceFormat).toEqual({ type: 'price', precision: 1, minMove: 0.5 });
+    expect(area?.order).toBe(1);
+    expect(lwc.state.range).toEqual({ from: 0.5, to: 1.5 });
+    expect(chart.bars()).toHaveLength(3);
+
+    chart.setType('bars');
+    expect(shown('Bar')[0]?.data).toHaveLength(3);
+    expect(shown('Bar')[0]?.data[2]).toEqual({ time: 180, open: 9, high: 12, low: 9, close: 12 });
+  });
+
+  it('draws the volume of each bar in its direction, live bars and corrections too', () => {
+    const chart = createCandleChart(document.createElement('div'));
+    const { up, down } = chartTheme().volume;
+    chart.setData([bar(1, 10, 11, 5), bar(2, 9, 11, 7)]);
+    chart.update(bar(3, 9, 12, 2));
+    chart.update(bar(3, 9, 8, 4));
+    chart.update(bar(1, 10, 9, 6), true);
+
+    const [volume] = shown('Histogram');
+    expect(volume?.data).toEqual([
+      { time: 60, value: 6, color: down },
+      { time: 120, value: 7, color: up },
+      { time: 180, value: 4, color: down },
+    ]);
+    expect(volume?.options.visible).toBe(true);
+    chart.setVolume(false);
+    expect(volume?.options.visible).toBe(false);
   });
 });
