@@ -113,8 +113,13 @@ export interface SeriesOptions {
   onIndicator?(v: IndicatorValues, historical: boolean): void;
   /** Gets the server's refusal of this series, such as unknown_instrument. */
   onError?(code: string, message: string): void;
-  /** Hears when the server cannot be reached, and when it can again. */
-  onStatus?(status: 'connected' | 'unreachable'): void;
+  /**
+   * Hears when the socket is lost and reconnecting, when the server cannot be reached,
+   * and when it can again.
+   */
+  onStatus?(status: 'connected' | 'reconnecting' | 'unreachable'): void;
+  /** Hears when the source's stream of this series goes down, and when it is back. */
+  onSource?(state: 'connected' | 'disconnected'): void;
 }
 
 /** Unsubscribes a series when called. */
@@ -248,6 +253,8 @@ export class CandleConnection {
         for (const sub of this.subs.values()) sub.opts.onStatus?.('unreachable');
         return;
       }
+      if (this.everOpened)
+        for (const sub of this.subs.values()) sub.opts.onStatus?.('reconnecting');
       this.reconnect = setTimeout(() => this.connect(), delay(this.failures));
       this.failures++;
     };
@@ -267,6 +274,7 @@ export class CandleConnection {
       type?: string;
       sub?: string;
       lastClosedT?: number;
+      state?: string;
       code?: string;
       message?: string;
     } | null;
@@ -302,6 +310,8 @@ export class CandleConnection {
       // indicator series the server has replayed over them.
       sub.stitch.reload();
       this.load(sub, sub.stitch, 0);
+    } else if (msg?.type === 'status') {
+      sub.opts.onSource?.(msg.state === 'disconnected' ? 'disconnected' : 'connected');
     } else if (msg?.type === 'candle') {
       sub.stitch?.live(msg as Candle);
     } else if (msg?.type === 'indicator') {
