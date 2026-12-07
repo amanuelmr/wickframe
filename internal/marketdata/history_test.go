@@ -490,3 +490,79 @@ func TestHistoryFillsAGapInsideStoredHistoryWhenAPageIsRead(t *testing.T) {
 		t.Errorf("requests = %+v, want the last for the gap and the uncovered live bars, %+v", src.requests, want)
 	}
 }
+
+func unrecoverable(t *testing.T, store *memStore) []marketdata.Range {
+	t.Helper()
+	gaps, err := store.UnrecoverableGaps(t.Context(), marketdata.Series{InstrumentID: aaa.ID, TF: marketdata.TF1m}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]marketdata.Range, 0, len(gaps))
+	for _, g := range gaps {
+		if g.Reason != marketdata.GapSourceMissing {
+			t.Errorf("gap %+v, want reason source_missing", g)
+		}
+		out = append(out, marketdata.Range{From: (g.From - listT) / minute, To: (g.To - listT) / minute})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func TestHistoryMarksAnOutageOfASourceWithABarForEveryPeriod(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		caps []marketdata.Capability
+		want []marketdata.Range
+	}{
+		{"every period", []marketdata.Capability{marketdata.CapabilityEveryPeriod}, []marketdata.Range{{From: 993, To: 996}}},
+		// Minutes without trades, not missing ones.
+		{"sparse", nil, nil},
+	} {
+		store, src := newMemStore(), &source{quiet: []int64{993, 994, 995}}
+		c := src.connector()
+		c.caps = tt.caps
+		h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+		got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 7))
+		if err != nil || len(got) != 7 {
+			t.Fatalf("%s: Candles = %d bars, %v", tt.name, len(got), err)
+		}
+		if diff := cmp.Diff(tt.want, unrecoverable(t, store)); diff != "" {
+			t.Errorf("%s: unrecoverable gaps (-want +got):\n%s", tt.name, diff)
+		}
+	}
+}
+
+func TestHistoryMarksStoredBarsOlderThanTheSourcesDepthCutOffFromTheRest(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	c := src.connector()
+	c.depth = 10 // the forming 1000 and 991 to 999
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+	// A stream stored 900 to 949, before the source's depth; 950 to 990 are
+	// gone from the source. 960 to 969 were covered, as minutes without trades.
+	var old []marketdata.Candle
+	for i := int64(900); i < 950; i++ {
+		old = append(old, marketdata.Candle{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: listT + i*minute, O: 1, H: 1, L: 1, C: 1})
+	}
+	if err := store.UpsertCandles(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddCoverage(t.Context(), marketdata.Series{InstrumentID: aaa.ID, TF: marketdata.TF1m}, marketdata.Range{From: listT + 960*minute, To: listT + 970*minute}); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 100))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(append(span(900, 949), span(991, 999)...), times(got)); diff != "" {
+			t.Errorf("bars (-want +got):\n%s", diff)
+		}
+	}
+	// Once, though both loads found it.
+	if diff := cmp.Diff([]marketdata.Range{{From: 950, To: 960}, {From: 970, To: 991}}, unrecoverable(t, store)); diff != "" {
+		t.Errorf("unrecoverable gaps (-want +got):\n%s", diff)
+	}
+}

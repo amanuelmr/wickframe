@@ -11,8 +11,14 @@ import (
 // GapReason is why a gap exists.
 type GapReason string
 
-// GapDisconnect is a gap left while a series' stream was down.
-const GapDisconnect GapReason = "disconnect"
+// Gap reasons.
+const (
+	// GapDisconnect is a gap left while a series' stream was down.
+	GapDisconnect GapReason = "disconnect"
+	// GapSourceMissing is a range the source has no bars for, though it
+	// should, or no longer keeps.
+	GapSourceMissing GapReason = "source_missing"
+)
 
 // GapStatus is how far a gap's recovery has got.
 type GapStatus string
