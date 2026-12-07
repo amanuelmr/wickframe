@@ -1,36 +1,77 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { Bar, IndicatorPoint } from '../../chart/engine/candle-chart';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
 
-// The chart engine draws on a canvas, which jsdom lacks.
-vi.mock('../../chart/engine/candle-chart', () => ({
-  createCandleChart: () => ({
-    setData() {},
-    update() {},
-    destroy() {},
-    onViewChange() {},
-    bars: () => [],
-    nearStart: () => false,
-  }),
+// What the chart shows, and whether its view is near the oldest bar.
+const chart = vi.hoisted(() => ({
+  bars: [] as Bar[],
+  points: [] as IndicatorPoint[],
+  near: false,
+  viewChanged: () => {},
 }));
+
+// The chart engine draws on a canvas, which jsdom lacks, so this one keeps what it
+// would draw with the same merges.
+vi.mock('../../chart/engine/candle-chart', async () => {
+  const { prependOlder, replaceFrom } = await import('../../chart/model/bars');
+  return {
+    createCandleChart: () => {
+      chart.bars = [];
+      chart.points = [];
+      chart.near = false;
+      return {
+        setData: (page: Bar[]) => {
+          chart.bars = replaceFrom(chart.bars, page);
+        },
+        setIndicator: (_: string, page: IndicatorPoint[]) => {
+          chart.points = replaceFrom(chart.points, page);
+        },
+        update() {},
+        updateIndicator() {},
+        prepend: (bars: Bar[], points: Record<string, IndicatorPoint[]>) => {
+          chart.bars = prependOlder(chart.bars, bars);
+          chart.points = prependOlder(chart.points, Object.values(points)[0] ?? []);
+        },
+        clear: () => {
+          chart.bars = [];
+          chart.points = [];
+        },
+        bars: () => chart.bars,
+        nearStart: () => chart.near,
+        onViewChange: (f: () => void) => {
+          chart.viewChanged = f;
+        },
+        destroy() {},
+      };
+    },
+  };
+});
 
 class FakeSocket {
   static readonly OPEN = 1;
   static last?: FakeSocket;
+  static sent: { type: string; sub: string }[] = [];
   readyState = 0;
   onopen?: () => void;
+  onmessage?: (e: { data: string }) => void;
   constructor() {
     FakeSocket.last = this;
   }
-  send() {}
+  send(data: string) {
+    FakeSocket.sent.push(JSON.parse(data));
+  }
   close() {}
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 test('the source line comes back when the chart reconnects', async () => {
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -78,4 +119,132 @@ test('the source line comes back when the chart reconnects', async () => {
   });
   expect(await screen.findByText(/Data from Binance/)).toBeDefined();
   expect(calls).toBe(2);
+});
+
+// Minute bars 0 to newest of a source whose history starts at bar 0.
+const start = 1_800_000_000_000;
+const time = (i: number) => start + i * 60_000;
+const index = (t: number) => Math.floor((t - start) / 60_000);
+
+function source() {
+  const src = { newest: 5000, empty: false, asked: [] as number[] };
+  const page = (url: URL) => {
+    const to = Number(url.searchParams.get('to'));
+    const limit = Number(url.searchParams.get('limit'));
+    const from = Number(url.searchParams.get('from') ?? start);
+    const last = to === 0 ? src.newest : Math.min(index(to), src.newest);
+    const first = Math.max(0, last - limit + 1, index(from));
+    const times = src.empty
+      ? []
+      : Array.from({ length: last - first + 1 }, (_, i) => time(first + i));
+    return {
+      times,
+      nextTo: first > 0 ? time(first) - 1 : undefined,
+      historyComplete: first === 0,
+    };
+  };
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://localhost');
+      if (url.pathname === '/api/v1/indicators')
+        return json({
+          indicators: [{ id: 'sma', outputs: [{ id: 'sma' }], pane: 'overlay', levels: [] }],
+        });
+      if (url.pathname === '/api/v1/candles') src.asked.push(Number(url.searchParams.get('to')));
+      const { times, ...rest } = page(url);
+      if (url.pathname === '/api/v1/candles') {
+        const bars = times.map((t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1, rev: 0 }));
+        return json({ bars, ...rest });
+      }
+      return json({ points: times.map((t) => ({ t, values: { sma: 1 } })), ...rest });
+    }),
+  );
+  return src;
+}
+
+/** Answers the chart's newest subscribe as the server would. */
+function server(message: object) {
+  const ws = FakeSocket.last as FakeSocket;
+  const sub = FakeSocket.sent.findLast((m) => m.type === 'subscribe')?.sub;
+  ws.onmessage?.({ data: JSON.stringify({ sub, ...message }) });
+}
+
+const indexes = (items: { t: number }[]) => items.map((b) => index(b.t));
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+describe('a reload', () => {
+  // The newest page, then one older page, as when the user has scrolled back once.
+  async function scrolledBack() {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const src = source();
+    const before = FakeSocket.sent.length;
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LiveChart instrument="binance:BTCUSDT" tf="1m" indicators={[{ id: 'sma', params: {} }]} />
+      </QueryClientProvider>,
+    );
+    await vi.waitFor(() => expect(FakeSocket.last).toBeDefined());
+    const ws = FakeSocket.last as FakeSocket;
+    if (ws.readyState !== FakeSocket.OPEN) {
+      ws.readyState = FakeSocket.OPEN;
+      ws.onopen?.();
+    }
+    await vi.waitFor(() =>
+      expect(FakeSocket.sent.slice(before).some((m) => m.type === 'subscribe')).toBe(true),
+    );
+    server({ type: 'subscribed', lastClosedT: time(5000) });
+    await vi.waitFor(() => expect(chart.bars).toHaveLength(2000));
+    chart.near = true;
+    chart.viewChanged();
+    chart.near = false;
+    await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(1001, 5000)));
+    return src;
+  }
+
+  test('that reaches the bars shown keeps the older ones and where the next page ends', async () => {
+    const src = await scrolledBack();
+    src.newest = 5500;
+    server({ type: 'backfilled' });
+    await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(1001, 5500)));
+    expect(indexes(chart.points)).toEqual(range(1001, 5500));
+
+    chart.near = true;
+    chart.viewChanged();
+    await vi.waitFor(() => expect(src.asked.at(-1)).toBe(time(1001) - 1));
+  });
+
+  test('after an outage longer than a page replaces the bars and pages back with no hole', async () => {
+    const src = await scrolledBack();
+    src.newest = 9000;
+    server({ type: 'backfilled' });
+    await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(7001, 9000)));
+    expect(indexes(chart.points)).toEqual(range(7001, 9000));
+
+    chart.near = true;
+    chart.viewChanged();
+    await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(0, 9000)));
+    expect(indexes(chart.points)).toEqual(range(0, 9000));
+    expect(src.asked.slice(-5)).toEqual([
+      0,
+      time(7001) - 1,
+      time(5001) - 1,
+      time(3001) - 1,
+      time(1001) - 1,
+    ]);
+  });
+
+  test('of an empty page keeps the bars shown', async () => {
+    const src = await scrolledBack();
+    src.empty = true;
+    server({ type: 'backfilled' });
+    await vi.waitFor(() => expect(src.asked.at(-1)).toBe(0));
+    await act(() => Promise.resolve());
+    expect(indexes(chart.bars)).toEqual(range(1001, 5000));
+  });
 });

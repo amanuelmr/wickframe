@@ -133,9 +133,14 @@ export function LiveChart({
           candles({ to, limit: pageSize }, signal),
           ...drawn.map((s) => series(s, { to, limit: pageSize }, signal)),
         ]);
-        // Older bars already loaded are kept, and so is where the next older page ends.
+        const first = page.bars[0]?.t;
+        // After an outage longer than a page, the page starts after the newest bar shown,
+        // and keeping the older bars would join them with the bars between cut out. An
+        // empty page has no newer bars to cut the shown ones off from, so they stay.
+        if (first !== undefined && first > (chart.bars().at(-1)?.t ?? first)) chart.clear();
+        // Older bars still shown are kept, and so is where the next older page ends.
         const oldest = chart.bars()[0]?.t;
-        const kept = oldest !== undefined && oldest < (page.bars[0]?.t ?? Number.POSITIVE_INFINITY);
+        const kept = oldest !== undefined && oldest < (first ?? Number.POSITIVE_INFINITY);
         chart.setData(page.bars);
         for (const [i, s] of drawn.entries()) chart.setIndicator(s.key, pages[i]?.points ?? []);
         scroll.resume(kept ? undefined : { nextTo: page.nextTo, complete: page.historyComplete });
