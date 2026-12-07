@@ -24,7 +24,7 @@ import (
 // withIndicators gives cfg a running indicator cache over store.
 func withIndicators(t *testing.T, cfg *Config, store *candleStore) *cache.Cache {
 	t.Helper()
-	history := marketdata.NewHistory(store, nil, clock.System{}, nil)
+	history := marketdata.NewHistory(store, noGaps{}, clock.System{}, nil)
 	c := cache.New(indicator.Builtins, store, history, cfg.Hub, cfg.Backfills, bus.New[cache.Event](), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -42,6 +42,13 @@ func withIndicators(t *testing.T, cfg *Config, store *candleStore) *cache.Cache 
 
 // candleStore holds the demo 1m series, whose closes are 1, 2 and 3 up to
 // lastClosedT.
+// noGaps is the coverage and gaps of a store without sources.
+type noGaps struct{ marketdata.HistoryStore }
+
+func (noGaps) UnrecoverableGaps(context.Context, marketdata.Series, marketdata.Range) ([]marketdata.Gap, error) {
+	return nil, nil
+}
+
 type candleStore struct {
 	marketdata.CandleRepository
 	mu   sync.Mutex

@@ -63,6 +63,9 @@ type Page struct {
 	// of the older part not yet searched.
 	Complete bool
 	Before   int64
+	// Gaps are the unrecoverable gaps from the first of Candles on, oldest
+	// first.
+	Gaps []Range
 }
 
 // Candles returns the newest limit candles of an instrument with
@@ -161,7 +164,19 @@ func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range
 			return Page{}, err
 		}
 	}
-	return Page{Candles: cs, Complete: from <= r.From, Before: from}, nil
+	lo := from
+	if len(cs) > 0 {
+		lo = cs[0].T
+	}
+	gaps, err := h.store.UnrecoverableGaps(ctx, Series{InstrumentID: in.ID, TF: tf}, Range{From: lo, To: r.To})
+	if err != nil {
+		return Page{}, fmt.Errorf("history %s: %w", in.Key(), err)
+	}
+	p := Page{Candles: cs, Complete: from <= r.From, Before: from}
+	for _, g := range gaps {
+		p.Gaps = append(p.Gaps, g.Range)
+	}
+	return p, nil
 }
 
 const dayLength = 24 * 60 * 60 * 1000

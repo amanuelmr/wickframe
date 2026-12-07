@@ -30,6 +30,12 @@ type candlePage struct {
 	Bars            []bar  `json:"bars" doc:"Closed bars, oldest first: the newest ones in the range, up to limit."`
 	NextTo          *int64 `json:"nextTo,omitempty" doc:"The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one."`
 	HistoryComplete bool   `json:"historyComplete" doc:"Whether the source keeps no bars, or has none, before the first one returned."`
+	Gaps            []gap  `json:"gaps,omitempty" doc:"Ranges from the first bar on that should hold bars and do not, because the source lacks them for good, oldest first. A chart shows them as gaps, not joined across."`
+}
+
+type gap struct {
+	From int64 `json:"from" doc:"Open time of the first missing bar, Unix ms."`
+	To   int64 `json:"to" doc:"Open time after the last missing bar, Unix ms."`
 }
 
 type bar struct {
@@ -93,6 +99,11 @@ func registerCandles(api huma.API, s Services) {
 		out.Body.Bars = make([]bar, len(cs))
 		for i, c := range cs {
 			out.Body.Bars[i] = bar{c.T, c.O, c.H, c.L, c.C, c.V, c.Rev}
+		}
+		for _, g := range page.Gaps {
+			if len(cs) == 0 || g.To > cs[0].T {
+				out.Body.Gaps = append(out.Body.Gaps, gap{g.From, g.To})
+			}
 		}
 		return out, nil
 	})
