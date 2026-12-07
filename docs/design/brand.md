@@ -119,6 +119,11 @@ Each indicator takes the next colour, and all its outputs share it: a channel
 (Bollinger, Keltner, Donchian) draws its middle line at 2 px and its bands at 1 px.
 Levels such as RSI's 70 and 30 stay in the chart's muted text colour.
 
+A bar the source cannot provide (an unrecoverable gap) is marked by a full-height band
+one bar wide in a neutral grey, `--chart-gap` (`#8c9198` light, `#646b73` dark): grey,
+so it carries no direction and is not taken for a line, and at least 3:1 against the
+chart background, as a chart mark.
+
 `pnpm check:contrast` checks every line colour, in both themes and all three up/down
 palettes:
 

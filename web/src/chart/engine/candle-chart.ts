@@ -54,7 +54,10 @@ export interface IndicatorPoint {
 
 /** What the crosshair points at, or the newest bar when it is off the chart. */
 export interface Readout {
-  bar: Bar;
+  /** None on a gap's band. */
+  bar?: Bar | undefined;
+  /** The gap the crosshair is on, or next to. */
+  gap?: Gap | undefined;
   /** The close of the bar before, if it is shown. */
   previousClose?: number | undefined;
   /** Each indicator's values for the bar, with its line colour. */
@@ -145,6 +148,7 @@ export function chartTheme() {
     level: text,
     line: token('--chart-line', '#16181b'),
     area: token('--chart-area', 'rgb(22 24 27 / 0.12)'),
+    gap: token('--chart-gap', '#8c9198'),
     volume: {
       up: token('--chart-up-muted', 'rgb(18 148 92 / 0.35)'),
       down: token('--chart-down-muted', 'rgb(214 69 65 / 0.35)'),
@@ -322,7 +326,7 @@ export function createCandleChart(
   // Full height on a scale of its own, one bar wide where each gap starts.
   const band = chart.addSeries(HistogramSeries, {
     priceScaleId: 'gaps',
-    color: colours.area,
+    color: colours.gap,
     lastValueVisible: false,
     priceLineVisible: false,
     autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
@@ -345,14 +349,24 @@ export function createCandleChart(
   const readout = (): Readout | undefined => {
     const i = hovered === undefined ? bars.length - 1 : indexOfTime(bars, hovered);
     const bar = bars[i];
-    if (!bar) return undefined;
+    // On a band, or on the bar either side of it.
+    const gap =
+      hovered === undefined
+        ? undefined
+        : gaps.find((g) =>
+            bar
+              ? (bars[i - 1]?.t ?? bar.t) < g.from && g.from < (bars[i + 1]?.t ?? bar.t)
+              : g.from === hovered,
+          );
+    if (!bar && !gap) return undefined;
     return {
       bar,
+      gap,
       previousClose: bars[i - 1]?.c,
       indicators: [...points].map(([key, shown]) => ({
         key,
         color: hue(hues.get(key) ?? 0),
-        values: shown[indexOfTime(shown, bar.t)]?.values ?? {},
+        values: (bar && shown[indexOfTime(shown, bar.t)]?.values) ?? {},
       })),
     };
   };
@@ -369,7 +383,7 @@ export function createCandleChart(
     series.applyOptions(priceStyles()[type]);
     dimPriceLine();
     volume.setData(bars.map(toVolume));
-    band.applyOptions({ color: colours.area });
+    band.applyOptions({ color: colours.gap });
     for (const level of levels) level.applyOptions({ color: colours.level });
     for (const [key, outputs] of lines) {
       const color = hue(hues.get(key) ?? 0);

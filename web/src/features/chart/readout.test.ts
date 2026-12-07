@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from 'vitest';
-import { readoutView } from './readout';
+import { gapSpan, readoutView } from './readout';
 
 const bar = { t: 0, o: 100, h: 104.5, l: 99, c: 103.5, v: 1234 };
 const indicators = [
@@ -28,6 +28,7 @@ test('shows the bar to the tick size, its change from the previous close, and ea
     'O100.0H104.5L99.0C103.5+1.5 (+1.47%)V1.23K',
     'BB 20 2105.3102.098.8',
     'RSI 14—',
+    '',
   ]);
   const change = el.querySelectorAll('span.inline-block')[4] as HTMLElement;
   expect(change.className).toContain('text-up');
@@ -50,6 +51,19 @@ test('shows dashes with no bar, and keeps each value as wide as its widest yet',
   const open = el.querySelector('span.inline-block') as HTMLElement;
   expect(open.style.minWidth).toBe('9ch');
   show(undefined, 2);
-  expect(text(el)).toEqual(['O—H—L—C——V—']);
+  expect(text(el)).toEqual(['O—H—L—C——V—', '']);
   expect(open.style.minWidth).toBe('9ch');
+});
+
+test('says what a gap is missing, naming the source', () => {
+  const el = document.createElement('div');
+  const show = readoutView(el, []);
+  const gap = { from: Date.UTC(2026, 10, 7, 7), to: Date.UTC(2026, 10, 7, 21) };
+  show({ gap, indicators: [] }, 1, 'Kraken');
+  expect(text(el)).toEqual(['O—H—L—C——V—', 'No data from Kraken · 7 Nov 07:00–21:00 UTC']);
+  show({ bar, indicators: [] }, 1, 'Kraken');
+  expect(text(el)[1]).toBe('');
+  expect(gapSpan(Date.UTC(2026, 10, 7, 22), Date.UTC(2026, 10, 8, 3))).toBe(
+    '7 Nov 22:00–8 Nov 03:00 UTC',
+  );
 });
