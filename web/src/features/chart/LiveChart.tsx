@@ -132,7 +132,12 @@ export function LiveChart({
         const [page, ...pages] = await Promise.all([
           candles({ to, limit: pageSize }, signal),
           ...drawn.map((s) => series(s, { to, limit: pageSize }, signal)),
-        ]);
+        ]).catch((err: unknown) => {
+          // The retry of a failed load can be refused, so the bars shown can be paged
+          // back meanwhile. An aborted load has a newer load or a teardown behind it.
+          if (!signal.aborted) scroll.resume();
+          throw err;
+        });
         const first = page.bars[0]?.t;
         // After an outage longer than a page, the page starts after the newest bar shown,
         // and keeping the older bars would join them with the bars between cut out. An
