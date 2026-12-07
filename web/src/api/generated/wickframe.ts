@@ -626,7 +626,7 @@ export const getGetIndicatorSeriesUrl = (id: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/v1/indicators/${id}/series?${stringifiedParams}` : `/api/v1/indicators/${id}/series`
+  return stringifiedParams.length > 0 ? `/api/v1/indicators/${encodeURIComponent(String(id))}/series?${stringifiedParams}` : `/api/v1/indicators/${encodeURIComponent(String(id))}/series`
 }
 
 /**
@@ -868,7 +868,7 @@ export const getGetInstrumentUrl = (key: string,) => {
 
 
 
-  return `/api/v1/instruments/${key}`
+  return `/api/v1/instruments/${encodeURIComponent(String(key))}`
 }
 
 /**

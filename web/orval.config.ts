@@ -13,6 +13,8 @@ export default defineConfig({
         mutator: { path: './src/api/fetch.ts', name: 'apiFetch' },
         fetch: { includeHttpResponseReturnType: false },
       },
+      // Instrument keys hold a slash, as in kraken:BTC/USD.
+      urlEncodeParameters: true,
     },
   },
 });
