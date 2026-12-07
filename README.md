@@ -20,6 +20,11 @@ What works today:
   time.
 - Bars missed while a stream was down or the server was stopped are fetched from
   the source and appear on an open chart without a reload.
+- Bars a source can no longer provide, such as those past Kraken's 720-bar depth or
+  missing from Binance during an outage, are marked on the chart instead of joined
+  up, and indicators start over after them.
+- The chart says when its data may be old: the server or the source is reconnecting,
+  or no new bar has come for longer than the timeframe allows.
 - Symbol search and a timeframe picker.
 - Twelve indicators, each checked against a reference implementation: SMA, EMA,
   WMA, DEMA, TEMA, HMA, VWMA, RSI, Bollinger Bands, ATR, Keltner Channels and
