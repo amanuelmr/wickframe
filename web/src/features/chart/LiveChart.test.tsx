@@ -14,6 +14,7 @@ const chart = vi.hoisted(() => ({
   near: false,
   tickSize: undefined as number | undefined,
   type: 'candles',
+  stale: false,
   made: 0,
   viewChanged: () => {},
 }));
@@ -35,7 +36,9 @@ vi.mock('../../chart/engine/candle-chart', async () => {
         setIndicator: (_: string, page: IndicatorPoint[]) => {
           chart.points = replaceFrom(chart.points, page);
         },
-        update() {},
+        update: (bar: Bar) => {
+          chart.bars = replaceFrom(chart.bars, [bar]);
+        },
         updateIndicator() {},
         prepend: (bars: Bar[], points: Record<string, IndicatorPoint[]>) => {
           chart.bars = prependOlder(chart.bars, bars);
@@ -48,6 +51,9 @@ vi.mock('../../chart/engine/candle-chart', async () => {
           chart.type = type;
         },
         setVolume() {},
+        setStale: (stale: boolean) => {
+          chart.stale = stale;
+        },
         onReadout() {},
         clear: () => {
           chart.bars = [];
@@ -83,6 +89,7 @@ class FakeSocket {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 test('the source line comes back when the chart reconnects', async () => {
@@ -163,6 +170,7 @@ function source() {
     vi.fn(async (input: string) => {
       const url = new URL(input, 'http://localhost');
       if (url.pathname.startsWith('/api/v1/instruments/')) return json({ tickSize: 0.5 });
+      if (url.pathname === '/api/v1/sources') return json({ items: [] });
       if (url.pathname === '/api/v1/indicators')
         return json({
           indicators: [
@@ -255,6 +263,30 @@ test('switches the chart type without making the chart again or loading its bars
 test("takes the price format from the instrument's tick size", async () => {
   await scrolledBack();
   expect(chart.tickSize).toBe(0.5);
+});
+
+test('says why its data may be old, dims the price line, and clears by itself', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(time(5010)); // ten minutes after the newest bar
+  await scrolledBack();
+  const status = () => screen.queryByText(/ · last update /)?.textContent;
+  await vi.waitFor(
+    () => expect(status()).toMatch(/^No new data · last update \d\d:\d\d:\d\d UTC$/),
+    {
+      timeout: 3000,
+    },
+  );
+  expect(chart.stale).toBe(true);
+
+  act(() => server({ type: 'status', source: 'binance', state: 'disconnected' }));
+  expect(status()).toMatch(/^Source reconnecting/);
+  act(() => server({ type: 'status', source: 'binance', state: 'connected' }));
+  act(() => {
+    const t = time(5010);
+    server({ type: 'candle', seq: 1, t, o: 1, h: 1, l: 1, c: 1, v: 1, state: 'forming', rev: 0 });
+  });
+  await vi.waitFor(() => expect(status()).toBeUndefined(), { timeout: 3000 });
+  expect(chart.stale).toBe(false);
 });
 
 describe('a reload', () => {

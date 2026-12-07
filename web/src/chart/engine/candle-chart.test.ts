@@ -197,6 +197,16 @@ describe('chart types and volume', () => {
     expect(shown('Bar')[0]?.data[2]).toEqual({ time: 180, open: 9, high: 12, low: 9, close: 12 });
   });
 
+  it('dims the price line while stale, in any type, until it is not', () => {
+    const chart = createCandleChart(document.createElement('div'));
+    chart.setStale(true);
+    expect(shown('Candlestick')[0]?.options.priceLineColor).toBe(chartTheme().level);
+    chart.setType('line');
+    expect(shown('Line')[0]?.options.priceLineColor).toBe(chartTheme().level);
+    chart.setStale(false);
+    expect(shown('Line')[0]?.options.priceLineColor).toBe('');
+  });
+
   it('draws the volume of each bar in its direction, live bars and corrections too', () => {
     const chart = createCandleChart(document.createElement('div'));
     const { up, down } = chartTheme().volume;

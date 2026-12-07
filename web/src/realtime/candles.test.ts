@@ -230,6 +230,7 @@ describe('CandleConnection', () => {
       onCandle: (c) => got[key]?.push(c),
       onError: (code, message) => errors.push(`${key} ${code}: ${message}`),
       onStatus: (status) => statuses.push(`${key} ${status}`),
+      onSource: (state) => statuses.push(`${key} source ${state}`),
     });
   };
   const socket = (i = -1) => FakeSocket.all.at(i) as FakeSocket;
@@ -499,7 +500,7 @@ describe('CandleConnection', () => {
     expect(statuses.slice(-2)).toEqual(['fake:DEMO/1m connected', 'binance:BTCUSDT/1m connected']);
   });
 
-  test('a socket that opened once keeps retrying', async () => {
+  test('a socket that opened once keeps retrying, saying it is reconnecting', async () => {
     series('fake:DEMO');
     socket().open();
     for (let i = 0; i < 8; i++) {
@@ -508,6 +509,22 @@ describe('CandleConnection', () => {
     }
     expect(FakeSocket.all).toHaveLength(9);
     expect(statuses).not.toContain('fake:DEMO/1m unreachable');
+    expect(statuses.slice(0, 2)).toEqual(['fake:DEMO/1m connected', 'fake:DEMO/1m reconnecting']);
+    socket().open();
+    expect(statuses.at(-1)).toBe('fake:DEMO/1m connected');
+  });
+
+  test("passes on the state of the series' stream at the source", () => {
+    series('fake:DEMO');
+    const ws = socket();
+    ws.open();
+    subscribed(ws, 'c1', 0);
+    ws.receive({ type: 'status', sub: 'c1', source: 'fake', state: 'disconnected' });
+    ws.receive({ type: 'status', sub: 'c1', source: 'fake', state: 'connected' });
+    expect(statuses.slice(1)).toEqual([
+      'fake:DEMO/1m source disconnected',
+      'fake:DEMO/1m source connected',
+    ]);
   });
 
   test('close closes normally without reconnecting', async () => {

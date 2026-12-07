@@ -89,6 +89,8 @@ export interface CandleChart {
   setType(type: ChartType): void;
   /** Shows or hides the volume at the bottom of the price pane. */
   setVolume(shown: boolean): void;
+  /** Dims the price line while the bars may not be the market as it is now. */
+  setStale(stale: boolean): void;
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -223,6 +225,9 @@ export function createCandleChart(
     if (type === 'area') return chart.addSeries(AreaSeries, styles.area);
     return chart.addSeries(CandlestickSeries, styles.candles);
   };
+  let stale = false;
+  // The muted text colour while stale; otherwise the newest bar's, the library's default.
+  const dimPriceLine = () => series.applyOptions({ priceLineColor: stale ? colours.level : '' });
   let series = addPrice();
   const showVolume = (shown: boolean) => {
     volume.applyOptions({ visible: shown });
@@ -347,6 +352,7 @@ export function createCandleChart(
     colours = chartTheme();
     chart.applyOptions(colours.chart);
     series.applyOptions(priceStyles()[type]);
+    dimPriceLine();
     volume.setData(bars.map(toVolume));
     band.applyOptions({ color: colours.area });
     for (const level of levels) level.applyOptions({ color: colours.level });
@@ -427,10 +433,15 @@ export function createCandleChart(
       // Above the volume, below the indicators, as when the chart was made.
       series.setSeriesOrder(1);
       if (priceFormat) series.applyOptions({ priceFormat });
+      dimPriceLine();
       showVolume(volume.options().visible);
       series.setData(broken(bars, toPrice));
     },
     setVolume: showVolume,
+    setStale: (next) => {
+      stale = next;
+      dimPriceLine();
+    },
     bars: () => bars,
     nearStart: () => {
       const view = timeScale.getVisibleLogicalRange();

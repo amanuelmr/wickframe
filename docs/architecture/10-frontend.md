@@ -129,6 +129,15 @@ flowchart LR
   in the area colour marks it. The indicators start over after it (06 §3.1), so they
   show no values during their warm-up. A gap before the oldest bar shown is drawn once
   scroll-back loads a bar before it. A period without trades is not a gap.
+* **Stale and disconnected (FR-CHART-14).** Under the readout, a status in the
+  warning colour with an icon says why the chart may not show the market as it is now,
+  with the time of the last update in UTC: the socket is reconnecting ("Reconnecting to
+  the server"), the source's stream of the series is (a `status` of `disconnected`,
+  "Source reconnecting"), or the newest bar opened more than two bars ago plus the
+  source's delay from its `freshness` in `/api/v1/sources` ("No new data"; never for
+  end-of-day data). The price line is dimmed meanwhile. The chart checks once a second,
+  and on every status change, so the status clears by itself. A market without trades
+  for two bars also reads as no new data.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 
