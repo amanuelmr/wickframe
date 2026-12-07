@@ -97,7 +97,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
 	children = append(children, supervise.Child{Name: "indicators", Run: indicators.Run})
 	gateway := ws.New(ws.Config{
-		Hub: hub, Backfills: backfills, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire,
+		Hub: hub, Backfills: backfills, Instruments: store, LastClosedT: history.LastClosedT, Acquire: acquire,
 		Indicators: indicators, Origins: names.origins, Clock: clk,
 	})
 

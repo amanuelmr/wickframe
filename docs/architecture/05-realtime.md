@@ -99,7 +99,7 @@ subscription is not made.
 | `type` | Fields | Description |
 |---|---|---|
 | `welcome` | `protocol`, `serverVersion`, `sessionId`, `limits` | First message after connect. |
-| `subscribed` | `sub`, `seq: 0`, `lastClosedT` | Acknowledges a subscription. **History is not sent over WS**; the client fetches it over REST up to `lastClosedT`, then applies WS updates (see §3). |
+| `subscribed` | `sub`, `seq: 0`, `lastClosedT` | Acknowledges a subscription. **History is not sent over WS**; the client fetches it over REST up to `lastClosedT`, then applies WS updates (see §3). `lastClosedT` is the open time of the bar before the forming one by the server's clock, or of the newest stored bar if the instrument's source is not enabled, so the history includes bars the store lacks, such as those missed while the server was stopped. |
 | `candle` | `sub`, `seq`, `t`, `o`, `h`, `l`, `c`, `v`, `state` (`forming` or `closed`), `rev` | Candle update. |
 | `indicator` | `sub`, `seq`, `key`, `t`, `values` (`{output: number or null}`), `state` | Indicator values for the same bar, one message per listed indicator, sent right after the related `candle`. `null` is a warm-up or otherwise invalid value. A forming bar's values include every closed bar before it. After a correction `candle`, the message carries the corrected bar's values, which the client applies like the candle; the correction changes the values of the bars after it too, so the client reloads the indicator series. An indicator whose series lacks the bar sends no message. |
 | `status` | `sub`, `source`, `state` (`connected`, `degraded`, `delayed`, `disconnected`), `detail` | Source status. |
@@ -174,8 +174,8 @@ live" race.
 A new subscription starts with the newest closed (or corrected) update and the newest
 forming update the server has published, in publish order. The persister writes
 closed bars at most 250 ms after they are published, so the store can lag the
-stream by one bar at most; `lastClosedT` and the history may miss that bar, and
-this first update delivers it.
+stream by one bar at most, and the source may not have published the newest bar
+yet; the history may then miss that bar, and this first update delivers it.
 
 ## 4. Capacity model (reference server)
 

@@ -431,3 +431,34 @@ func TestHistoryAsksForNothingOlderThanTheSourcesDepth(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryLoadsUpToTheLastClosedBarTheBarsMissedWhileTheServerWasStopped(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	// The stream stored bars up to 979 before the server stopped.
+	var live []marketdata.Candle
+	for i := int64(960); i < 980; i++ {
+		live = append(live, marketdata.Candle{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: listT + i*minute, O: 1, H: 1, L: 1, C: 1})
+	}
+	if err := store.UpsertCandles(t.Context(), live); err != nil {
+		t.Fatal(err)
+	}
+
+	last, err := h.LastClosedT(t.Context(), aaa, marketdata.TF1m)
+	if want := listT + 999*minute; err != nil || last != want {
+		t.Fatalf("LastClosedT = %d, %v; want bar 999's %d, before the forming 1000", last, err, want)
+	}
+	got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, marketdata.Range{From: 0, To: last + 1}, 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(span(960, 999), times(got)); diff != "" {
+		t.Errorf("bars (-want +got):\n%s", diff)
+	}
+
+	// Without a connector the store is all there is.
+	off := marketdata.NewHistory(store, store, clock.NewFake(now), nil)
+	if last, err := off.LastClosedT(t.Context(), aaa, marketdata.TF1m); err != nil || last != listT+999*minute {
+		t.Errorf("LastClosedT without a connector = %d, %v; want the newest stored bar", last, err)
+	}
+}

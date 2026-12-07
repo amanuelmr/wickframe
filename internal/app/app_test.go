@@ -83,8 +83,9 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 		if err := json.Unmarshal(data, &got); err != nil || got.Type != want || got.Sub != "c1" {
 			t.Fatalf("got %s, want a %s message for c1", data, want)
 		}
-		if want == "subscribed" && got.LastClosedT != storedT {
-			t.Fatalf("got %s, want lastClosedT %d from the store", data, storedT)
+		// The bar before the forming one, not the older one stored.
+		if forming := time.Now().Truncate(time.Minute).UnixMilli(); want == "subscribed" && (got.LastClosedT < forming-2*60_000 || got.LastClosedT >= forming) {
+			t.Fatalf("got %s, want lastClosedT the minute before %d", data, forming)
 		}
 		if want == "candle" && (got.Seq != 1 || got.State != "forming") {
 			t.Fatalf("got %s, want the first forming update", data)
