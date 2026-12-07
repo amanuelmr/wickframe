@@ -254,7 +254,7 @@ describe('the readout', () => {
       indicators: [{ key: 'bb', values: { upper: 12, middle: 10, lower: 8 } }],
     });
     chart.update(bar(1, 10, 13), true); // a correction of the bar under the crosshair
-    expect(seen.at(-1)?.bar.c).toBe(13);
+    expect(seen.at(-1)?.bar?.c).toBe(13);
 
     lwc.state.crosshair({});
     chart.update(bar(3, 9, 12, 4));
@@ -306,6 +306,36 @@ describe('gaps', () => {
       { time: 360, value: 6 },
     ]);
     expect(band?.data).toEqual([{ time: 180, value: 1 }]);
+
+    // The readout names the gap on its band and on the bars either side, not further.
+    const seen: (Readout | undefined)[] = [];
+    chart.onReadout((r) => seen.push(r));
+    for (const t of [180, 120, 300, 60, 360]) lwc.state.crosshair({ time: t });
+    expect(seen.slice(1).map((r) => [r?.bar?.t, r?.gap])).toEqual([
+      [undefined, gap],
+      [120_000, gap],
+      [300_000, gap],
+      [60_000, undefined],
+      [360_000, undefined],
+    ]);
+
+    // Nothing on the price scale changes: the band has a scale of its own with a fixed
+    // range, and the points around the gap keep their values, only their colour differs.
+    expect(band?.options).toMatchObject({ priceScaleId: 'gaps' });
+    const bandRange = (band?.options.autoscaleInfoProvider as (() => unknown) | undefined)?.();
+    expect(bandRange).toEqual({ priceRange: { minValue: 0, maxValue: 1 } });
+    const values = (data: object[]) => data.map(({ color, ...rest }: { color?: string }) => rest);
+    const plain = lwc.state.series.length;
+    const without = createCandleChart(
+      document.createElement('div'),
+      [{ key: 'sma', outputs: ['sma'], pane: 'overlay', levels: [] }],
+      { type: 'line', volume: true },
+    );
+    without.setData([bar(1, 1, 1), bar(2, 1, 2), bar(5, 2, 3), bar(6, 3, 4)]);
+    without.setIndicator('sma', [point(1), point(2, null), point(5), point(6)]);
+    const [plainPrice, plainSma] = lwc.state.series.slice(plain).filter((x) => x.type === 'Line');
+    expect(values(price?.data ?? [])).toEqual(plainPrice?.data);
+    expect(values(sma?.data ?? [])).toEqual(plainSma?.data);
 
     chart.setType('area');
     expect(shown('Area')[0]?.data[1]).toMatchObject({

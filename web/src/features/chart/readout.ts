@@ -13,6 +13,16 @@ export interface ReadoutIndicator {
 
 const none = '—';
 
+const day = (t: number) =>
+  new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const hours = (t: number) => new Date(t).toISOString().slice(11, 16);
+
+/** A gap's stretch in UTC, such as 7 Nov 07:00–21:00 UTC, its end being the first bar after it. */
+export function gapSpan(from: number, to: number): string {
+  const end = day(to) === day(from) ? hours(to) : `${day(to)} ${hours(to)}`;
+  return `${day(from)} ${hours(from)}–${end} UTC`;
+}
+
 /**
  * Builds the readout in el and returns the function that shows a readout in it. It writes
  * text into the elements it made rather than render, as it changes on every live update.
@@ -21,7 +31,7 @@ const none = '—';
 export function readoutView(
   el: HTMLElement,
   indicators: ReadoutIndicator[],
-): (readout: Readout | undefined, decimals: number) => void {
+): (readout: Readout | undefined, decimals: number, source?: string) => void {
   const row = () =>
     el.appendChild(Object.assign(document.createElement('div'), { className: 'flex gap-2' }));
   const span = (parent: HTMLElement, className: string, text = '') =>
@@ -46,12 +56,15 @@ export function readoutView(
     const label = span(line, '', ind.label);
     return { ind, label, values: ind.outputs.map(() => value(line, '')) };
   });
+  const gap = span(row(), 'text-muted-foreground');
   const write = (target: HTMLElement, text: string) => {
     target.textContent = text;
     if (text.length > Number.parseFloat(target.style.minWidth || '0'))
       target.style.minWidth = `${text.length}ch`;
   };
-  return (readout, decimals) => {
+  return (readout, decimals, source) => {
+    const g = readout?.gap;
+    gap.textContent = g ? `No data from ${source ?? 'the source'} · ${gapSpan(g.from, g.to)}` : '';
     const b = readout?.bar;
     write(o, b ? formatPrice(b.o, decimals) : none);
     write(h, b ? formatPrice(b.h, decimals) : none);

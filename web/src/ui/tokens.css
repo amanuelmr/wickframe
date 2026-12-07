@@ -42,6 +42,7 @@
   --chart-down-muted: rgb(214 69 65 / 0.35);
   --chart-line: #16181b; /* line and area charts: the ink, as they carry no direction */
   --chart-area: rgb(22 24 27 / 0.12);
+  --chart-gap: #8c9198; /* the band over an unrecoverable gap: a chart mark, 3:1 */
   /* Indicator lines, one per indicator (brand.md §4): hues apart from every up/down palette. */
   --chart-series-1: #6e37c3;
   --chart-series-2: #5a5005;
@@ -84,6 +85,7 @@
   --chart-down-muted: rgb(239 91 91 / 0.35);
   --chart-line: #e4e6e9;
   --chart-area: rgb(228 230 233 / 0.12);
+  --chart-gap: #646b73;
   --chart-series-1: #b9a5ff;
   --chart-series-2: #e1cd4b;
   --chart-series-3: #3ccddc;
@@ -118,6 +120,7 @@
     --chart-down-muted: rgb(239 91 91 / 0.35);
     --chart-line: #e4e6e9;
     --chart-area: rgb(228 230 233 / 0.12);
+    --chart-gap: #646b73;
     --chart-series-1: #b9a5ff;
     --chart-series-2: #e1cd4b;
     --chart-series-3: #3ccddc;

@@ -68,9 +68,10 @@ export function LiveChart({
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
   const tickSize = useGetInstrument(instrument).data?.tickSize;
   const [stale, setStale] = useState<{ why: Staleness; at: number } | null>(null);
-  const freshness = useListSources().data?.items.find(
+  const source = useListSources().data?.items.find(
     (s) => s.slug === instrument.slice(0, instrument.indexOf(':')),
-  )?.freshness;
+  );
+  const freshness = source?.freshness;
   // The chart and how it is drawn, for the effects that change it without rebuilding it.
   const shown = useRef<{
     chart?: CandleChart;
@@ -78,8 +79,15 @@ export function LiveChart({
     type: ChartType;
     volume: boolean;
     staleAfter: number;
+    source?: string | undefined;
   }>({ type, volume, staleAfter: staleAfter(tf, freshness) });
-  Object.assign(shown.current, { tickSize, type, volume, staleAfter: staleAfter(tf, freshness) });
+  Object.assign(shown.current, {
+    tickSize,
+    type,
+    volume,
+    staleAfter: staleAfter(tf, freshness),
+    source: source?.name,
+  });
   // A new list is an equal one after every render, so the chart is rebuilt
   // only when this changes.
   const listed = JSON.stringify(indicators);
@@ -116,8 +124,8 @@ export function LiveChart({
     shown.current.chart = chart;
     const show = readoutView(readout.current, named);
     chart.onReadout((r) => {
-      const { tickSize } = shown.current;
-      show(r, tickSize ? decimalsFromTick(tickSize) : 2);
+      const { tickSize, source } = shown.current;
+      show(r, tickSize ? decimalsFromTick(tickSize) : 2, source);
     });
     if (shown.current.tickSize) chart.setTickSize(shown.current.tickSize);
     const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
