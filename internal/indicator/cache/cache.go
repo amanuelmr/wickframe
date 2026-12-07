@@ -231,12 +231,22 @@ func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketd
 	if err != nil {
 		return marketdata.Page{}, nil, d, fmt.Errorf("indicator series: %w", err)
 	}
+	fresh := ind.Snapshot()
+	gaps := slices.Concat(warm.Gaps, page.Gaps)
+	prev := int64(math.MinInt64)
+	closeBar := func(b marketdata.Candle) indicator.Output {
+		if marketdata.GapBetween(gaps, prev, b.T) {
+			restore(ind, fresh)
+		}
+		prev = b.T
+		return ind.Close(b)
+	}
 	for _, b := range warm.Candles {
-		ind.Close(b)
+		closeBar(b)
 	}
 	outs := make([]indicator.Output, len(bars))
 	for i, b := range bars {
-		outs[i] = ind.Close(b)
+		outs[i] = closeBar(b)
 	}
 	return page, outs, d, nil
 }
@@ -317,6 +327,7 @@ type series struct {
 	changed chan struct{} // closed and replaced after each change
 	ready   bool
 	ind     indicator.Indicator
+	fresh   indicator.State // ind's state before any bar
 	ring    []entry
 	base    int // closed bars before ring[0], counted from the first loaded
 	snaps   []snapshot
@@ -326,6 +337,9 @@ type series struct {
 type entry struct {
 	bar marketdata.Candle
 	out indicator.Output
+	// restart is set on the first bar after an unrecoverable gap, where the
+	// indicator starts over.
+	restart bool
 }
 
 // snapshot is the indicator's state after the series' first n closed bars.
@@ -454,11 +468,11 @@ func (s *series) load(ctx context.Context) error {
 	}
 	bars := page.Candles
 	s.mu.Lock()
-	s.ind = ind
+	s.ind, s.fresh = ind, ind.Snapshot()
 	s.ring, s.base = nil, 0
-	s.snaps = []snapshot{{0, ind.Snapshot()}}
-	for _, b := range bars {
-		s.commit(b)
+	s.snaps = []snapshot{{0, s.fresh}}
+	for i, b := range bars {
+		s.commit(b, i > 0 && marketdata.GapBetween(page.Gaps, bars[i-1].T, b.T))
 	}
 	if len(bars) > 0 {
 		s.pos = bars[len(bars)-1].T
@@ -514,9 +528,24 @@ func (s *series) backfill(ctx context.Context, g marketdata.Gap) error {
 	}
 	s.mu.Lock()
 	events := s.merge(bars)
+	if g.Status == marketdata.GapUnrecoverable {
+		events = append(events, s.restartAfter(g)...)
+	}
 	s.notify()
 	s.mu.Unlock()
 	s.publish(events)
+	return nil
+}
+
+// restartAfter marks the first bar after an unrecoverable gap in the ring and
+// replays the series from it. It is called with s.mu held.
+func (s *series) restartAfter(g marketdata.Gap) []Event {
+	for i := 1; i < len(s.ring); i++ {
+		if !s.ring[i].restart && marketdata.GapBetween([]marketdata.Range{g.Range}, s.ring[i-1].bar.T, s.ring[i].bar.T) {
+			s.ring[i].restart = true
+			return s.replay(i)
+		}
+	}
 	return nil
 }
 
@@ -539,7 +568,7 @@ func (s *series) merge(bars []marketdata.Candle) []Event {
 		case found:
 			s.ring[i].bar = b
 		case i == len(s.ring) && first < 0:
-			events = append(events, s.commit(b))
+			events = append(events, s.commit(b, false))
 			continue
 		default:
 			s.ring = slices.Insert(s.ring, i, entry{bar: b})
@@ -554,11 +583,15 @@ func (s *series) merge(bars []marketdata.Candle) []Event {
 	return events
 }
 
-// commit closes a bar newer than the ring's, keeping a snapshot every
+// commit closes a bar newer than the ring's, starting over first if it is
+// the first after an unrecoverable gap, keeping a snapshot every
 // SnapshotEvery bars, and trims the ring to start at a snapshot.
-func (s *series) commit(b marketdata.Candle) Event {
+func (s *series) commit(b marketdata.Candle, restart bool) Event {
+	if restart {
+		restore(s.ind, s.fresh)
+	}
 	out := s.ind.Close(b)
-	s.ring = append(s.ring, entry{b, out})
+	s.ring = append(s.ring, entry{b, out, restart})
 	if n := s.base + len(s.ring); n%SnapshotEvery == 0 {
 		s.snaps = append(s.snaps, snapshot{n, s.ind.Snapshot()})
 	}
@@ -580,12 +613,13 @@ func (s *series) replay(i int) []Event {
 	n := s.base + i
 	k, _ := slices.BinarySearchFunc(s.snaps, n+1, func(sn snapshot, n int) int { return cmp.Compare(sn.n, n) })
 	snap := s.snaps[k-1]
-	if err := s.ind.Restore(snap.state); err != nil {
-		panic("indicator: a series' own snapshot was refused: " + err.Error())
-	}
+	restore(s.ind, snap.state)
 	s.snaps = s.snaps[:k]
 	events := make([]Event, 0, len(s.ring)-i)
 	for j := snap.n - s.base; j < len(s.ring); j++ {
+		if s.ring[j].restart {
+			restore(s.ind, s.fresh)
+		}
 		s.ring[j].out = s.ind.Close(s.ring[j].bar)
 		if m := s.base + j + 1; m%SnapshotEvery == 0 {
 			s.snaps = append(s.snaps, snapshot{m, s.ind.Snapshot()})
@@ -660,6 +694,13 @@ func (s *series) publish(events []Event) {
 		} else {
 			s.c.events.PublishConflatable(topic, e)
 		}
+	}
+}
+
+// restore sets an indicator to a state it took itself.
+func restore(ind indicator.Indicator, state indicator.State) {
+	if err := ind.Restore(state); err != nil {
+		panic("indicator: an indicator's own snapshot was refused: " + err.Error())
 	}
 }
 
