@@ -33,6 +33,12 @@ export function upsert<T extends Timed>(items: T[], u: T): void {
   if (items[i]?.t === u.t) items[i] = u;
 }
 
+/** The index of the item opening at t, or -1. */
+export function indexOfTime(items: readonly Timed[], t: number): number {
+  const i = indexAtOrAfter(items, t);
+  return items[i]?.t === t ? i : -1;
+}
+
 function indexAtOrAfter(items: readonly Timed[], t: number): number {
   let lo = 0;
   let hi = items.length;
