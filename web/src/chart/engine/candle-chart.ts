@@ -63,8 +63,8 @@ export interface Readout {
 
 export interface CandleChart {
   /**
-   * Replaces the bars from the first one given on, keeping older ones. Lines are broken,
-   * and a band shown, where one of the gaps starts between two bars.
+   * Replaces the bars from the first one given on, keeping older ones. Where one of the gaps
+   * starts between two bars, lines are not drawn across it and a band marks it.
    */
   setData(bars: Bar[], gaps?: Gap[]): void;
   /** Updates the last bar or appends a newer one; historical updates an older bar. */
@@ -173,7 +173,7 @@ const time = (t: number) => (t / 1000) as UTCTimestamp;
 const ohlc = (b: Bar) => ({ time: time(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
 const close = (b: Bar) => ({ time: time(b.t), value: b.c });
 
-// A null value is a whitespace point, so the line has a gap instead of a fall to 0.
+// A null value is a whitespace point, so there is no point rather than a fall to 0.
 const toLine = (p: IndicatorPoint, output: string) => {
   const value = p.values[output];
   return value == null ? { time: time(p.t) } : { time: time(p.t), value };
@@ -247,20 +247,35 @@ export function createCandleChart(
     const known = new Set(gaps.map((g) => g.from));
     gaps = [...gaps, ...more.filter((g) => !known.has(g.from))].sort((a, b) => a.from - b.from);
   };
-  // Bars are spaced by index, so a gap would otherwise look like the bars either side
-  // were neighbours: a whitespace point where it starts breaks the lines there.
-  const broken = <T extends { t: number }, D>(items: readonly T[], data: (x: T) => D) => {
-    const out: (D | { time: UTCTimestamp })[] = [];
+  // A line joins its points across whitespace, so the last point before a gap draws
+  // the segment over the gap with hide: in Lightweight Charts a point's colour is that
+  // of the segment from it to the next.
+  const broken = <T extends { t: number }, D extends object>(
+    items: readonly T[],
+    data: (x: T) => D,
+    hide: object,
+  ) => {
+    const out: D[] = [];
     let g = 0;
+    let last = -1; // the last point with a value
     for (const [i, x] of items.entries()) {
-      for (; g < gaps.length && (gaps[g] as Gap).from < x.t; g++) {
-        const { from } = gaps[g] as Gap;
-        if (i > 0 && from > (items[i - 1] as T).t) out.push({ time: time(from) });
-      }
-      out.push(data(x));
+      for (; g < gaps.length && (gaps[g] as Gap).from < x.t; g++)
+        if (i > 0 && last >= 0 && (gaps[g] as Gap).from > (items[i - 1] as T).t)
+          out[last] = { ...(out[last] as D), ...hide };
+      const d = data(x);
+      if ('value' in d || 'close' in d) last = out.length;
+      out.push(d);
     }
     return out;
   };
+  const hidden = 'transparent';
+  const hideLine = { color: hidden };
+  const hidePrice = () =>
+    type === 'line'
+      ? hideLine
+      : type === 'area'
+        ? { lineColor: hidden, topColor: hidden, bottomColor: hidden }
+        : {};
   let panes = 1;
   for (const [i, ind] of indicators.entries()) {
     const pane = ind.pane === 'separate' ? panes++ : 0;
@@ -302,7 +317,7 @@ export function createCandleChart(
   const drawIndicator = (key: string) => {
     const shown = points.get(key) ?? [];
     for (const { output, series } of lines.get(key) ?? [])
-      series.setData(broken(shown, (p) => toLine(p, output)));
+      series.setData(broken(shown, (p) => toLine(p, output), hideLine));
   };
   // Full height on a scale of its own, one bar wide where each gap starts.
   const band = chart.addSeries(HistogramSeries, {
@@ -316,7 +331,7 @@ export function createCandleChart(
   // The time scale's slots: one per bar and one per gap drawn.
   let slots = 0;
   const drawBars = () => {
-    series.setData(broken(bars, toPrice));
+    series.setData(broken(bars, toPrice, hidePrice()));
     volume.setData(bars.map(toVolume));
     const first = bars[0]?.t ?? 0;
     const last = bars.at(-1)?.t ?? 0;
@@ -435,7 +450,7 @@ export function createCandleChart(
       if (priceFormat) series.applyOptions({ priceFormat });
       dimPriceLine();
       showVolume(volume.options().visible);
-      series.setData(broken(bars, toPrice));
+      series.setData(broken(bars, toPrice, hidePrice()));
     },
     setVolume: showVolume,
     setStale: (next) => {
