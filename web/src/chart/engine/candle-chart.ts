@@ -7,8 +7,10 @@ import {
   type IPriceLine,
   type ISeriesApi,
   LineSeries,
+  type PriceFormat,
   type UTCTimestamp,
 } from 'lightweight-charts';
+import { decimalsFromTick } from '../../lib/format';
 import { prependOlder, replaceFrom, upsert } from '../model/bars';
 
 export interface Bar {
@@ -52,6 +54,11 @@ export interface CandleChart {
   prepend(bars: Bar[], points: Record<string, IndicatorPoint[]>): void;
   /** Forgets the bars and indicator values shown, so the next setData and setIndicator replace them all. */
   clear(): void;
+  /**
+   * Shows prices with the tick size's decimals and steps, on the price axis and line and
+   * for indicators in price units: those without a fixed range.
+   */
+  setTickSize(tick: number): void;
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -237,6 +244,18 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
     clear: () => {
       bars = [];
       for (const key of points.keys()) points.set(key, []);
+    },
+    setTickSize: (tick) => {
+      const priceFormat: PriceFormat = {
+        type: 'price',
+        precision: decimalsFromTick(tick),
+        minMove: tick,
+      };
+      series.applyOptions({ priceFormat });
+      for (const ind of indicators) {
+        if (ind.range) continue;
+        for (const { series } of lines.get(ind.key) ?? []) series.applyOptions({ priceFormat });
+      }
     },
     bars: () => bars,
     nearStart: () => {

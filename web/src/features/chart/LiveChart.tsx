@@ -7,10 +7,12 @@ import {
   getGetCandlesQueryOptions,
   getGetIndicatorSeriesQueryOptions,
   getListSourcesQueryKey,
+  useGetInstrument,
   useListIndicators,
 } from '../../api/generated/wickframe';
 import {
   type Bar,
+  type CandleChart,
   createCandleChart,
   type IndicatorLines,
   type IndicatorPoint,
@@ -43,6 +45,10 @@ export function LiveChart({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [older, setOlder] = useState<ScrollBackState>('idle');
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
+  const tickSize = useGetInstrument(instrument).data?.tickSize;
+  // The chart and tick size, for the effects that change the chart without rebuilding it.
+  const shown = useRef<{ chart?: CandleChart; tickSize?: number | undefined }>({});
+  shown.current.tickSize = tickSize;
   // A new list is an equal one after every render, so the chart is rebuilt
   // only when this changes.
   const listed = JSON.stringify(indicators);
@@ -69,6 +75,8 @@ export function LiveChart({
     const drawn = specs.filter((s) => lines.some((l) => l.key === s.key));
     setNotice(null);
     const chart = createCandleChart(el.current, lines);
+    shown.current.chart = chart;
+    if (shown.current.tickSize) chart.setTickSize(shown.current.tickSize);
     const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
       queryClient.fetchQuery(
         getGetCandlesQueryOptions({ instrument, tf, ...params }, { request: { signal } }),
@@ -168,6 +176,9 @@ export function LiveChart({
       chart.destroy();
     };
   }, [instrument, tf, listed, catalogue, queryClient]);
+  useEffect(() => {
+    if (tickSize) shown.current.chart?.setTickSize(tickSize);
+  }, [tickSize]);
   return (
     <div className="relative h-[70vh] w-full">
       <div ref={el} className="h-full w-full" />
