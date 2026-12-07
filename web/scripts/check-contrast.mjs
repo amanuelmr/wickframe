@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// WCAG 2.2 contrast check for tokens.css. Parses each theme/palette block, resolves the
+// WCAG 2.2 contrast check for tokens.css, and a check that indicator colours stay apart. Parses each theme/palette block, resolves the
 // effective tokens (base → theme → palette), and checks every pair the UI actually uses.
 // Exit code 1 on any failure, so it can run in CI (`pnpm check:contrast`).
 //
@@ -51,6 +51,25 @@ const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
+// Distance in OKLab, where equal steps look about equally different.
+function oklab(hex) {
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = Number.parseInt(hex.slice(1 + i, 3 + i), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+const distance = (a, b) => Math.hypot(...oklab(a).map((v, i) => v - oklab(b)[i]));
+
+const SERIES = [1, 2, 3, 4, 5, 6].map((i) => `--chart-series-${i}`);
+
 // [foreground, background, minimum]: 4.5 for text (1.4.3), 3 for UI parts and chart marks (1.4.11).
 const PAIRS = [
   ['--foreground', '--background', 4.5],
@@ -72,7 +91,19 @@ const PAIRS = [
   ['--chart-text', '--chart-background', 4.5],
   ['--chart-up', '--chart-background', 3],
   ['--chart-down', '--chart-background', 3],
+  ...SERIES.map((s) => [s, '--chart-background', 3]),
 ];
+
+// [a, b]: colours that must look apart, so an indicator line is never read as up or down,
+// nor as another indicator. 0.1 in OKLab is a clearly different colour, not a shade.
+const APART = [
+  ...SERIES.flatMap((s) => [
+    [s, '--chart-up'],
+    [s, '--chart-down'],
+  ]),
+  ...SERIES.flatMap((s, i) => SERIES.slice(i + 1).map((t) => [s, t])),
+];
+const minDistance = 0.1;
 
 let failures = 0;
 
@@ -95,8 +126,15 @@ for (const [name, t] of Object.entries(variants)) {
       console.log(`FAIL ${name.padEnd(18)} ${fg} on ${bg}: ${r.toFixed(2)} < ${min}`);
     }
   }
+  for (const [a, b] of APART) {
+    const d = distance(t[a], t[b]);
+    if (d < minDistance) {
+      failures++;
+      console.log(`FAIL ${name.padEnd(18)} ${a} and ${b}: ${d.toFixed(3)} apart < ${minDistance}`);
+    }
+  }
 }
-const checks = Object.keys(variants).length * PAIRS.length;
+const checks = Object.keys(variants).length * (PAIRS.length + APART.length);
 console.log(
   failures ? `${failures} of ${checks} checks failed` : `all ${checks} contrast checks pass`,
 );
