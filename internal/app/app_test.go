@@ -76,11 +76,19 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 			State       string `json:"state"`
 			LastClosedT int64  `json:"lastClosedT"`
 		}
-		_, data, err := c.Read(t.Context())
-		if err != nil {
-			t.Fatalf("read %s: %v", want, err)
+		var data []byte
+		// The stream's status comes with its first update, before or after it.
+		for got.Type == "" || got.Type == "status" {
+			_, data, err = c.Read(t.Context())
+			if err != nil {
+				t.Fatalf("read %s: %v", want, err)
+			}
+			got.Type = ""
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatalf("got %s: %v", data, err)
+			}
 		}
-		if err := json.Unmarshal(data, &got); err != nil || got.Type != want || got.Sub != "c1" {
+		if got.Type != want || got.Sub != "c1" {
 			t.Fatalf("got %s, want a %s message for c1", data, want)
 		}
 		// The bar before the forming one, not the older one stored.

@@ -26,7 +26,8 @@ const allowedOrigin = "http://charts.example.test"
 
 func config(clk clock.Clock) Config {
 	return Config{
-		Hub: bus.New[marketdata.CandleUpdate](), Backfills: bus.New[marketdata.Gap](), Instruments: catalogue{}, LastClosedT: lastClosedT,
+		Hub: bus.New[marketdata.CandleUpdate](), Backfills: bus.New[marketdata.Gap](), Statuses: bus.New[marketdata.StreamState](),
+		Instruments: catalogue{}, LastClosedT: lastClosedT,
 		Acquire: users.acquire, Origins: []string{allowedOrigin}, Clock: clk,
 	}
 }
@@ -182,6 +183,19 @@ func TestABackfilledGapIsSentToTheSubscriptionsOfItsSeries(t *testing.T) {
 	expect(t, c, `{"type":"backfilled","sub":"c1","from":180000,"to":300000}`)
 	gap(marketdata.TF5m, 300_000, 900_000)
 	expect(t, c, `{"type":"backfilled","sub":"c5","from":300000,"to":900000}`)
+}
+
+func TestASubscriptionIsToldItsStreamIsDownAndWhenItIsBack(t *testing.T) {
+	cfg := config(clock.System{})
+	url, _ := serveGateway(t, cfg)
+	cfg.Statuses.Publish(demo, marketdata.StreamDisconnected) // before anyone subscribed
+	c := dial(t, url, Protocol)
+	write(t, c, subscribeMsg("c1", "1m"))
+	expect(t, c, `{"type":"subscribed","sub":"c1","seq":0,"lastClosedT":120000}`)
+	expect(t, c, `{"type":"status","sub":"c1","source":"fake","state":"disconnected"}`)
+
+	cfg.Statuses.Publish(demo, marketdata.StreamConnected)
+	expect(t, c, `{"type":"status","sub":"c1","source":"fake","state":"connected"}`)
 }
 
 func TestInvalidMessagesGetAnErrorAndKeepTheConnection(t *testing.T) {

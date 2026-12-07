@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/platform/retry"
@@ -26,14 +27,24 @@ var reconnectBackoff = retry.Backoff{Base: time.Second, Max: time.Minute}
 // backoff over.
 const stableStream = time.Minute
 
+// StreamState is whether a series' stream is up.
+type StreamState string
+
+// Stream states, as the WebSocket protocol's status message names them.
+const (
+	StreamConnected    StreamState = "connected"
+	StreamDisconnected StreamState = "disconnected"
+)
+
 // Streams streams a source's series while they have users, packed onto
 // connections of at most the connector's MaxStreamsPerConnection series.
 type Streams struct {
-	c    Connector
-	sink StreamSink
-	clk  clock.Clock
-	log  *slog.Logger
-	max  int
+	c        Connector
+	sink     StreamSink
+	statuses *bus.Hub[StreamState]
+	clk      clock.Clock
+	log      *slog.Logger
+	max      int
 
 	mu     sync.Mutex
 	ctx    context.Context // Run's, while it runs
@@ -50,7 +61,10 @@ type seriesUse struct {
 	// resumed is true until the first closed bar since the series' stream
 	// started or restarted.
 	resumed bool
-	last    int64 // open time of the newest closed bar delivered
+	// up is true from the first update since the series' stream started
+	// until it ends.
+	up   bool
+	last int64 // open time of the newest closed bar delivered
 }
 
 type streamConn struct {
@@ -60,10 +74,11 @@ type streamConn struct {
 }
 
 // NewStreams returns Streams for a connector, which sends updates to sink with
-// their InstrumentID set.
-func NewStreams(c Connector, sink StreamSink, clk clock.Clock, log *slog.Logger) *Streams {
+// their InstrumentID set, and publishes on statuses, under each series'
+// CandleTopic, when its stream goes down and when it is back.
+func NewStreams(c Connector, sink StreamSink, statuses *bus.Hub[StreamState], clk clock.Clock, log *slog.Logger) *Streams {
 	return &Streams{
-		c: c, sink: sink, clk: clk, log: log, max: c.Info().Limits.MaxStreamsPerConnection,
+		c: c, sink: sink, statuses: statuses, clk: clk, log: log, max: c.Info().Limits.MaxStreamsPerConnection,
 		series: make(map[StreamSub]*seriesUse),
 	}
 }
@@ -208,6 +223,17 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 		if s.clk.Now().Sub(started) >= stableStream {
 			failures = 0
 		}
+		s.mu.Lock()
+		down := make([]string, 0, len(c.subs))
+		for sub := range c.subs {
+			use := s.series[sub]
+			use.up = false
+			down = append(down, CandleTopic(use.id, sub.TF))
+		}
+		s.mu.Unlock()
+		for _, topic := range down {
+			s.statuses.Publish(topic, StreamDisconnected)
+		}
 		delay := reconnectBackoff.Delay(failures)
 		failures++
 		s.log.Warn("market data stream ended", "source", s.c.Info().ID, "series", len(subs), logx.KeyErr, err, "restart_in", delay)
@@ -226,7 +252,9 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 func (s *Streams) deliver(u CandleUpdate) {
 	s.mu.Lock()
 	use := s.series[u.Sub]
+	back := use != nil && !use.up
 	if use != nil {
+		use.up = true
 		u.InstrumentID = use.id
 		u.Resumed = u.Closed && use.resumed
 		use.resumed = use.resumed && !u.Closed
@@ -238,6 +266,9 @@ func (s *Streams) deliver(u CandleUpdate) {
 		}
 	}
 	s.mu.Unlock()
+	if back {
+		s.statuses.Publish(CandleTopic(u.InstrumentID, u.Sub.TF), StreamConnected)
+	}
 	if use != nil {
 		s.sink.Candle(u)
 	}

@@ -123,7 +123,7 @@ func TestAClientEndsWithTheReplayedValuesAfterABackfillRacesALiveClose(t *testin
 		const resumed = 6042
 		var delayed bool
 		go func() {
-			_ = stream(ctx, "s", candles, backfills, inds, func(msg any) error {
+			_ = stream(ctx, "s", "fake", candles, backfills, bus.New[marketdata.StreamState]().Subscribe(demo), inds, func(msg any) error {
 				if m, ok := msg.(indicatorMessage); ok && m.T == resumed*minute && !delayed {
 					delayed = true
 					select {
