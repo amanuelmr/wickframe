@@ -210,7 +210,7 @@ export function LiveChart({
     <div className="relative h-[70vh] w-full">
       <div ref={el} className="h-full w-full" />
       <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-sm">
-        <div ref={readout} className="num flex flex-col gap-0.5" />
+        <div ref={readout} className="num flex flex-col gap-0.5 rounded-sm bg-surface/80 px-1" />
         {older !== 'idle' && (
           <div
             role="status"
