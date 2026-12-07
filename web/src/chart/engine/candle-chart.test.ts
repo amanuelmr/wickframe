@@ -148,7 +148,8 @@ describe('setTickSize', () => {
     chart.setTickSize(0.5);
 
     const [, price, sma, rsi] = lwc.state.series.map((s) => s.options.priceFormat);
-    expect(price).toEqual({ type: 'price', precision: 1, minMove: 0.5 });
+    expect(price).toMatchObject({ type: 'custom', minMove: 0.5 });
+    expect((price as { formatter: (p: number) => string }).formatter(65000)).toBe('65,000.0');
     expect(sma).toEqual(price);
     expect(rsi).toBeUndefined();
   });
@@ -186,7 +187,7 @@ describe('chart types and volume', () => {
       { time: 120, value: 9 },
       { time: 180, value: 12 },
     ]);
-    expect(area?.options.priceFormat).toEqual({ type: 'price', precision: 1, minMove: 0.5 });
+    expect(area?.options.priceFormat).toMatchObject({ type: 'custom', minMove: 0.5 });
     expect(area?.order).toBe(1);
     expect(lwc.state.range).toEqual({ from: 0.5, to: 1.5 });
     expect(chart.bars()).toHaveLength(3);
