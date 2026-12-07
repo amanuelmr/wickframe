@@ -82,8 +82,9 @@ export class Stitcher {
     for (const b of bars) if (!this.revs.has(b.t)) this.revs.set(b.t, b.rev);
   }
 
-  /** Marks the history, oldest bar first, as loaded. */
+  /** Marks the history, oldest bar first, as loaded and as all the bars shown. */
   loaded(bars: { t: number; rev: number }[]): void {
+    this.revs.clear();
     for (const b of bars) this.revs.set(b.t, b.rev);
     this.lastT = bars.at(-1)?.t ?? Number.NEGATIVE_INFINITY;
     const held = this.held ?? [];

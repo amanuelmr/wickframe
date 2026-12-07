@@ -53,6 +53,15 @@ describe('Stitcher', () => {
     expect(got).toEqual([[60_000, 1, true]]);
   });
 
+  test('forgets the bars a reload no longer shows', () => {
+    const { s, got } = stitcher();
+    s.loaded(shown([0, 0], [60_000, 0]));
+    s.reload();
+    s.loaded(shown([300_000, 0], [360_000, 0])); // after an outage, without the older bars
+    s.live(bar(60_000, 'closed', 1));
+    expect(got).toEqual([]);
+  });
+
   test('drops a later update that is older than the last history bar', () => {
     const { s, got } = stitcher();
     s.loaded(shown([60_000, 0], [120_000, 0]));

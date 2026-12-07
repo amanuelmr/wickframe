@@ -100,7 +100,9 @@ flowchart LR
   The chart keeps the bars it shows, so a page adds only bars older than the
   oldest, after any live updates and corrections that arrived during the load, and
   the view moves by the bars added so what the user looks at stays put. A reload
-  keeps the older bars. Loading stops at 20,000 bars (NFR-PERF-02) rather than
+  keeps the older bars when its page reaches them, or when it is empty. After an
+  outage longer than a page it replaces them all, indicators too, so no bars are
+  cut out unseen, and scroll-back goes on from the new page. Loading stops at 20,000 bars (NFR-PERF-02) rather than
   drop any, and the chart says so.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)

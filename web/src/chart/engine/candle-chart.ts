@@ -50,6 +50,8 @@ export interface CandleChart {
    * in view what the user is looking at.
    */
   prepend(bars: Bar[], points: Record<string, IndicatorPoint[]>): void;
+  /** Forgets the bars and indicator values shown, so the next setData and setIndicator replace them all. */
+  clear(): void;
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -221,6 +223,10 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
         drawIndicator(key);
       }
       if (view) timeScale.setVisibleLogicalRange({ from: view.from + added, to: view.to + added });
+    },
+    clear: () => {
+      bars = [];
+      for (const key of points.keys()) points.set(key, []);
     },
     bars: () => bars,
     nearStart: () => {
