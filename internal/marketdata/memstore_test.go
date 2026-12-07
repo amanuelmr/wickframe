@@ -156,6 +156,19 @@ func (m *memStore) OpenGaps(ctx context.Context, s marketdata.Series) ([]marketd
 	return slices.DeleteFunc(all, func(g marketdata.Gap) bool { return g.Series != s }), nil
 }
 
+func (m *memStore) UnrecoverableGaps(_ context.Context, s marketdata.Series, r marketdata.Range) ([]marketdata.Gap, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Gap
+	for _, g := range m.gaps {
+		if g.Series == s && g.Status == marketdata.GapUnrecoverable && g.From < r.To && g.To > r.From {
+			out = append(out, g)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b marketdata.Gap) int { return cmp.Compare(a.From, b.From) })
+	return out, nil
+}
+
 func (m *memStore) PendingGaps(context.Context) ([]marketdata.Gap, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

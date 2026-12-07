@@ -73,6 +73,16 @@ func TestGaps(t *testing.T, newRepo func(t *testing.T) marketdata.GapRepository)
 		check(t, got, err, open)
 	})
 
+	t.Run("lists a series' unrecoverable gaps that overlap a range, oldest first", func(t *testing.T) {
+		repo := newRepo(t)
+		before, late, early, after, open, elsewhere := gap(series, 0, 100), gap(series, 250, 400), gap(series, 50, 150), gap(series, 300, 400), gap(series, 120, 130), gap(other, 120, 130)
+		before.Status, late.Status, early.Status, elsewhere.Status = marketdata.GapUnrecoverable, marketdata.GapUnrecoverable, marketdata.GapUnrecoverable, marketdata.GapUnrecoverable
+		after.Status = marketdata.GapBackfilled
+		add(t, repo, before, late, early, after, open, elsewhere)
+		got, err := repo.UnrecoverableGaps(t.Context(), series, marketdata.Range{From: 100, To: 300})
+		check(t, got, err, early, late)
+	})
+
 	t.Run("marking an unknown gap is ErrNotFound", func(t *testing.T) {
 		repo := newRepo(t)
 		err := repo.SetGapStatus(t.Context(), id.New(time.UnixMilli(T0)), marketdata.GapBackfilled, T0)

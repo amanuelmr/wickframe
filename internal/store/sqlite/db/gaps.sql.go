@@ -128,6 +128,60 @@ func (q *Queries) SeriesGaps(ctx context.Context, arg SeriesGapsParams) ([]Candl
 	return items, nil
 }
 
+const seriesGapsIn = `-- name: SeriesGapsIn :many
+SELECT id, instrument_id, tf, from_t, to_t, reason, status, updated_at
+FROM candle_gaps
+WHERE instrument_id = ?1 AND tf = ?2 AND status = ?3
+    AND from_t < ?4 AND to_t > ?5
+ORDER BY from_t, id
+`
+
+type SeriesGapsInParams struct {
+	InstrumentID int64
+	Tf           int64
+	Status       string
+	ToT          int64
+	FromT        int64
+}
+
+func (q *Queries) SeriesGapsIn(ctx context.Context, arg SeriesGapsInParams) ([]CandleGap, error) {
+	rows, err := q.db.QueryContext(ctx, seriesGapsIn,
+		arg.InstrumentID,
+		arg.Tf,
+		arg.Status,
+		arg.ToT,
+		arg.FromT,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CandleGap
+	for rows.Next() {
+		var i CandleGap
+		if err := rows.Scan(
+			&i.ID,
+			&i.InstrumentID,
+			&i.Tf,
+			&i.FromT,
+			&i.ToT,
+			&i.Reason,
+			&i.Status,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setGapStatus = `-- name: SetGapStatus :execrows
 UPDATE candle_gaps
 SET status = ?1, updated_at = ?2
