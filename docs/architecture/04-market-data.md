@@ -227,8 +227,9 @@ When a chart requests `(instrument, tf, from, to)`:
 5. **Return** the merged result.
 
 Depth limits: a source's history depth (`Limits.HistoryDepth`, for example Kraken's 720 bars) is reported
-to the UI, which shows "No more history from this source — import CSV for older
-data" instead of silently stopping. The depth counts bars of the timeframe a
+to the UI as `historyComplete`. Once CSV import exists (M2, FR-DATA-10), the chart
+shows "No more history from this source — import CSV for older data" there; until
+then it shows nothing and stops asking. The depth counts bars of the timeframe a
 series is built from, so Kraken keeps 720 1m bars but 240 3m ones. History
 loads ask for nothing older than the oldest bar the source keeps, and so never
 record an older period as covered. `historyComplete` means the server knows no
