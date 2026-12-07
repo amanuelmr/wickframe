@@ -55,3 +55,14 @@ type GapRepository interface {
 	// ErrNotFound.
 	SetGapStatus(ctx context.Context, id id.ID, status GapStatus, at int64) error
 }
+
+// GapBetween reports whether one of gaps starts between bars opening at prev
+// and t: then t is the first bar after a gap, and indicators start over there.
+func GapBetween(gaps []Range, prev, t int64) bool {
+	for _, g := range gaps {
+		if prev < g.From && g.From < t {
+			return true
+		}
+	}
+	return false
+}
