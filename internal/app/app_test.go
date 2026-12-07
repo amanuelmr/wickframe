@@ -124,7 +124,11 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 	}
 
 	cancel()
-	if _, _, err := c.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+	// Messages sent before the close, such as the stream's status, are read past.
+	for err = nil; err == nil; {
+		_, _, err = c.Read(t.Context())
+	}
+	if websocket.CloseStatus(err) != websocket.StatusGoingAway {
 		t.Errorf("connection ended with %v, want close code 1001", err)
 	}
 	select {
