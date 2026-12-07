@@ -14,7 +14,7 @@ import {
   type SeriesType,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { decimalsFromTick } from '../../lib/format';
+import { decimalsFromTick, formatPrice } from '../../lib/format';
 import { indexOfTime, prependOlder, replaceFrom, upsert } from '../model/bars';
 
 export interface Bar {
@@ -357,9 +357,10 @@ export function createCandleChart(
       for (const key of points.keys()) points.set(key, []);
     },
     setTickSize: (tick) => {
+      const decimals = decimalsFromTick(tick);
       priceFormat = {
-        type: 'price',
-        precision: decimalsFromTick(tick),
+        type: 'custom',
+        formatter: (price: number) => formatPrice(price, decimals),
         minMove: tick,
       };
       series.applyOptions({ priceFormat });

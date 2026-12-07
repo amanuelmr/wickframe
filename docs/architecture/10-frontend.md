@@ -118,7 +118,8 @@ flowchart LR
   chart writes it into the DOM, not through React, since it changes on every tick.
   Values use tabular figures and only ever widen, so the readout does not jump.
   Prices on the axis, price line and readout, and indicators without a fixed range,
-  take their decimals from the instrument's `tickSize` (0.01 → 2, 0.5 → 1); an
+  take their decimals from the instrument's `tickSize` (0.01 → 2, 0.5 → 1) and are
+  formatted by the same function, so all three group thousands alike; an
   indicator with a fixed range, such as RSI, shows two. The scroll-back marker sits
   under the readout.
 
