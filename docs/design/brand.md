@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **Last reviewed** | 2026-12-06 |
+| **Last reviewed** | 2026-12-07 |
 | **Related** | [10 Frontend §6](../architecture/10-frontend.md), `web/src/ui/tokens.css` |
 
 Wickframe is a tool people keep open for hours next to their charts. The brand stays
@@ -89,6 +89,35 @@ competes with indicator lines. The accent is the text colour itself.
 Up, down and chart colours are in `web/src/ui/tokens.css`. `pnpm check:contrast`
 proves every text pair meets WCAG 2.2 AA in both themes and all three up/down
 palettes.
+
+### Indicator lines
+
+Indicator lines take the hues the rest of the interface leaves free. Green and red
+(hue 26 and 157 in OKLCH) mean down and up, and the colour-vision palette's blue and
+orange (252 and 57) mean them too, so a line in any of those would be read as
+direction. The palette sits in the gaps: violet, gold, cyan and magenta, each at least
+40° of hue from all four in both themes, plus the ink and a deep plum told apart from violet by
+lightness.
+
+| Token | Light | Dark | Hue |
+|---|---|---|---|
+| `--chart-series-1` | `#703dc6` | `#ad8dfd` | violet |
+| `--chart-series-2` | `#998700` | `#e2cc47` | gold |
+| `--chart-series-3` | `#008a99` | `#3bcddc` | cyan |
+| `--chart-series-4` | `#a82795` | `#ec71c8` | magenta |
+| `--chart-series-5` | `#16181b` | `#e4e6e9` | ink |
+| `--chart-series-6` | `#542467` | `#9760af` | plum |
+
+Each indicator takes the next colour, and all its outputs share it: a channel
+(Bollinger, Keltner, Donchian) draws its middle line at 2 px and its bands at 1 px.
+Levels such as RSI's 70 and 30 stay in the chart's muted text colour. The dark values
+are lighter, not the same hues inverted.
+
+`pnpm check:contrast` checks each line colour at 3:1 against the chart background, and
+checks that each is at least 0.1 apart in OKLab (a clearly different colour, not a
+shade) from the up and down colours of all three palettes and from every other line
+colour, in both themes. A luminance ratio between two line colours would not say
+whether they look different: two hues can share a luminance.
 
 The warning colour is a yellow-brown, kept away from the colour-vision palette's
 orange so a warning is never confused with "down". Warnings always carry an icon as

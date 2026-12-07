@@ -64,7 +64,8 @@ export interface CandleChart {
 // How close to the oldest bar the view must come for older bars to be wanted.
 const nearStartBars = 50;
 
-const palette = ['#2962ff', '#f57c00', '#9c27b0', '#00897b', '#d81b60'];
+// The light tokens, for environments without styles.
+const seriesFallback = ['#703dc6', '#998700', '#008a99', '#a82795', '#16181b', '#542467'];
 
 /**
  * The chart's colours, read from the design tokens (src/ui/tokens.css) so the chart always
@@ -98,6 +99,7 @@ export function chartTheme() {
       wickDownColor: down,
     },
     level: text,
+    series: seriesFallback.map((c, i) => token(`--chart-series-${i + 1}`, c)),
   };
 }
 
@@ -136,20 +138,24 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
   const series = chart.addSeries(CandlestickSeries, colours.candles);
   const levels: IPriceLine[] = [];
   const lines = new Map<string, { output: string; series: ISeriesApi<'Line'> }[]>();
+  // Each indicator's place in the palette.
+  const hues = new Map<string, number>();
+  const hue = (i: number) => colours.series[i % colours.series.length] as string;
   // What the series show, kept to merge older pages and reloads into.
   let bars: Bar[] = [];
   const points = new Map<string, IndicatorPoint[]>();
   let panes = 1;
-  let colors = 0;
-  for (const ind of indicators) {
+  for (const [i, ind] of indicators.entries()) {
     const pane = ind.pane === 'separate' ? panes++ : 0;
     const { range } = ind;
+    hues.set(ind.key, i);
     const outputs = ind.outputs.map((output) => {
       const line = chart.addSeries(
         LineSeries,
         {
-          color: palette[colors++ % palette.length] ?? 'black',
-          lineWidth: 2,
+          color: hue(i),
+          // A channel's bands are thinner than its middle line.
+          lineWidth: ind.outputs.length > 1 && output !== 'middle' ? 1 : 2,
           priceLineVisible: false,
           ...(range && {
             autoscaleInfoProvider: () => ({
@@ -188,6 +194,10 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
     chart.applyOptions(colours.chart);
     series.applyOptions(colours.candles);
     for (const level of levels) level.applyOptions({ color: colours.level });
+    for (const [key, outputs] of lines) {
+      const color = hue(hues.get(key) ?? 0);
+      for (const { series } of outputs) series.applyOptions({ color });
+    }
   });
   const timeScale = chart.timeScale();
   return {
