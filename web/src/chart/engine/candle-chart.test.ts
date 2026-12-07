@@ -268,13 +268,13 @@ describe('gaps', () => {
     lwc.state.range = null;
   });
 
-  it('breaks the lines and shows a band where a gap starts between two bars', () => {
+  it('draws no line across a gap that starts between two bars, and a band over it', () => {
     const chart = createCandleChart(
       document.createElement('div'),
       [{ key: 'sma', outputs: ['sma'], pane: 'overlay', levels: [] }],
       { type: 'line', volume: true },
     );
-    const point = (i: number) => ({ t: i * 60_000, values: { sma: i } });
+    const point = (i: number, sma: number | null = i) => ({ t: i * 60_000, values: { sma } });
     const gap = { from: 3 * 60_000, to: 5 * 60_000 };
     const [price, sma] = shown('Line');
     const band = shown('Histogram')[1];
@@ -282,21 +282,38 @@ describe('gaps', () => {
     // Not yet: the gap is before the first bar shown.
     chart.setData([bar(5, 2, 3), bar(6, 3, 4)], [gap]);
     chart.setIndicator('sma', [point(5), point(6)]);
-    expect(price?.data.map((p) => p.time)).toEqual([300, 360]);
-    expect(band?.data).toEqual([]);
-
-    lwc.state.range = { from: 0.5, to: 1.5 };
-    chart.prepend([bar(2, 1, 2)], { sma: [point(2)] }, [gap]);
-    // The older bar and the gap come before the bars in view.
-    expect(lwc.state.range).toEqual({ from: 2.5, to: 3.5 });
     expect(price?.data).toEqual([
-      { time: 120, value: 2 },
-      { time: 180 },
       { time: 300, value: 3 },
       { time: 360, value: 4 },
     ]);
-    expect(sma?.data.map((p) => p.time)).toEqual([120, 180, 300, 360]);
-    expect(sma?.data[1]).toEqual({ time: 180 });
+    expect(band?.data).toEqual([]);
+
+    lwc.state.range = { from: 0.5, to: 1.5 };
+    chart.prepend([bar(1, 1, 1), bar(2, 1, 2)], { sma: [point(1), point(2, null)] }, [gap]);
+    // The older bars and the gap come before the bars in view.
+    expect(lwc.state.range).toEqual({ from: 3.5, to: 4.5 });
+    // A point's colour is that of the segment from it to the next.
+    expect(price?.data).toEqual([
+      { time: 60, value: 1 },
+      { time: 120, value: 2, color: 'transparent' },
+      { time: 300, value: 3 },
+      { time: 360, value: 4 },
+    ]);
+    expect(sma?.data).toEqual([
+      { time: 60, value: 1, color: 'transparent' },
+      { time: 120 },
+      { time: 300, value: 5 },
+      { time: 360, value: 6 },
+    ]);
     expect(band?.data).toEqual([{ time: 180, value: 1 }]);
+
+    chart.setType('area');
+    expect(shown('Area')[0]?.data[1]).toMatchObject({
+      lineColor: 'transparent',
+      topColor: 'transparent',
+      bottomColor: 'transparent',
+    });
+    chart.setType('candles');
+    expect(shown('Candlestick')[0]?.data[1]).not.toHaveProperty('color');
   });
 });
