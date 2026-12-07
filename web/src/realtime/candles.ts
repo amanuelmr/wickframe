@@ -77,6 +77,11 @@ export class Stitcher {
     this.held ??= [];
   }
 
+  /** Marks bars older than the history, prepended to the chart, as shown. */
+  shown(bars: { t: number; rev: number }[]): void {
+    for (const b of bars) if (!this.revs.has(b.t)) this.revs.set(b.t, b.rev);
+  }
+
   /** Marks the history, oldest bar first, as loaded. */
   loaded(bars: { t: number; rev: number }[]): void {
     for (const b of bars) this.revs.set(b.t, b.rev);
@@ -98,7 +103,8 @@ export interface SeriesOptions {
   /**
    * Loads and shows the closed bars up to lastClosedT, or the newest if it is
    * 0, with the indicators' series, after every subscribe, after the server
-   * backfills a gap, and after a correction when there are indicators.
+   * backfills a gap, and after a correction when there are indicators. Resolves to the
+   * bars the chart then shows, oldest first, which may include older ones it kept.
    */
   loadHistory(lastClosedT: number, signal: AbortSignal): Promise<{ t: number; rev: number }[]>;
   onCandle(c: Candle, historical: boolean): void;
@@ -108,6 +114,13 @@ export interface SeriesOptions {
   onError?(code: string, message: string): void;
   /** Hears when the server cannot be reached, and when it can again. */
   onStatus?(status: 'connected' | 'unreachable'): void;
+}
+
+/** Unsubscribes a series when called. */
+export interface Series {
+  (): void;
+  /** Marks older bars the chart has prepended as shown, so their corrections apply. */
+  shown(bars: { t: number; rev: number }[]): void;
 }
 
 interface Subscription {
@@ -155,13 +168,15 @@ export class CandleConnection {
   constructor(private readonly url: string) {}
 
   /** Streams a series until the returned function is called, which unsubscribes it. */
-  subscribe(opts: SeriesOptions): () => void {
+  subscribe(opts: SeriesOptions): Series {
     const sub: Subscription = { id: this.newID(), opts, failures: 0 };
     this.subs.set(sub.id, sub);
     if (this.unreachable) opts.onStatus?.('unreachable');
     else if (!this.ws) this.connect();
     else if (this.ws.readyState === WebSocket.OPEN) this.sendSubscribe(sub);
-    return () => this.unsubscribe(sub);
+    return Object.assign(() => this.unsubscribe(sub), {
+      shown: (bars: { t: number; rev: number }[]) => sub.stitch?.shown(bars),
+    });
   }
 
   /** Tries again after the server was found unreachable. */

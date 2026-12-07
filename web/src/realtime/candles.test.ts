@@ -44,6 +44,15 @@ describe('Stitcher', () => {
     ]);
   });
 
+  test('applies a correction to an older bar once the chart has prepended it', () => {
+    const { s, got } = stitcher();
+    s.loaded(shown([120_000, 0]));
+    s.live(bar(60_000, 'closed', 1)); // not on the chart yet
+    s.shown(shown([0, 0], [60_000, 0]));
+    s.live(bar(60_000, 'closed', 1));
+    expect(got).toEqual([[60_000, 1, true]]);
+  });
+
   test('drops a later update that is older than the last history bar', () => {
     const { s, got } = stitcher();
     s.loaded(shown([60_000, 0], [120_000, 0]));

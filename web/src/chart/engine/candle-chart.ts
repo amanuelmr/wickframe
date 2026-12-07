@@ -9,6 +9,7 @@ import {
   LineSeries,
   type UTCTimestamp,
 } from 'lightweight-charts';
+import { prependOlder, replaceFrom, upsert } from '../model/bars';
 
 export interface Bar {
   t: number; // open time, Unix ms UTC
@@ -16,6 +17,7 @@ export interface Bar {
   h: number;
   l: number;
   c: number;
+  rev?: number;
 }
 
 /** An indicator drawn as one line per output. */
@@ -35,16 +37,30 @@ export interface IndicatorPoint {
 }
 
 export interface CandleChart {
-  /** Replaces every bar. */
+  /** Replaces the bars from the first one given on, keeping older ones. */
   setData(bars: Bar[]): void;
   /** Updates the last bar or appends a newer one; historical updates an older bar. */
   update(bar: Bar, historical?: boolean): void;
-  /** Replaces every value of an indicator. */
+  /** Replaces an indicator's values from the first one given on, keeping older ones. */
   setIndicator(key: string, points: IndicatorPoint[]): void;
   /** Updates an indicator's last value or appends a newer one; historical updates an older one. */
   updateIndicator(key: string, point: IndicatorPoint, historical?: boolean): void;
+  /**
+   * Adds the bars, and each indicator's values, that are older than those shown, keeping
+   * in view what the user is looking at.
+   */
+  prepend(bars: Bar[], points: Record<string, IndicatorPoint[]>): void;
+  /** The bars shown, oldest first. */
+  bars(): readonly Bar[];
+  /** Whether the view reaches within a few bars of the oldest, or there are none. */
+  nearStart(): boolean;
+  /** Calls f whenever the user pans or zooms, and when the bars change. */
+  onViewChange(f: () => void): void;
   destroy(): void;
 }
+
+// How close to the oldest bar the view must come for older bars to be wanted.
+const nearStartBars = 50;
 
 const palette = ['#2962ff', '#f57c00', '#9c27b0', '#00897b', '#d81b60'];
 
@@ -118,6 +134,9 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
   const series = chart.addSeries(CandlestickSeries, colours.candles);
   const levels: IPriceLine[] = [];
   const lines = new Map<string, { output: string; series: ISeriesApi<'Line'> }[]>();
+  // What the series show, kept to merge older pages and reloads into.
+  let bars: Bar[] = [];
+  const points = new Map<string, IndicatorPoint[]>();
   let panes = 1;
   let colors = 0;
   for (const ind of indicators) {
@@ -153,7 +172,13 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
       if (level) levels.push(level);
     }
     lines.set(ind.key, outputs);
+    points.set(ind.key, []);
   }
+  const drawIndicator = (key: string) => {
+    const shown = points.get(key) ?? [];
+    for (const { output, series } of lines.get(key) ?? [])
+      series.setData(shown.map((p) => toLine(p, output)));
+  };
   // The candles keep most of the height.
   chart.panes()[0]?.setStretchFactor(3);
   const unwatch = watchTheme(() => {
@@ -162,18 +187,47 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
     series.applyOptions(colours.candles);
     for (const level of levels) level.applyOptions({ color: colours.level });
   });
+  const timeScale = chart.timeScale();
   return {
-    setData: (bars) => series.setData(bars.map(toLW)),
-    update: (b, historical) => series.update(toLW(b), historical),
-    setIndicator: (key, points) => {
-      for (const { output, series } of lines.get(key) ?? []) {
-        series.setData(points.map((p) => toLine(p, output)));
-      }
+    setData: (page) => {
+      bars = replaceFrom(bars, page);
+      series.setData(bars.map(toLW));
+    },
+    update: (b, historical) => {
+      upsert(bars, b);
+      series.update(toLW(b), historical);
+    },
+    setIndicator: (key, page) => {
+      if (!points.has(key)) return;
+      points.set(key, replaceFrom(points.get(key) ?? [], page));
+      drawIndicator(key);
     },
     updateIndicator: (key, point, historical) => {
+      const shown = points.get(key);
+      if (!shown) return;
+      upsert(shown, point);
       for (const { output, series } of lines.get(key) ?? [])
         series.update(toLine(point, output), historical);
     },
+    prepend: (older, olderPoints) => {
+      const merged = prependOlder(bars, older);
+      const added = merged.length - bars.length;
+      if (added === 0) return;
+      const view = timeScale.getVisibleLogicalRange();
+      bars = merged;
+      series.setData(bars.map(toLW));
+      for (const key of points.keys()) {
+        points.set(key, prependOlder(points.get(key) ?? [], olderPoints[key] ?? []));
+        drawIndicator(key);
+      }
+      if (view) timeScale.setVisibleLogicalRange({ from: view.from + added, to: view.to + added });
+    },
+    bars: () => bars,
+    nearStart: () => {
+      const view = timeScale.getVisibleLogicalRange();
+      return !view || view.from < nearStartBars;
+    },
+    onViewChange: (f) => timeScale.subscribeVisibleLogicalRangeChange(f),
     destroy: () => {
       unwatch();
       chart.remove();
