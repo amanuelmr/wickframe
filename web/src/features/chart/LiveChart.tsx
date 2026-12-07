@@ -15,6 +15,7 @@ import {
   type CandleChart,
   type ChartType,
   createCandleChart,
+  type Gap,
   type IndicatorLines,
   type IndicatorPoint,
 } from '../../chart/engine/candle-chart';
@@ -32,7 +33,11 @@ const pageSize = 2000;
 // Pan and zoom stay smooth up to this many bars (NFR-PERF-02).
 const maxBars = 20_000;
 
-type Page = OlderPage & { bars: Bar[]; points: Record<string, IndicatorPoint[]> };
+type Page = OlderPage & {
+  bars: Bar[];
+  points: Record<string, IndicatorPoint[]>;
+  gaps: Gap[] | undefined;
+};
 
 export function LiveChart({
   instrument,
@@ -139,12 +144,13 @@ export function LiveChart({
         return {
           bars: page.bars,
           points,
+          gaps: page.gaps,
           nextTo: page.nextTo,
           complete: page.historyComplete,
         };
       },
-      prepend: ({ bars, points }) => {
-        chart.prepend(bars, points);
+      prepend: ({ bars, points, gaps }) => {
+        chart.prepend(bars, points, gaps);
         stop.shown(bars.map((b) => ({ t: b.t, rev: b.rev ?? 0 })));
       },
       nearStart: () => chart.nearStart(),
@@ -179,7 +185,7 @@ export function LiveChart({
         // Older bars still shown are kept, and so is where the next older page ends.
         const oldest = chart.bars()[0]?.t;
         const kept = oldest !== undefined && oldest < (first ?? Number.POSITIVE_INFINITY);
-        chart.setData(page.bars);
+        chart.setData(page.bars, page.gaps);
         for (const [i, s] of drawn.entries()) chart.setIndicator(s.key, pages[i]?.points ?? []);
         scroll.resume(kept ? undefined : { nextTo: page.nextTo, complete: page.historyComplete });
         return chart.bars().map((b) => ({ t: b.t, rev: b.rev ?? 0 }));
