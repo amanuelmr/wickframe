@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -237,8 +238,57 @@ func TestHistoryPagesBackwardsAndLeavesOutTheFormingBar(t *testing.T) {
 	window := func(from, to int64) string {
 		return fmt.Sprintf("/api/v3/brokerage/market/products/BTC-USD/candles?end=%d&granularity=ONE_MINUTE&start=%d", (t0+to*minute)/1000-1, (t0+from*minute)/1000)
 	}
-	if diff := cmp.Diff([]string{window(650, 1000), window(300, 650), window(200, 300)}, src.requests); diff != "" {
+	slices.Sort(src.requests)
+	if diff := cmp.Diff([]string{window(200, 300), window(300, 650), window(650, 1000)}, src.requests); diff != "" {
 		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+}
+
+// together holds each request until n have arrived, which requests sent one
+// after another never do.
+type together struct {
+	next    http.RoundTripper
+	n       int
+	mu      sync.Mutex
+	arrived int
+	all     chan struct{}
+}
+
+func (b *together) RoundTrip(req *http.Request) (*http.Response, error) {
+	b.mu.Lock()
+	if b.arrived++; b.arrived == b.n {
+		close(b.all)
+	}
+	b.mu.Unlock()
+	select {
+	case <-b.all:
+		return b.next.RoundTrip(req) //nolint:wrapcheck // the source's own errors
+	case <-req.Context().Done():
+		return nil, fmt.Errorf("round trip: %w", req.Context().Err())
+	}
+}
+
+func TestHistorySendsItsRequestsTogether(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c := newConnector(&together{next: &source{bars: 2500}, n: 3, all: make(chan struct{})}, time.UnixMilli(t0+1000*minute+30_000), "")
+	got, err := c.History(ctx, marketdata.HistoryRequest{Symbol: "BTC-USD", TF: marketdata.TF1m, From: t0 + 200*minute, To: t0 + 1000*minute})
+	if err != nil || len(got) != 800 {
+		t.Fatalf("History = %d bars, %v; want 800 from three requests at once", len(got), err)
+	}
+	for i, b := range got {
+		if b.T != t0+int64(200+i)*minute {
+			t.Fatalf("bar %d opens at %d, want bars 200 to 999 in order", i, b.T)
+		}
+	}
+}
+
+func TestHistoryFailsWhenOneOfItsRequestsFails(t *testing.T) {
+	src := &source{bars: 2500}
+	src.queue(http.StatusBadRequest, "", string(fixture(t, "error_unknown_product.json")))
+	c := newConnector(src, time.UnixMilli(t0+1000*minute+30_000), "")
+	if _, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "BTC-USD", TF: marketdata.TF1m, From: t0 + 200*minute, To: t0 + 1000*minute}); !errors.Is(err, marketdata.ErrRefused) {
+		t.Errorf("History = %v, want the refusal of one of its requests", err)
 	}
 }
 
