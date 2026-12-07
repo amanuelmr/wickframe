@@ -8,7 +8,14 @@ import { SourceAttribution } from './SourceAttribution';
 
 // The chart engine draws on a canvas, which jsdom lacks.
 vi.mock('../../chart/engine/candle-chart', () => ({
-  createCandleChart: () => ({ setData() {}, update() {}, destroy() {} }),
+  createCandleChart: () => ({
+    setData() {},
+    update() {},
+    destroy() {},
+    onViewChange() {},
+    bars: () => [],
+    nearStart: () => false,
+  }),
 }));
 
 class FakeSocket {

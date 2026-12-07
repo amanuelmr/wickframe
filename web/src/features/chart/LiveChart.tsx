@@ -9,13 +9,25 @@ import {
   getListSourcesQueryKey,
   useListIndicators,
 } from '../../api/generated/wickframe';
-import { createCandleChart, type IndicatorLines } from '../../chart/engine/candle-chart';
+import {
+  type Bar,
+  createCandleChart,
+  type IndicatorLines,
+  type IndicatorPoint,
+} from '../../chart/engine/candle-chart';
 import { CandleConnection, type IndicatorSpec, wsURL } from '../../realtime/candles';
 import { type ChartIndicator, indicatorKey } from '../indicators';
 import { ChartNotice, type Notice } from './ChartNotice';
+import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
 
 // Every chart shares one socket.
 let connection: CandleConnection | undefined;
+
+const pageSize = 2000;
+// Pan and zoom stay smooth up to this many bars (NFR-PERF-02).
+const maxBars = 20_000;
+
+type Page = OlderPage & { bars: Bar[]; points: Record<string, IndicatorPoint[]> };
 
 export function LiveChart({
   instrument,
@@ -29,6 +41,7 @@ export function LiveChart({
   const el = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [older, setOlder] = useState<ScrollBackState>('idle');
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
   // A new list is an equal one after every render, so the chart is rebuilt
   // only when this changes.
@@ -56,30 +69,77 @@ export function LiveChart({
     const drawn = specs.filter((s) => lines.some((l) => l.key === s.key));
     setNotice(null);
     const chart = createCandleChart(el.current, lines);
+    const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
+      queryClient.fetchQuery(
+        getGetCandlesQueryOptions({ instrument, tf, ...params }, { request: { signal } }),
+      );
+    const series = (
+      s: IndicatorSpec,
+      params: { from?: number; to: number; limit: number },
+      signal: AbortSignal,
+    ) =>
+      queryClient.fetchQuery(
+        getGetIndicatorSeriesQueryOptions(
+          s.id,
+          { instrument, tf, ...params, params: JSON.stringify(s.params) },
+          { request: { signal } },
+        ),
+      );
+    const scroll = new ScrollBack<Page>({
+      load: async (to, limit, signal) => {
+        const [page, ...pages] = await Promise.all([
+          candles({ to, limit }, signal),
+          ...drawn.map((s) => series(s, { to, limit }, signal)),
+        ]);
+        const first = page.bars[0]?.t;
+        const points: Record<string, IndicatorPoint[]> = {};
+        for (const [i, s] of drawn.entries()) {
+          let p = pages[i];
+          let got = p?.points ?? [];
+          // An indicator's page can end short of the candles'; its own nextTo goes on.
+          while (first !== undefined && p?.nextTo !== undefined && (got[0]?.t ?? to + 1) > first) {
+            p = await series(s, { from: first, to: p.nextTo, limit }, signal);
+            got = [...p.points, ...got];
+          }
+          points[s.key] = got.filter((v) => first !== undefined && v.t >= first);
+        }
+        return {
+          bars: page.bars,
+          points,
+          nextTo: page.nextTo,
+          complete: page.historyComplete,
+        };
+      },
+      prepend: ({ bars, points }) => {
+        chart.prepend(bars, points);
+        stop.shown(bars.map((b) => ({ t: b.t, rev: b.rev ?? 0 })));
+      },
+      nearStart: () => chart.nearStart(),
+      count: () => chart.bars().length,
+      onState: setOlder,
+      maxBars,
+      pageSize,
+    });
+    chart.onViewChange(() => scroll.check());
     connection ??= new CandleConnection(wsURL());
     const stop = connection.subscribe({
       instrument,
       tf,
       indicators: drawn,
       loadHistory: async (to, signal) => {
-        const request = { request: { signal } };
-        const [page, ...series] = await Promise.all([
-          queryClient.fetchQuery(
-            getGetCandlesQueryOptions({ instrument, tf, to, limit: 2000 }, request),
-          ),
-          ...drawn.map((s) =>
-            queryClient.fetchQuery(
-              getGetIndicatorSeriesQueryOptions(
-                s.id,
-                { instrument, tf, to, limit: 2000, params: JSON.stringify(s.params) },
-                request,
-              ),
-            ),
-          ),
+        // One load at a time: this one replaces the newest bars.
+        scroll.pause();
+        const [page, ...pages] = await Promise.all([
+          candles({ to, limit: pageSize }, signal),
+          ...drawn.map((s) => series(s, { to, limit: pageSize }, signal)),
         ]);
+        // Older bars already loaded are kept, and so is where the next older page ends.
+        const oldest = chart.bars()[0]?.t;
+        const kept = oldest !== undefined && oldest < (page.bars[0]?.t ?? Number.POSITIVE_INFINITY);
         chart.setData(page.bars);
-        for (const [i, s] of drawn.entries()) chart.setIndicator(s.key, series[i]?.points ?? []);
-        return page.bars;
+        for (const [i, s] of drawn.entries()) chart.setIndicator(s.key, pages[i]?.points ?? []);
+        scroll.resume(kept ? undefined : { nextTo: page.nextTo, complete: page.historyComplete });
+        return chart.bars().map((b) => ({ t: b.t, rev: b.rev ?? 0 }));
       },
       onCandle: (c, historical) => chart.update(c, historical),
       onIndicator: (v, historical) => chart.updateIndicator(v.key, v, historical),
@@ -92,6 +152,8 @@ export function LiveChart({
       },
     });
     return () => {
+      scroll.pause();
+      setOlder('idle');
       stop();
       chart.destroy();
     };
@@ -99,6 +161,14 @@ export function LiveChart({
   return (
     <div className="relative h-[70vh] w-full">
       <div ref={el} className="h-full w-full" />
+      {older !== 'idle' && (
+        <div
+          role="status"
+          className="pointer-events-none absolute top-2 left-2 z-10 rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
+        >
+          {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
+        </div>
+      )}
       {notice && <ChartNotice notice={notice} onRetry={() => connection?.retry()} />}
     </div>
   );

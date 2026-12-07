@@ -91,6 +91,17 @@ flowchart LR
   to the same `lastClosedT`. Overlays draw on the price pane; an indicator with
   `pane: separate` gets a pane of its own with its `levels` and fixed `range`.
   `null` values are whitespace points, never 0.
+* **Scroll-back (FR-DATA-05).** When the view comes within 50 bars of the oldest
+  bar shown, the chart loads the page before it: the candles and each indicator's
+  series up to the same `to`, at the same time, following an indicator's own
+  `nextTo` if its page ends short of the candles'. It follows `nextTo` until
+  `historyComplete`, through short or empty pages too. One load runs at a time: a
+  reload of the newest bars pauses it, and a symbol or timeframe switch aborts it.
+  The chart keeps the bars it shows, so a page adds only bars older than the
+  oldest, after any live updates and corrections that arrived during the load, and
+  the view moves by the bars added so what the user looks at stays put. A reload
+  keeps the older bars. Loading stops at 20,000 bars (NFR-PERF-02) rather than
+  drop any, and the chart says so.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 
