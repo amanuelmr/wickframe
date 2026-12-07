@@ -462,3 +462,31 @@ func TestHistoryLoadsUpToTheLastClosedBarTheBarsMissedWhileTheServerWasStopped(t
 		t.Errorf("LastClosedT without a connector = %d, %v; want the newest stored bar", last, err)
 	}
 }
+
+func TestHistoryFillsAGapInsideStoredHistoryWhenAPageIsRead(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	// An old load covers 900 to 949, and an old stream stored 970 to 979;
+	// the server was stopped between them.
+	if _, err := h.Candles(t.Context(), aaa, marketdata.TF1m, marketdata.Range{From: 0, To: listT + 950*minute}, 50); err != nil {
+		t.Fatal(err)
+	}
+	var live []marketdata.Candle
+	for i := int64(970); i < 980; i++ {
+		live = append(live, marketdata.Candle{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: listT + i*minute, O: 1, H: 1, L: 1, C: 1})
+	}
+	if err := store.UpsertCandles(t.Context(), live); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, marketdata.Range{From: 0, To: listT + 980*minute}, 80))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(span(900, 979), times(got)); diff != "" {
+		t.Errorf("bars (-want +got):\n%s", diff)
+	}
+	if want := (marketdata.Range{From: listT + 950*minute, To: listT + 980*minute}); src.requests[len(src.requests)-1] != want {
+		t.Errorf("requests = %+v, want the last for the gap and the uncovered live bars, %+v", src.requests, want)
+	}
+}
