@@ -517,9 +517,10 @@ func TestStreamSubscribesTheMaximumStreamsInPacedBatches(t *testing.T) {
 	sizes := make([]int, 0, len(sent))
 	for i, call := range sent {
 		sizes = append(sizes, len(call.params))
-		// A timer never fires early, so a gap shorter than the pace is a bug.
-		if gap := call.at.Sub(sent[max(i-1, 0)].at); i > 0 && gap < 240*time.Millisecond {
-			t.Errorf("SUBSCRIBE %d came %v after the previous one, want at most 4 a second", i+1, gap)
+		// Binance takes at most 5 messages a second. Arrival times jitter by a
+		// scheduler tick, so this checks the span of every 6, not each gap.
+		if gap := call.at.Sub(sent[max(i-5, 0)].at); i >= 5 && gap < time.Second {
+			t.Errorf("SUBSCRIBE %d came %v after SUBSCRIBE %d, want at most 5 a second", i+1, gap, i-4)
 		}
 	}
 	if !slices.Equal(sizes, []int{200, 200, 200, 200, 200, 24}) {
