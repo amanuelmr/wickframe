@@ -96,8 +96,9 @@ Indicator lines take the hues the rest of the interface leaves free. Green and r
 (hue 26 and 157 in OKLCH) mean down and up, and the colour-vision palette's blue and
 orange (252 and 57) mean them too, so a line in any of those would be read as
 direction. The palette sits in the gaps: violet, gold, cyan and magenta, each at least
-40° of hue from all four in both themes, plus the ink and a deep plum told apart from violet by
-lightness.
+40° of hue from all four in both themes, plus an olive and a plum told apart from gold
+and violet by lightness. The ink is left out: it draws the price itself in line and
+area charts (`--chart-line`), which carry no direction.
 
 | Token | Light | Dark | Hue |
 |---|---|---|---|
@@ -105,7 +106,7 @@ lightness.
 | `--chart-series-2` | `#998700` | `#e2cc47` | gold |
 | `--chart-series-3` | `#008a99` | `#3bcddc` | cyan |
 | `--chart-series-4` | `#a82795` | `#ec71c8` | magenta |
-| `--chart-series-5` | `#16181b` | `#e4e6e9` | ink |
+| `--chart-series-5` | `#594d00` | `#948739` | olive |
 | `--chart-series-6` | `#542467` | `#9760af` | plum |
 
 Each indicator takes the next colour, and all its outputs share it: a channel
@@ -115,8 +116,8 @@ are lighter, not the same hues inverted.
 
 `pnpm check:contrast` checks each line colour at 3:1 against the chart background, and
 checks that each is at least 0.1 apart in OKLab (a clearly different colour, not a
-shade) from the up and down colours of all three palettes and from every other line
-colour, in both themes. A luminance ratio between two line colours would not say
+shade) from the up and down colours of all three palettes, from the price line and from
+every other line colour, in both themes. A luminance ratio between two line colours would not say
 whether they look different: two hues can share a luminance.
 
 The warning colour is a yellow-brown, kept away from the colour-vision palette's

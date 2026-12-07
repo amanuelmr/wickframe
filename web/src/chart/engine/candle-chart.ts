@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  AreaSeries,
+  BarSeries,
   CandlestickSeries,
   ColorType,
   createChart,
+  HistogramSeries,
   type IPriceLine,
   type ISeriesApi,
   LineSeries,
   type PriceFormat,
+  type SeriesType,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { decimalsFromTick } from '../../lib/format';
@@ -19,8 +23,12 @@ export interface Bar {
   h: number;
   l: number;
   c: number;
+  v: number;
   rev?: number;
 }
+
+/** How the price is drawn; line and area draw the close. */
+export type ChartType = 'candles' | 'bars' | 'line' | 'area';
 
 /** An indicator drawn as one line per output. */
 export interface IndicatorLines {
@@ -59,6 +67,10 @@ export interface CandleChart {
    * for indicators in price units: those without a fixed range.
    */
   setTickSize(tick: number): void;
+  /** Draws the price another way, keeping the bars and the view. */
+  setType(type: ChartType): void;
+  /** Shows or hides the volume at the bottom of the price pane. */
+  setVolume(shown: boolean): void;
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -72,7 +84,7 @@ export interface CandleChart {
 const nearStartBars = 50;
 
 // The light tokens, for environments without styles.
-const seriesFallback = ['#703dc6', '#998700', '#008a99', '#a82795', '#16181b', '#542467'];
+const seriesFallback = ['#703dc6', '#998700', '#008a99', '#a82795', '#594d00', '#542467'];
 
 /**
  * The chart's colours, read from the design tokens (src/ui/tokens.css) so the chart always
@@ -106,6 +118,12 @@ export function chartTheme() {
       wickDownColor: down,
     },
     level: text,
+    line: token('--chart-line', '#16181b'),
+    area: token('--chart-area', 'rgb(22 24 27 / 0.12)'),
+    volume: {
+      up: token('--chart-up-muted', 'rgb(18 148 92 / 0.35)'),
+      down: token('--chart-down-muted', 'rgb(214 69 65 / 0.35)'),
+    },
     series: seriesFallback.map((c, i) => token(`--chart-series-${i + 1}`, c)),
   };
 }
@@ -127,7 +145,8 @@ function watchTheme(onChange: () => void): () => void {
 
 const time = (t: number) => (t / 1000) as UTCTimestamp;
 
-const toLW = (b: Bar) => ({ time: time(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
+const ohlc = (b: Bar) => ({ time: time(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
+const close = (b: Bar) => ({ time: time(b.t), value: b.c });
 
 // A null value is a whitespace point, so the line has a gap instead of a fall to 0.
 const toLine = (p: IndicatorPoint, output: string) => {
@@ -135,14 +154,58 @@ const toLine = (p: IndicatorPoint, output: string) => {
   return value == null ? { time: time(p.t) } : { time: time(p.t), value };
 };
 
-export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] = []): CandleChart {
+export function createCandleChart(
+  el: HTMLElement,
+  indicators: IndicatorLines[] = [],
+  view: { type: ChartType; volume: boolean } = { type: 'candles', volume: true },
+): CandleChart {
   let colours = chartTheme();
   const chart = createChart(el, {
     ...colours.chart,
     autoSize: true,
     timeScale: { ...colours.chart.timeScale, timeVisible: true },
   });
-  const series = chart.addSeries(CandlestickSeries, colours.candles);
+  // Under the price, on a scale of its own in the bottom fifth of the pane.
+  const volume = chart.addSeries(HistogramSeries, {
+    priceScaleId: 'volume',
+    priceFormat: { type: 'volume' },
+    lastValueVisible: false,
+    priceLineVisible: false,
+    visible: view.volume,
+  });
+  volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  const toVolume = (b: Bar) => ({
+    time: time(b.t),
+    value: b.v,
+    color: b.c >= b.o ? colours.volume.up : colours.volume.down,
+  });
+  let type = view.type;
+  let priceFormat: PriceFormat | undefined;
+  const toPrice = (b: Bar) => (type === 'line' || type === 'area' ? close(b) : ohlc(b));
+  const priceStyles = () => ({
+    candles: colours.candles,
+    bars: { upColor: colours.candles.upColor, downColor: colours.candles.downColor },
+    line: { color: colours.line, lineWidth: 2 as const },
+    area: {
+      lineColor: colours.line,
+      topColor: colours.area,
+      bottomColor: 'transparent',
+      lineWidth: 2 as const,
+    },
+  });
+  const addPrice = (): ISeriesApi<SeriesType> => {
+    const styles = priceStyles();
+    if (type === 'bars') return chart.addSeries(BarSeries, styles.bars);
+    if (type === 'line') return chart.addSeries(LineSeries, styles.line);
+    if (type === 'area') return chart.addSeries(AreaSeries, styles.area);
+    return chart.addSeries(CandlestickSeries, styles.candles);
+  };
+  let series = addPrice();
+  const showVolume = (shown: boolean) => {
+    volume.applyOptions({ visible: shown });
+    series.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: shown ? 0.25 : 0.1 } });
+  };
+  showVolume(view.volume);
   const levels: IPriceLine[] = [];
   const lines = new Map<string, { output: string; series: ISeriesApi<'Line'> }[]>();
   // Each indicator's place in the palette.
@@ -194,12 +257,17 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
     for (const { output, series } of lines.get(key) ?? [])
       series.setData(shown.map((p) => toLine(p, output)));
   };
+  const drawBars = () => {
+    series.setData(bars.map(toPrice));
+    volume.setData(bars.map(toVolume));
+  };
   // The candles keep most of the height.
   chart.panes()[0]?.setStretchFactor(3);
   const unwatch = watchTheme(() => {
     colours = chartTheme();
     chart.applyOptions(colours.chart);
-    series.applyOptions(colours.candles);
+    series.applyOptions(priceStyles()[type]);
+    volume.setData(bars.map(toVolume));
     for (const level of levels) level.applyOptions({ color: colours.level });
     for (const [key, outputs] of lines) {
       const color = hue(hues.get(key) ?? 0);
@@ -210,11 +278,12 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
   return {
     setData: (page) => {
       bars = replaceFrom(bars, page);
-      series.setData(bars.map(toLW));
+      drawBars();
     },
     update: (b, historical) => {
       upsert(bars, b);
-      series.update(toLW(b), historical);
+      series.update(toPrice(b), historical);
+      volume.update(toVolume(b), historical);
     },
     setIndicator: (key, page) => {
       if (!points.has(key)) return;
@@ -234,7 +303,7 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
       if (added === 0) return;
       const view = timeScale.getVisibleLogicalRange();
       bars = merged;
-      series.setData(bars.map(toLW));
+      drawBars();
       for (const key of points.keys()) {
         points.set(key, prependOlder(points.get(key) ?? [], olderPoints[key] ?? []));
         drawIndicator(key);
@@ -246,7 +315,7 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
       for (const key of points.keys()) points.set(key, []);
     },
     setTickSize: (tick) => {
-      const priceFormat: PriceFormat = {
+      priceFormat = {
         type: 'price',
         precision: decimalsFromTick(tick),
         minMove: tick,
@@ -257,6 +326,18 @@ export function createCandleChart(el: HTMLElement, indicators: IndicatorLines[] 
         for (const { series } of lines.get(ind.key) ?? []) series.applyOptions({ priceFormat });
       }
     },
+    setType: (next) => {
+      if (next === type) return;
+      chart.removeSeries(series);
+      type = next;
+      series = addPrice();
+      // Above the volume, below the indicators, as when the chart was made.
+      series.setSeriesOrder(1);
+      if (priceFormat) series.applyOptions({ priceFormat });
+      showVolume(volume.options().visible);
+      series.setData(bars.map(toPrice));
+    },
+    setVolume: showVolume,
     bars: () => bars,
     nearStart: () => {
       const view = timeScale.getVisibleLogicalRange();

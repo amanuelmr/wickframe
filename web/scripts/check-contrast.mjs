@@ -91,15 +91,17 @@ const PAIRS = [
   ['--chart-text', '--chart-background', 4.5],
   ['--chart-up', '--chart-background', 3],
   ['--chart-down', '--chart-background', 3],
+  ['--chart-line', '--chart-background', 3],
   ...SERIES.map((s) => [s, '--chart-background', 3]),
 ];
 
 // [a, b]: colours that must look apart, so an indicator line is never read as up or down,
-// nor as another indicator. 0.1 in OKLab is a clearly different colour, not a shade.
+// nor as the price line or another indicator. 0.1 in OKLab is a clearly different colour, not a shade.
 const APART = [
   ...SERIES.flatMap((s) => [
     [s, '--chart-up'],
     [s, '--chart-down'],
+    [s, '--chart-line'],
   ]),
   ...SERIES.flatMap((s, i) => SERIES.slice(i + 1).map((t) => [s, t])),
 ];

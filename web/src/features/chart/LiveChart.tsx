@@ -13,6 +13,7 @@ import {
 import {
   type Bar,
   type CandleChart,
+  type ChartType,
   createCandleChart,
   type IndicatorLines,
   type IndicatorPoint,
@@ -34,10 +35,14 @@ type Page = OlderPage & { bars: Bar[]; points: Record<string, IndicatorPoint[]> 
 export function LiveChart({
   instrument,
   tf,
+  type = 'candles',
+  volume = true,
   indicators = [],
 }: {
   instrument: string;
   tf: GetCandlesTf;
+  type?: ChartType;
+  volume?: boolean;
   indicators?: ChartIndicator[];
 }) {
   const el = useRef<HTMLDivElement>(null);
@@ -46,9 +51,14 @@ export function LiveChart({
   const [older, setOlder] = useState<ScrollBackState>('idle');
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
   const tickSize = useGetInstrument(instrument).data?.tickSize;
-  // The chart and tick size, for the effects that change the chart without rebuilding it.
-  const shown = useRef<{ chart?: CandleChart; tickSize?: number | undefined }>({});
-  shown.current.tickSize = tickSize;
+  // The chart and how it is drawn, for the effects that change it without rebuilding it.
+  const shown = useRef<{
+    chart?: CandleChart;
+    tickSize?: number | undefined;
+    type: ChartType;
+    volume: boolean;
+  }>({ type, volume });
+  Object.assign(shown.current, { tickSize, type, volume });
   // A new list is an equal one after every render, so the chart is rebuilt
   // only when this changes.
   const listed = JSON.stringify(indicators);
@@ -74,7 +84,7 @@ export function LiveChart({
     }
     const drawn = specs.filter((s) => lines.some((l) => l.key === s.key));
     setNotice(null);
-    const chart = createCandleChart(el.current, lines);
+    const chart = createCandleChart(el.current, lines, shown.current);
     shown.current.chart = chart;
     if (shown.current.tickSize) chart.setTickSize(shown.current.tickSize);
     const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
@@ -179,6 +189,8 @@ export function LiveChart({
   useEffect(() => {
     if (tickSize) shown.current.chart?.setTickSize(tickSize);
   }, [tickSize]);
+  useEffect(() => shown.current.chart?.setType(type), [type]);
+  useEffect(() => shown.current.chart?.setVolume(volume), [volume]);
   return (
     <div className="relative h-[70vh] w-full">
       <div ref={el} className="h-full w-full" />

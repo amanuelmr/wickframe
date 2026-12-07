@@ -40,12 +40,14 @@
   --chart-down: #d64541;
   --chart-up-muted: rgb(18 148 92 / 0.35);
   --chart-down-muted: rgb(214 69 65 / 0.35);
+  --chart-line: #16181b; /* line and area charts: the ink, as they carry no direction */
+  --chart-area: rgb(22 24 27 / 0.12);
   /* Indicator lines, one per indicator (brand.md §4): hues apart from every up/down palette. */
   --chart-series-1: #703dc6;
   --chart-series-2: #998700;
   --chart-series-3: #008a99;
   --chart-series-4: #a82795;
-  --chart-series-5: #16181b;
+  --chart-series-5: #594d00;
   --chart-series-6: #542467;
 
   --radius: 4px; /* small radii read as a tool, not a landing page */
@@ -80,11 +82,13 @@
   --chart-down: #ef5b5b;
   --chart-up-muted: rgb(47 182 124 / 0.35);
   --chart-down-muted: rgb(239 91 91 / 0.35);
+  --chart-line: #e4e6e9;
+  --chart-area: rgb(228 230 233 / 0.12);
   --chart-series-1: #ad8dfd;
   --chart-series-2: #e2cc47;
   --chart-series-3: #3bcddc;
   --chart-series-4: #ec71c8;
-  --chart-series-5: #e4e6e9;
+  --chart-series-5: #948739;
   --chart-series-6: #9760af;
 }
 
@@ -112,11 +116,13 @@
     --chart-down: #ef5b5b;
     --chart-up-muted: rgb(47 182 124 / 0.35);
     --chart-down-muted: rgb(239 91 91 / 0.35);
+    --chart-line: #e4e6e9;
+    --chart-area: rgb(228 230 233 / 0.12);
     --chart-series-1: #ad8dfd;
     --chart-series-2: #e2cc47;
     --chart-series-3: #3bcddc;
     --chart-series-4: #ec71c8;
-    --chart-series-5: #e4e6e9;
+    --chart-series-5: #948739;
     --chart-series-6: #9760af;
   }
 }

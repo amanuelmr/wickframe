@@ -13,6 +13,8 @@ const chart = vi.hoisted(() => ({
   points: [] as IndicatorPoint[],
   near: false,
   tickSize: undefined as number | undefined,
+  type: 'candles',
+  made: 0,
   viewChanged: () => {},
 }));
 
@@ -22,6 +24,7 @@ vi.mock('../../chart/engine/candle-chart', async () => {
   const { prependOlder, replaceFrom } = await import('../../chart/model/bars');
   return {
     createCandleChart: () => {
+      chart.made++;
       chart.bars = [];
       chart.points = [];
       chart.near = false;
@@ -41,6 +44,10 @@ vi.mock('../../chart/engine/candle-chart', async () => {
         setTickSize: (tick: number) => {
           chart.tickSize = tick;
         },
+        setType: (type: string) => {
+          chart.type = type;
+        },
+        setVolume() {},
         clear: () => {
           chart.bars = [];
           chart.points = [];
@@ -183,15 +190,17 @@ const indexes = (items: { t: number }[]) => items.map((b) => index(b.t));
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
+let client: QueryClient;
+let rendered: ReturnType<typeof render> | undefined;
+
 // The newest page, then one older page, as when the user has scrolled back once.
 async function scrolledBack() {
   vi.stubGlobal('WebSocket', FakeSocket);
   const src = source();
   const before = FakeSocket.sent.length;
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  rendered = render(
+    <QueryClientProvider client={client}>
       <LiveChart instrument="binance:BTCUSDT" tf="1m" indicators={[{ id: 'sma', params: {} }]} />
     </QueryClientProvider>,
   );
@@ -212,6 +221,26 @@ async function scrolledBack() {
   await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(1001, 5000)));
   return src;
 }
+
+test('switches the chart type without making the chart again or loading its bars', async () => {
+  const src = await scrolledBack();
+  const made = chart.made;
+  const asked = src.asked.length;
+  rendered?.rerender(
+    <QueryClientProvider client={client}>
+      <LiveChart
+        instrument="binance:BTCUSDT"
+        tf="1m"
+        type="area"
+        indicators={[{ id: 'sma', params: {} }]}
+      />
+    </QueryClientProvider>,
+  );
+  expect(chart.type).toBe('area');
+  expect(chart.made).toBe(made);
+  expect(src.asked).toHaveLength(asked);
+  expect(indexes(chart.bars)).toEqual(range(1001, 5000));
+});
 
 test("takes the price format from the instrument's tick size", async () => {
   await scrolledBack();
