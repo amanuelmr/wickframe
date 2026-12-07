@@ -81,10 +81,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	backfills := bus.New[marketdata.Gap]()
 	gaps := marketdata.NewGaps(store, history, hub, backfills, clk, log)
 	children := []supervise.Child{{Name: "persister", Run: persister.Run}, {Name: "gaps", Run: gaps.Run}}
+	statuses := bus.New[marketdata.StreamState]()
 	streams := make(map[string]*marketdata.Streams, len(connectors))
 	infos := make(map[string]marketdata.ConnectorInfo, len(connectors))
 	for _, slug := range opts.Sources {
-		streams[slug] = marketdata.NewStreams(connectors[slug], publisher{hub, gaps, log}, clk, log)
+		streams[slug] = marketdata.NewStreams(connectors[slug], publisher{hub, gaps, log}, statuses, clk, log)
 		infos[slug] = connectors[slug].Info()
 		children = append(children, supervise.Child{Name: "streams " + slug, Run: streams[slug].Run})
 	}
@@ -97,7 +98,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
 	children = append(children, supervise.Child{Name: "indicators", Run: indicators.Run})
 	gateway := ws.New(ws.Config{
-		Hub: hub, Backfills: backfills, Instruments: store, LastClosedT: store.LastCandleT, Acquire: acquire,
+		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: acquire,
 		Indicators: indicators, Origins: names.origins, Clock: clk,
 	})
 

@@ -34,6 +34,17 @@ func (s *Store) OpenGaps(ctx context.Context, sr marketdata.Series) ([]marketdat
 	return gaps(rows), nil
 }
 
+// UnrecoverableGaps implements marketdata.GapRepository.
+func (s *Store) UnrecoverableGaps(ctx context.Context, sr marketdata.Series, r marketdata.Range) ([]marketdata.Gap, error) {
+	rows, err := s.r.SeriesGapsIn(ctx, db.SeriesGapsInParams{
+		InstrumentID: int64(sr.InstrumentID), Tf: int64(sr.TF), Status: string(marketdata.GapUnrecoverable), ToT: r.To, FromT: r.From,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("unrecoverable gaps %d/%d: %w", sr.InstrumentID, sr.TF, err)
+	}
+	return gaps(rows), nil
+}
+
 // PendingGaps implements marketdata.GapRepository.
 func (s *Store) PendingGaps(ctx context.Context) ([]marketdata.Gap, error) {
 	rows, err := s.r.GapsWithStatus(ctx, string(marketdata.GapPending))

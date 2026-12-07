@@ -58,8 +58,14 @@ func (m *memStore) Candles(_ context.Context, r marketdata.CandleRange) ([]marke
 	return out[max(0, len(out)-r.Limit):], nil
 }
 
-func (m *memStore) LastCandleT(context.Context, int32, marketdata.Timeframe) (int64, error) {
-	return 0, nil
+func (m *memStore) LastCandleT(_ context.Context, id int32, tf marketdata.Timeframe) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var last int64
+	for t := range m.candles[marketdata.Series{InstrumentID: id, TF: tf}] {
+		last = max(last, t)
+	}
+	return last, nil
 }
 
 func (m *memStore) Coverage(_ context.Context, s marketdata.Series, r marketdata.Range) ([]marketdata.Range, error) {
@@ -148,6 +154,19 @@ func (m *memStore) AddGap(_ context.Context, g marketdata.Gap) error {
 func (m *memStore) OpenGaps(ctx context.Context, s marketdata.Series) ([]marketdata.Gap, error) {
 	all, _ := m.PendingGaps(ctx)
 	return slices.DeleteFunc(all, func(g marketdata.Gap) bool { return g.Series != s }), nil
+}
+
+func (m *memStore) UnrecoverableGaps(_ context.Context, s marketdata.Series, r marketdata.Range) ([]marketdata.Gap, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Gap
+	for _, g := range m.gaps {
+		if g.Series == s && g.Status == marketdata.GapUnrecoverable && g.From < r.To && g.To > r.From {
+			out = append(out, g)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b marketdata.Gap) int { return cmp.Compare(a.From, b.From) })
+	return out, nil
 }
 
 func (m *memStore) PendingGaps(context.Context) ([]marketdata.Gap, error) {

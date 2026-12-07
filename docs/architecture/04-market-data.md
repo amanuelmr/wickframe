@@ -81,7 +81,7 @@ Every connector implements `marketdata.Connector`
 | `freshness` | `realtime` · `delayed(<duration>)` · `eod`; may depend on the user's plan |
 | `nativeTimeframes` | Timeframes available from the source's history endpoint |
 | `streamTimeframes` | Timeframes available as live kline streams (may differ from history) |
-| `capabilities` | `trades`, `orderbook`, `extended_hours`, `corporate_actions`, `bulk_history` |
+| `capabilities` | `trades`, `orderbook`, `extended_hours`, `corporate_actions`, `bulk_history`, `every_period` (a bar for every period, at zero volume without trades, as Binance has; Kraken and Coinbase leave such periods out) |
 | `limits` | Documented request-weight budgets, max bars per request, max streams per connection, connection-attempt caps |
 | `settingsSchema` | JSON Schema for user settings (for example a host variant, API key fields) |
 
@@ -255,6 +255,10 @@ How backfill works today (M1):
   stored bar alone would leave them out of the gap. After a server restart or
   a linger there is no streamed bar, and the newest stored one is used. A
   series with no stored bar gets no gap; its history loads cache-first (§6).
+  A chart does not wait for the gap: its subscription's `lastClosedT` is the
+  bar before the forming one, so its first history load fetches the bars
+  missed while the server was stopped, and any history load that runs first,
+  such as an indicator's, leaves no gap to record.
 * **Backfill.** One worker fills the pending gaps, oldest first, through the
   history service's fill, so it shares the limiter and the per-series
   single-flight with chart loads. A range the source has no bars for (a halt)
@@ -273,6 +277,14 @@ How backfill works today (M1):
 * **Coverage.** Only history fills record coverage. The persister stores live
   bars without it, so a missed stretch between covered and live bars stays
   uncovered and a history load fetches it.
+* **Unrecoverable gaps found by history loads.** Two more cases are recorded
+  as `unrecoverable` gaps with reason `source_missing`, once each. A page read
+  from a source with `every_period` holds every bar the source has in its span,
+  so a period missing between two of its bars is an outage of the source. And
+  when a load reaches past the source's depth, the stretch between the newest
+  stored bar older than the depth and the oldest bar the source keeps, where no
+  load covered it, is gone from the source. A period without trades of a
+  source without `every_period` is never a gap: it is covered (§6).
 
 ## 8. Instrument catalogue
 

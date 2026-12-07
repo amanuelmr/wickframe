@@ -9,12 +9,14 @@ import {
   getListSourcesQueryKey,
   useGetInstrument,
   useListIndicators,
+  useListSources,
 } from '../../api/generated/wickframe';
 import {
   type Bar,
   type CandleChart,
   type ChartType,
   createCandleChart,
+  type Gap,
   type IndicatorLines,
   type IndicatorPoint,
 } from '../../chart/engine/candle-chart';
@@ -24,6 +26,13 @@ import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators
 import { ChartNotice, type Notice } from './ChartNotice';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
+import { type Staleness, staleAfter, staleness } from './staleness';
+
+const staleLabels: Record<Staleness, string> = {
+  reconnecting: 'Reconnecting to the server',
+  source: 'Source reconnecting',
+  stale: 'No new data',
+};
 
 // Every chart shares one socket.
 let connection: CandleConnection | undefined;
@@ -32,7 +41,11 @@ const pageSize = 2000;
 // Pan and zoom stay smooth up to this many bars (NFR-PERF-02).
 const maxBars = 20_000;
 
-type Page = OlderPage & { bars: Bar[]; points: Record<string, IndicatorPoint[]> };
+type Page = OlderPage & {
+  bars: Bar[];
+  points: Record<string, IndicatorPoint[]>;
+  gaps: Gap[] | undefined;
+};
 
 export function LiveChart({
   instrument,
@@ -54,14 +67,27 @@ export function LiveChart({
   const [older, setOlder] = useState<ScrollBackState>('idle');
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
   const tickSize = useGetInstrument(instrument).data?.tickSize;
+  const [stale, setStale] = useState<{ why: Staleness; at: number } | null>(null);
+  const source = useListSources().data?.items.find(
+    (s) => s.slug === instrument.slice(0, instrument.indexOf(':')),
+  );
+  const freshness = source?.freshness;
   // The chart and how it is drawn, for the effects that change it without rebuilding it.
   const shown = useRef<{
     chart?: CandleChart;
     tickSize?: number | undefined;
     type: ChartType;
     volume: boolean;
-  }>({ type, volume });
-  Object.assign(shown.current, { tickSize, type, volume });
+    staleAfter: number;
+    source?: string | undefined;
+  }>({ type, volume, staleAfter: staleAfter(tf, freshness) });
+  Object.assign(shown.current, {
+    tickSize,
+    type,
+    volume,
+    staleAfter: staleAfter(tf, freshness),
+    source: source?.name,
+  });
   // A new list is an equal one after every render, so the chart is rebuilt
   // only when this changes.
   const listed = JSON.stringify(indicators);
@@ -98,8 +124,8 @@ export function LiveChart({
     shown.current.chart = chart;
     const show = readoutView(readout.current, named);
     chart.onReadout((r) => {
-      const { tickSize } = shown.current;
-      show(r, tickSize ? decimalsFromTick(tickSize) : 2);
+      const { tickSize, source } = shown.current;
+      show(r, tickSize ? decimalsFromTick(tickSize) : 2, source);
     });
     if (shown.current.tickSize) chart.setTickSize(shown.current.tickSize);
     const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
@@ -139,12 +165,13 @@ export function LiveChart({
         return {
           bars: page.bars,
           points,
+          gaps: page.gaps,
           nextTo: page.nextTo,
           complete: page.historyComplete,
         };
       },
-      prepend: ({ bars, points }) => {
-        chart.prepend(bars, points);
+      prepend: ({ bars, points, gaps }) => {
+        chart.prepend(bars, points, gaps);
         stop.shown(bars.map((b) => ({ t: b.t, rev: b.rev ?? 0 })));
       },
       nearStart: () => chart.nearStart(),
@@ -154,6 +181,25 @@ export function LiveChart({
       pageSize,
     });
     chart.onViewChange(() => scroll.check());
+    let socket: 'connected' | 'reconnecting' = 'connected';
+    let source: 'connected' | 'disconnected' = 'connected';
+    let updatedAt = Date.now();
+    let why: Staleness | null = null;
+    const check = () => {
+      const now = staleness(
+        socket,
+        source,
+        chart.bars().at(-1)?.t,
+        shown.current.staleAfter,
+        Date.now(),
+      );
+      if (now === why) return;
+      why = now;
+      chart.setStale(why !== null);
+      setStale(why === null ? null : { why, at: updatedAt });
+    };
+    // A bar grows old with no message to say so.
+    const ageing = setInterval(check, 1_000);
     connection ??= new CandleConnection(wsURL());
     const stop = connection.subscribe({
       instrument,
@@ -179,22 +225,35 @@ export function LiveChart({
         // Older bars still shown are kept, and so is where the next older page ends.
         const oldest = chart.bars()[0]?.t;
         const kept = oldest !== undefined && oldest < (first ?? Number.POSITIVE_INFINITY);
-        chart.setData(page.bars);
+        chart.setData(page.bars, page.gaps);
         for (const [i, s] of drawn.entries()) chart.setIndicator(s.key, pages[i]?.points ?? []);
         scroll.resume(kept ? undefined : { nextTo: page.nextTo, complete: page.historyComplete });
         return chart.bars().map((b) => ({ t: b.t, rev: b.rev ?? 0 }));
       },
-      onCandle: (c, historical) => chart.update(c, historical),
+      onCandle: (c, historical) => {
+        updatedAt = Date.now();
+        chart.update(c, historical);
+      },
       onIndicator: (v, historical) => chart.updateIndicator(v.key, v, historical),
       onError: (_, message) => setNotice({ kind: 'error', message }),
+      onSource: (state) => {
+        source = state;
+        check();
+      },
       onStatus: (status) => {
         setNotice(status === 'unreachable' ? { kind: 'unreachable' } : null);
+        socket = status === 'connected' ? 'connected' : 'reconnecting';
+        // The server sends the source's state again if it is not connected.
+        if (status === 'connected') source = 'connected';
+        check();
         // The sources may have failed to load while the server was away.
         if (status === 'connected')
           void queryClient.invalidateQueries({ queryKey: getListSourcesQueryKey() });
       },
     });
     return () => {
+      clearInterval(ageing);
+      setStale(null);
       scroll.pause();
       setOlder('idle');
       stop();
@@ -217,6 +276,26 @@ export function LiveChart({
             className="rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
           >
             {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
+          </div>
+        )}
+        {stale && (
+          <div
+            role="status"
+            className="flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-warning text-xs"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              className="size-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <path d="M8 1.5 15 14H1Z" strokeLinejoin="round" />
+              <path d="M8 6v4M8 12v.5" strokeLinecap="round" />
+            </svg>
+            {staleLabels[stale.why]} · last update {new Date(stale.at).toISOString().slice(11, 19)}{' '}
+            UTC
           </div>
         )}
       </div>

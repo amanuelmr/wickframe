@@ -37,9 +37,18 @@ export interface Bar {
   v: number;
 }
 
+export interface Gap {
+  /** Open time of the first missing bar, Unix ms. */
+  from: number;
+  /** Open time after the last missing bar, Unix ms. */
+  to: number;
+}
+
 export interface CandlePage {
   /** Closed bars, oldest first: the newest ones in the range, up to limit. */
   bars: Bar[];
+  /** Ranges from the first bar on that should hold bars and do not, because the source lacks them for good, oldest first. A chart shows them as gaps, not joined across. */
+  gaps?: Gap[];
   /** Whether the source keeps no bars, or has none, before the first one returned. */
   historyComplete: boolean;
   /** The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one. */

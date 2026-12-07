@@ -20,10 +20,11 @@ type stubConnector struct {
 	history     func(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error)
 	depth       int // bars of history the source keeps
 	native      []marketdata.Timeframe
+	caps        []marketdata.Capability
 }
 
 func (s *stubConnector) Info() marketdata.ConnectorInfo {
-	return marketdata.ConnectorInfo{ID: "stub", NativeTimeframes: s.native, Limits: marketdata.Limits{HistoryDepth: s.depth}}
+	return marketdata.ConnectorInfo{ID: "stub", NativeTimeframes: s.native, Capabilities: s.caps, Limits: marketdata.Limits{HistoryDepth: s.depth}}
 }
 
 func (s *stubConnector) Instruments(context.Context) ([]marketdata.Instrument, error) {

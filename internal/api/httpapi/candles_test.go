@@ -23,6 +23,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 )
@@ -87,6 +88,10 @@ type page struct {
 	} `json:"bars"`
 	NextTo          *int64 `json:"nextTo"`
 	HistoryComplete bool   `json:"historyComplete"`
+	Gaps            []struct {
+		From int64 `json:"from"`
+		To   int64 `json:"to"`
+	} `json:"gaps"`
 }
 
 func get(t *testing.T, h http.Handler, query string) *httptest.ResponseRecorder {
@@ -138,6 +143,39 @@ func TestCandlesPageBackwardsFromTheNewestBar(t *testing.T) {
 		query = fmt.Sprintf("instrument=test:X&tf=1h&limit=4&to=%d", *p.NextTo)
 	}
 	if diff := cmp.Diff([]string{"6-9 next=6", "2-5 next=2", "0-1 complete"}, got); diff != "" {
+		t.Errorf("pages (-want +got):\n%s", diff)
+	}
+}
+
+func TestCandlesListTheUnrecoverableGapsFromTheFirstBarOn(t *testing.T) {
+	store := newStore(t)
+	h := handler(store, store, nil)
+	x, err := store.Instrument(t.Context(), "test", "X")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hour := int64(3_600_000)
+	for i, r := range []marketdata.Range{{From: 1, To: 2}, {From: 7, To: 8}} {
+		g := marketdata.Gap{
+			ID: id.New(time.UnixMilli(storetest.T0 + int64(i))), Series: marketdata.Series{InstrumentID: x.ID, TF: marketdata.TF1h},
+			Range:  marketdata.Range{From: storetest.T0 + r.From*hour, To: storetest.T0 + r.To*hour},
+			Reason: marketdata.GapSourceMissing, Status: marketdata.GapUnrecoverable, UpdatedAt: storetest.T0,
+		}
+		if err := store.AddGap(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tos := []int64{9, 5, 1}
+	got := make([]string, 0, len(tos))
+	for _, to := range tos {
+		p := getPage(t, h, fmt.Sprintf("instrument=test:X&tf=1h&limit=4&to=%d", storetest.T0+to*hour))
+		var s []string
+		for _, g := range p.Gaps {
+			s = append(s, fmt.Sprintf("%d-%d", (g.From-storetest.T0)/hour, (g.To-storetest.T0)/hour))
+		}
+		got = append(got, summary(p)+" gaps "+strings.Join(s, ","))
+	}
+	if diff := cmp.Diff([]string{"6-9 next=6 gaps 7-8", "2-5 next=2 gaps ", "0-1 complete gaps 1-2"}, got); diff != "" {
 		t.Errorf("pages (-want +got):\n%s", diff)
 	}
 }

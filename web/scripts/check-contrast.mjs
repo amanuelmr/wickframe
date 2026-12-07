@@ -113,6 +113,7 @@ const PAIRS = [
   ['--chart-up', '--chart-background', 3],
   ['--chart-down', '--chart-background', 3],
   ['--chart-line', '--chart-background', 3],
+  ['--chart-gap', '--chart-background', 3],
   ...SERIES.map((s) => [s, '--chart-background', 3]),
 ];
 

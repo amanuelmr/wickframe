@@ -76,15 +76,24 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 			State       string `json:"state"`
 			LastClosedT int64  `json:"lastClosedT"`
 		}
-		_, data, err := c.Read(t.Context())
-		if err != nil {
-			t.Fatalf("read %s: %v", want, err)
+		var data []byte
+		// The stream's status comes with its first update, before or after it.
+		for got.Type == "" || got.Type == "status" {
+			_, data, err = c.Read(t.Context())
+			if err != nil {
+				t.Fatalf("read %s: %v", want, err)
+			}
+			got.Type = ""
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatalf("got %s: %v", data, err)
+			}
 		}
-		if err := json.Unmarshal(data, &got); err != nil || got.Type != want || got.Sub != "c1" {
+		if got.Type != want || got.Sub != "c1" {
 			t.Fatalf("got %s, want a %s message for c1", data, want)
 		}
-		if want == "subscribed" && got.LastClosedT != storedT {
-			t.Fatalf("got %s, want lastClosedT %d from the store", data, storedT)
+		// The bar before the forming one, not the older one stored.
+		if forming := time.Now().Truncate(time.Minute).UnixMilli(); want == "subscribed" && (got.LastClosedT < forming-2*60_000 || got.LastClosedT >= forming) {
+			t.Fatalf("got %s, want lastClosedT the minute before %d", data, forming)
 		}
 		if want == "candle" && (got.Seq != 1 || got.State != "forming") {
 			t.Fatalf("got %s, want the first forming update", data)
@@ -115,7 +124,11 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 	}
 
 	cancel()
-	if _, _, err := c.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+	// Messages sent before the close, such as the stream's status, are read past.
+	for err = nil; err == nil; {
+		_, _, err = c.Read(t.Context())
+	}
+	if websocket.CloseStatus(err) != websocket.StatusGoingAway {
 		t.Errorf("connection ended with %v, want close code 1001", err)
 	}
 	select {

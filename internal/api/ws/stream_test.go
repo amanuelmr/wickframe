@@ -92,7 +92,7 @@ func TestAClientEndsWithTheReplayedValuesAfterABackfillRacesALiveClose(t *testin
 			store.add(int64(i)*minute, closes[i])
 		}
 		hub, gaps := bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap]()
-		history := marketdata.NewHistory(store, nil, clock.System{}, nil)
+		history := marketdata.NewHistory(store, noGaps{}, clock.System{}, nil)
 		c := cache.New(indicator.Builtins, store, history, hub, gaps, bus.New[cache.Event](), slog.New(slog.DiscardHandler))
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -123,7 +123,7 @@ func TestAClientEndsWithTheReplayedValuesAfterABackfillRacesALiveClose(t *testin
 		const resumed = 6042
 		var delayed bool
 		go func() {
-			_ = stream(ctx, "s", candles, backfills, inds, func(msg any) error {
+			_ = stream(ctx, "s", "fake", candles, backfills, bus.New[marketdata.StreamState]().Subscribe(demo), inds, func(msg any) error {
 				if m, ok := msg.(indicatorMessage); ok && m.T == resumed*minute && !delayed {
 					delayed = true
 					select {

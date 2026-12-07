@@ -118,8 +118,10 @@ func (c *Connector) Info() marketdata.ConnectorInfo {
 		Freshness:        marketdata.FreshnessRealtime,
 		NativeTimeframes: tfs,
 		StreamTimeframes: tfs,
-		Limits:           limits,
-		SettingsSchema:   `{"type":"object","additionalProperties":false}`,
+		// A minute without trades has a bar at zero volume.
+		Capabilities:   []marketdata.Capability{marketdata.CapabilityEveryPeriod},
+		Limits:         limits,
+		SettingsSchema: `{"type":"object","additionalProperties":false}`,
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
 // SourceError is a failure of the source while loading history.
@@ -26,7 +27,7 @@ func (e *SourceError) Unwrap() error { return e.Err }
 // fetches.
 type History struct {
 	candles    CandleRepository
-	coverage   CoverageRepository
+	store      HistoryStore
 	clk        clock.Clock
 	connectors map[string]Connector // by source slug
 
@@ -39,9 +40,15 @@ type flight struct {
 	err  error
 }
 
+// HistoryStore keeps the coverage and gaps of each series.
+type HistoryStore interface {
+	CoverageRepository
+	GapRepository
+}
+
 // NewHistory returns a History that fetches from connectors by source slug.
-func NewHistory(candles CandleRepository, coverage CoverageRepository, clk clock.Clock, connectors map[string]Connector) *History {
-	return &History{candles: candles, coverage: coverage, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
+func NewHistory(candles CandleRepository, store HistoryStore, clk clock.Clock, connectors map[string]Connector) *History {
+	return &History{candles: candles, store: store, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
 }
 
 // maxRequests caps the windows and probes one Candles call asks the source
@@ -56,6 +63,9 @@ type Page struct {
 	// of the older part not yet searched.
 	Complete bool
 	Before   int64
+	// Gaps are the unrecoverable gaps from the first of Candles on, oldest
+	// first.
+	Gaps []Range
 }
 
 // Candles returns the newest limit candles of an instrument with
@@ -78,6 +88,11 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	// Older bars are gone from the source, not missing from the market.
 	if oldest, ok := oldestOpen(c.Info(), tf, now); ok {
 		floor = max(floor, min(oldest, end))
+		if r.From < oldest {
+			if err := h.markBeyondDepth(ctx, s, oldest); err != nil {
+				return Page{}, err
+			}
+		}
 	}
 	day := int64(-1) // the open of the day the last probe found bars in
 	for asked := 0; end > floor; asked++ {
@@ -120,6 +135,21 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	return h.page(ctx, in, tf, r, r.From, limit)
 }
 
+// LastClosedT returns the open time of an instrument's newest closed bar: for
+// a source history loads from, the bar before the forming one, which a load
+// fetches if the store lacks it, as after the server was stopped; otherwise
+// the newest stored bar.
+func (h *History) LastClosedT(ctx context.Context, in Instrument, tf Timeframe) (int64, error) {
+	stored, err := h.candles.LastCandleT(ctx, in.ID, tf)
+	if err != nil {
+		return 0, fmt.Errorf("history %s: %w", in.Key(), err)
+	}
+	if h.connectors[in.Source] == nil {
+		return stored, nil
+	}
+	return max(stored, barsBefore(barOpen(h.clk.Now(), tf), tf, 1).UnixMilli()), nil
+}
+
 // page reads the newest limit bars of r from the store that open at or after
 // from, which is r.From when the range holds no older bars.
 func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range, from int64, limit int) (Page, error) {
@@ -127,7 +157,26 @@ func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range
 	if err != nil {
 		return Page{}, fmt.Errorf("history %s: %w", in.Key(), err)
 	}
-	return Page{Candles: cs, Complete: from <= r.From, Before: from}, nil
+	// A page holds every bar the source has in its span, so a period missing
+	// from a source with a bar for every period is one the source lacks.
+	if c := h.connectors[in.Source]; c != nil && slices.Contains(c.Info().Capabilities, CapabilityEveryPeriod) {
+		if err := h.markMissing(ctx, Series{InstrumentID: in.ID, TF: tf}, holes(cs, tf)); err != nil {
+			return Page{}, err
+		}
+	}
+	lo := from
+	if len(cs) > 0 {
+		lo = cs[0].T
+	}
+	gaps, err := h.store.UnrecoverableGaps(ctx, Series{InstrumentID: in.ID, TF: tf}, Range{From: lo, To: r.To})
+	if err != nil {
+		return Page{}, fmt.Errorf("history %s: %w", in.Key(), err)
+	}
+	p := Page{Candles: cs, Complete: from <= r.From, Before: from}
+	for _, g := range gaps {
+		p.Gaps = append(p.Gaps, g.Range)
+	}
+	return p, nil
 }
 
 const dayLength = 24 * 60 * 60 * 1000
@@ -185,7 +234,7 @@ func (h *History) once(ctx context.Context, s Series, fill func(context.Context)
 // records them as covered, including periods in which the source had no bars.
 func (h *History) fill(ctx context.Context, c Connector, in Instrument, tf Timeframe, window Range) error {
 	s := Series{InstrumentID: in.ID, TF: tf}
-	covered, err := h.coverage.Coverage(ctx, s, window)
+	covered, err := h.store.Coverage(ctx, s, window)
 	if err != nil {
 		return fmt.Errorf("history %s: %w", in.Key(), err)
 	}
@@ -200,11 +249,61 @@ func (h *History) fill(ctx context.Context, c Connector, in Instrument, tf Timef
 		if err := h.candles.UpsertCandles(ctx, cs); err != nil {
 			return fmt.Errorf("history %s: %w", in.Key(), err)
 		}
-		if err := h.coverage.AddCoverage(ctx, s, gap); err != nil {
+		if err := h.store.AddCoverage(ctx, s, gap); err != nil {
 			return fmt.Errorf("history %s: %w", in.Key(), err)
 		}
 	}
 	return nil
+}
+
+// markBeyondDepth records as unrecoverable the stretch between the newest
+// stored bar older than the oldest bar the source keeps and that bar, where no
+// load covered it: the source no longer has those bars.
+func (h *History) markBeyondDepth(ctx context.Context, s Series, oldest int64) error {
+	below, err := h.candles.Candles(ctx, CandleRange{InstrumentID: s.InstrumentID, TF: s.TF, To: oldest, Limit: 1})
+	if err != nil || len(below) == 0 {
+		return err //nolint:wrapcheck // the store's error names the series
+	}
+	r := Range{From: barsBefore(time.UnixMilli(below[0].T).UTC(), s.TF, -1).UnixMilli(), To: oldest}
+	if r.From >= r.To {
+		return nil
+	}
+	covered, err := h.store.Coverage(ctx, s, r)
+	if err != nil {
+		return fmt.Errorf("history %d/%d: %w", s.InstrumentID, s.TF, err)
+	}
+	return h.markMissing(ctx, s, missing(r, covered))
+}
+
+// markMissing records each range the source has no bars for as an
+// unrecoverable gap, unless one is recorded there already.
+func (h *History) markMissing(ctx context.Context, s Series, ranges []Range) error {
+	for _, r := range ranges {
+		known, err := h.store.UnrecoverableGaps(ctx, s, r)
+		if err != nil {
+			return fmt.Errorf("history %d/%d: %w", s.InstrumentID, s.TF, err)
+		}
+		if len(known) > 0 {
+			continue
+		}
+		now := h.clk.Now()
+		gap := Gap{ID: id.New(now), Series: s, Range: r, Reason: GapSourceMissing, Status: GapUnrecoverable, UpdatedAt: now.UnixMilli()}
+		if err := h.store.AddGap(ctx, gap); err != nil {
+			return fmt.Errorf("history %d/%d: %w", s.InstrumentID, s.TF, err)
+		}
+	}
+	return nil
+}
+
+// holes returns the periods between bars, oldest first, that have none.
+func holes(cs []Candle, tf Timeframe) []Range {
+	var out []Range
+	for i := 1; i < len(cs); i++ {
+		if next := barsBefore(time.UnixMilli(cs[i-1].T).UTC(), tf, -1).UnixMilli(); next < cs[i].T {
+			out = append(out, Range{From: next, To: cs[i].T})
+		}
+	}
+	return out
 }
 
 // missing returns the parts of r outside covered, which is sorted and does

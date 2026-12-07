@@ -27,6 +27,12 @@ export interface Bar {
   rev?: number;
 }
 
+/** A stretch, [from, to) in Unix ms UTC, whose bars the source cannot provide. */
+export interface Gap {
+  from: number;
+  to: number;
+}
+
 /** How the price is drawn; line and area draw the close. */
 export type ChartType = 'candles' | 'bars' | 'line' | 'area';
 
@@ -48,7 +54,10 @@ export interface IndicatorPoint {
 
 /** What the crosshair points at, or the newest bar when it is off the chart. */
 export interface Readout {
-  bar: Bar;
+  /** None on a gap's band. */
+  bar?: Bar | undefined;
+  /** The gap the crosshair is on, or next to. */
+  gap?: Gap | undefined;
   /** The close of the bar before, if it is shown. */
   previousClose?: number | undefined;
   /** Each indicator's values for the bar, with its line colour. */
@@ -56,8 +65,11 @@ export interface Readout {
 }
 
 export interface CandleChart {
-  /** Replaces the bars from the first one given on, keeping older ones. */
-  setData(bars: Bar[]): void;
+  /**
+   * Replaces the bars from the first one given on, keeping older ones. Where one of the gaps
+   * starts between two bars, lines are not drawn across it and a band marks it.
+   */
+  setData(bars: Bar[], gaps?: Gap[]): void;
   /** Updates the last bar or appends a newer one; historical updates an older bar. */
   update(bar: Bar, historical?: boolean): void;
   /** Replaces an indicator's values from the first one given on, keeping older ones. */
@@ -68,8 +80,8 @@ export interface CandleChart {
    * Adds the bars, and each indicator's values, that are older than those shown, keeping
    * in view what the user is looking at.
    */
-  prepend(bars: Bar[], points: Record<string, IndicatorPoint[]>): void;
-  /** Forgets the bars and indicator values shown, so the next setData and setIndicator replace them all. */
+  prepend(bars: Bar[], points: Record<string, IndicatorPoint[]>, gaps?: Gap[]): void;
+  /** Forgets the bars, indicator values and gaps shown, so the next setData and setIndicator replace them all. */
   clear(): void;
   /**
    * Shows prices with the tick size's decimals and steps, on the price axis and line and
@@ -80,6 +92,8 @@ export interface CandleChart {
   setType(type: ChartType): void;
   /** Shows or hides the volume at the bottom of the price pane. */
   setVolume(shown: boolean): void;
+  /** Dims the price line while the bars may not be the market as it is now. */
+  setStale(stale: boolean): void;
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -134,6 +148,7 @@ export function chartTheme() {
     level: text,
     line: token('--chart-line', '#16181b'),
     area: token('--chart-area', 'rgb(22 24 27 / 0.12)'),
+    gap: token('--chart-gap', '#8c9198'),
     volume: {
       up: token('--chart-up-muted', 'rgb(18 148 92 / 0.35)'),
       down: token('--chart-down-muted', 'rgb(214 69 65 / 0.35)'),
@@ -162,7 +177,7 @@ const time = (t: number) => (t / 1000) as UTCTimestamp;
 const ohlc = (b: Bar) => ({ time: time(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
 const close = (b: Bar) => ({ time: time(b.t), value: b.c });
 
-// A null value is a whitespace point, so the line has a gap instead of a fall to 0.
+// A null value is a whitespace point, so there is no point rather than a fall to 0.
 const toLine = (p: IndicatorPoint, output: string) => {
   const value = p.values[output];
   return value == null ? { time: time(p.t) } : { time: time(p.t), value };
@@ -214,6 +229,9 @@ export function createCandleChart(
     if (type === 'area') return chart.addSeries(AreaSeries, styles.area);
     return chart.addSeries(CandlestickSeries, styles.candles);
   };
+  let stale = false;
+  // The muted text colour while stale; otherwise the newest bar's, the library's default.
+  const dimPriceLine = () => series.applyOptions({ priceLineColor: stale ? colours.level : '' });
   let series = addPrice();
   const showVolume = (shown: boolean) => {
     volume.applyOptions({ visible: shown });
@@ -228,6 +246,40 @@ export function createCandleChart(
   // What the series show, kept to merge older pages and reloads into.
   let bars: Bar[] = [];
   const points = new Map<string, IndicatorPoint[]>();
+  let gaps: Gap[] = [];
+  const addGaps = (more: Gap[] = []) => {
+    const known = new Set(gaps.map((g) => g.from));
+    gaps = [...gaps, ...more.filter((g) => !known.has(g.from))].sort((a, b) => a.from - b.from);
+  };
+  // A line joins its points across whitespace, so the last point before a gap draws
+  // the segment over the gap with hide: in Lightweight Charts a point's colour is that
+  // of the segment from it to the next.
+  const broken = <T extends { t: number }, D extends object>(
+    items: readonly T[],
+    data: (x: T) => D,
+    hide: object,
+  ) => {
+    const out: D[] = [];
+    let g = 0;
+    let last = -1; // the last point with a value
+    for (const [i, x] of items.entries()) {
+      for (; g < gaps.length && (gaps[g] as Gap).from < x.t; g++)
+        if (i > 0 && last >= 0 && (gaps[g] as Gap).from > (items[i - 1] as T).t)
+          out[last] = { ...(out[last] as D), ...hide };
+      const d = data(x);
+      if ('value' in d || 'close' in d) last = out.length;
+      out.push(d);
+    }
+    return out;
+  };
+  const hidden = 'transparent';
+  const hideLine = { color: hidden };
+  const hidePrice = () =>
+    type === 'line'
+      ? hideLine
+      : type === 'area'
+        ? { lineColor: hidden, topColor: hidden, bottomColor: hidden }
+        : {};
   let panes = 1;
   for (const [i, ind] of indicators.entries()) {
     const pane = ind.pane === 'separate' ? panes++ : 0;
@@ -269,11 +321,27 @@ export function createCandleChart(
   const drawIndicator = (key: string) => {
     const shown = points.get(key) ?? [];
     for (const { output, series } of lines.get(key) ?? [])
-      series.setData(shown.map((p) => toLine(p, output)));
+      series.setData(broken(shown, (p) => toLine(p, output), hideLine));
   };
+  // Full height on a scale of its own, one bar wide where each gap starts.
+  const band = chart.addSeries(HistogramSeries, {
+    priceScaleId: 'gaps',
+    color: colours.gap,
+    lastValueVisible: false,
+    priceLineVisible: false,
+    autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
+  });
+  band.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 } });
+  // The time scale's slots: one per bar and one per gap drawn.
+  let slots = 0;
   const drawBars = () => {
-    series.setData(bars.map(toPrice));
+    series.setData(broken(bars, toPrice, hidePrice()));
     volume.setData(bars.map(toVolume));
+    const first = bars[0]?.t ?? 0;
+    const last = bars.at(-1)?.t ?? 0;
+    const shownGaps = gaps.filter((g) => first < g.from && g.from < last);
+    band.setData(shownGaps.map((g) => ({ time: time(g.from), value: 1 })));
+    slots = bars.length + shownGaps.length;
   };
   // The open time under the crosshair, undefined when it is off the chart.
   let hovered: number | undefined;
@@ -281,14 +349,24 @@ export function createCandleChart(
   const readout = (): Readout | undefined => {
     const i = hovered === undefined ? bars.length - 1 : indexOfTime(bars, hovered);
     const bar = bars[i];
-    if (!bar) return undefined;
+    // On a band, or on the bar either side of it.
+    const gap =
+      hovered === undefined
+        ? undefined
+        : gaps.find((g) =>
+            bar
+              ? (bars[i - 1]?.t ?? bar.t) < g.from && g.from < (bars[i + 1]?.t ?? bar.t)
+              : g.from === hovered,
+          );
+    if (!bar && !gap) return undefined;
     return {
       bar,
+      gap,
       previousClose: bars[i - 1]?.c,
       indicators: [...points].map(([key, shown]) => ({
         key,
         color: hue(hues.get(key) ?? 0),
-        values: shown[indexOfTime(shown, bar.t)]?.values ?? {},
+        values: (bar && shown[indexOfTime(shown, bar.t)]?.values) ?? {},
       })),
     };
   };
@@ -303,7 +381,9 @@ export function createCandleChart(
     colours = chartTheme();
     chart.applyOptions(colours.chart);
     series.applyOptions(priceStyles()[type]);
+    dimPriceLine();
     volume.setData(bars.map(toVolume));
+    band.applyOptions({ color: colours.gap });
     for (const level of levels) level.applyOptions({ color: colours.level });
     for (const [key, outputs] of lines) {
       const color = hue(hues.get(key) ?? 0);
@@ -313,8 +393,9 @@ export function createCandleChart(
   });
   const timeScale = chart.timeScale();
   return {
-    setData: (page) => {
+    setData: (page, pageGaps) => {
       bars = replaceFrom(bars, page);
+      addGaps(pageGaps);
       drawBars();
       changed();
     },
@@ -338,13 +419,15 @@ export function createCandleChart(
         series.update(toLine(point, output), historical);
       changed();
     },
-    prepend: (older, olderPoints) => {
+    prepend: (older, olderPoints, olderGaps) => {
       const merged = prependOlder(bars, older);
-      const added = merged.length - bars.length;
-      if (added === 0) return;
+      if (merged.length === bars.length) return;
       const view = timeScale.getVisibleLogicalRange();
+      const before = slots;
       bars = merged;
+      addGaps(olderGaps);
       drawBars();
+      const added = slots - before;
       for (const key of points.keys()) {
         points.set(key, prependOlder(points.get(key) ?? [], olderPoints[key] ?? []));
         drawIndicator(key);
@@ -354,6 +437,7 @@ export function createCandleChart(
     },
     clear: () => {
       bars = [];
+      gaps = [];
       for (const key of points.keys()) points.set(key, []);
     },
     setTickSize: (tick) => {
@@ -378,10 +462,15 @@ export function createCandleChart(
       // Above the volume, below the indicators, as when the chart was made.
       series.setSeriesOrder(1);
       if (priceFormat) series.applyOptions({ priceFormat });
+      dimPriceLine();
       showVolume(volume.options().visible);
-      series.setData(bars.map(toPrice));
+      series.setData(broken(bars, toPrice, hidePrice()));
     },
     setVolume: showVolume,
+    setStale: (next) => {
+      stale = next;
+      dimPriceLine();
+    },
     bars: () => bars,
     nearStart: () => {
       const view = timeScale.getVisibleLogicalRange();

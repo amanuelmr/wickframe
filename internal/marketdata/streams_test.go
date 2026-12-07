@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 )
@@ -91,7 +92,7 @@ func running(t *testing.T, stub *streamStub, sink marketdata.StreamSink) *market
 	if sink == nil {
 		sink = sinkFunc(func(marketdata.CandleUpdate) {})
 	}
-	s := marketdata.NewStreams(stub, sink, clock.System{}, slog.New(slog.DiscardHandler))
+	s := marketdata.NewStreams(stub, sink, bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -227,7 +228,7 @@ func TestStreamsReconnectWithTheSeriesInUse(t *testing.T) {
 func TestStreamsStartSeriesAcquiredBeforeRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stub := &streamStub{}
-		s := marketdata.NewStreams(stub, sinkFunc(func(marketdata.CandleUpdate) {}), clock.System{}, slog.New(slog.DiscardHandler))
+		s := marketdata.NewStreams(stub, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
 		s.Acquire(instA, marketdata.TF1m)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -288,6 +289,51 @@ func TestStreamsMarkTheFirstClosedBarAfterEachStartResumedWithTheNewestBefore(t 
 		if diff := cmp.Diff([][2]int64{{0, 1}, {2, 5}}, resumed); diff != "" {
 			t.Errorf("resumed bars (-want +got):\n%s", diff)
 		}
+	})
+}
+
+func TestStreamsPublishASeriesGoingDownAndComingBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stub := &streamStub{fail: make(chan error)}
+		statuses := bus.New[marketdata.StreamState]()
+		sub := statuses.SubscribeLossless(marketdata.CandleTopic(instA.ID, marketdata.TF1m))
+		var got []marketdata.StreamState
+		go func() {
+			for {
+				st, err := sub.Next(t.Context())
+				if err != nil {
+					return
+				}
+				got = append(got, st)
+			}
+		}()
+		s := marketdata.NewStreams(stub, sinkFunc(func(marketdata.CandleUpdate) {}), statuses, clock.System{}, slog.New(slog.DiscardHandler))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() { _ = s.Run(ctx) }()
+		s.Acquire(instA, marketdata.TF1m)
+		stub.take()
+		send := func() {
+			stub.mu.Lock()
+			sink := stub.sinks[len(stub.sinks)-1]
+			stub.mu.Unlock()
+			sink.Candle(marketdata.CandleUpdate{Sub: marketdata.StreamSub{Symbol: "A", TF: marketdata.TF1m}, T: 1})
+		}
+		send()
+		send()
+		stub.fail <- errors.New("connection reset")
+		time.Sleep(2 * time.Second) // reconnected, with no update yet
+		synctest.Wait()
+		if diff := cmp.Diff([]marketdata.StreamState{marketdata.StreamConnected, marketdata.StreamDisconnected}, got); diff != "" {
+			t.Errorf("before the first update after the reconnect (-want +got):\n%s", diff)
+		}
+		send()
+		synctest.Wait()
+		if got[len(got)-1] != marketdata.StreamConnected {
+			t.Errorf("after it: %v, want connected", got)
+		}
+		cancel()
+		sub.Close()
 	})
 }
 

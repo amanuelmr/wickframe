@@ -114,7 +114,7 @@ This covers FR-IND-01's list plus common extras.
 | Standard deviation (Bollinger) | **Population** standard deviation (matches TA-Lib and most charting platforms). |
 | VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. |
 | Source price | `close` by default; `hl2`, `hlc3`, `ohlc4` are available. |
-| Gaps | Indicators run over the bars that exist. They do not insert synthetic bars across gaps. |
+| Gaps | Indicators run over the bars that exist. They do not insert synthetic bars across gaps, and a period without trades is not a gap. After an unrecoverable gap (03 §2.6) each indicator starts over from a clean state, with no values during its warm-up, as at the start of history, so no value after the gap uses a bar before it. |
 
 Each indicator's documentation page (generated from the descriptor plus a
 Markdown formula file in `internal/indicator/docs/`) states the formula,
@@ -144,6 +144,8 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
   before it and replays the ring from there. The replay runs over the ring's
   own bars, so it doesn't wait for the persister. A change older than the ring
   is ignored by the live series; REST replays it from the store.
+  A gap closed as unrecoverable replays the ring from the first bar after it,
+  where the indicator starts over (§3.1).
 * **Older ranges** are computed by **replay** from stored candles: start at
   `from − (warmUp + settle)` bars, loaded through the cache-first history
   path, and discard the outputs before `from`. Where the source has no bars

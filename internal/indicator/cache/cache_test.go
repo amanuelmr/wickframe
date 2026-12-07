@@ -25,6 +25,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
 var (
@@ -379,6 +380,7 @@ type memStore struct {
 	mu       sync.Mutex
 	candles  map[int64]marketdata.Candle
 	coverage []marketdata.Range
+	gaps     []marketdata.Gap // unrecoverable
 }
 
 func (m *memStore) upsert(cs ...marketdata.Candle) { _ = m.UpsertCandles(context.Background(), cs) }
@@ -574,4 +576,83 @@ func joinedDataset(t *testing.T, name string) []marketdata.Candle {
 		all = append(all, c)
 	}
 	return all
+}
+
+func (m *memStore) AddGap(_ context.Context, g marketdata.Gap) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gaps = append(m.gaps, g)
+	return nil
+}
+
+func (m *memStore) UnrecoverableGaps(_ context.Context, _ marketdata.Series, r marketdata.Range) ([]marketdata.Gap, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Gap
+	for _, g := range m.gaps {
+		if g.From < r.To && g.To > r.From {
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) OpenGaps(context.Context, marketdata.Series) ([]marketdata.Gap, error) {
+	return nil, nil
+}
+
+func (m *memStore) PendingGaps(context.Context) ([]marketdata.Gap, error) {
+	return nil, nil
+}
+
+func (m *memStore) SetGapStatus(context.Context, id.ID, marketdata.GapStatus, int64) error {
+	return nil
+}
+
+func TestIndicatorsStartOverAfterAnUnrecoverableGap(t *testing.T) {
+	all := walk(1, 300)
+	stored := slices.Concat(all[:150], all[160:]) // 150 to 159 are gone from the source
+	gap := marketdata.Gap{
+		Series: marketdata.Series{InstrumentID: in.ID, TF: marketdata.TF1m},
+		Range:  marketdata.Range{From: all[150].T, To: all[160].T}, Reason: marketdata.GapSourceMissing, Status: marketdata.GapUnrecoverable,
+	}
+	// No SMA value after the gap uses a bar before it.
+	want := slices.Concat(replay(t, "sma", 20, stored[:150]), replay(t, "sma", 20, stored[150:]))
+	if !math.IsNaN(want[150+18][0]) || math.IsNaN(want[150+19][0]) {
+		t.Fatal("the SMA after the gap does not warm up again")
+	}
+	check := func(t *testing.T, r *rig, from int) {
+		t.Helper()
+		page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "sma", map[string]any{"length": 20},
+			marketdata.Range{From: stored[from].T, To: math.MaxInt64}, len(stored))
+		if err != nil || len(page.Candles) != len(stored)-from {
+			t.Fatalf("Series from %d = %d bars, %v", from, len(page.Candles), err)
+		}
+		for i := range outs {
+			if !same(outs[i], want[from+i]) {
+				t.Fatalf("bar %d: got %v, want %v", page.Candles[i].T, outs[i][0], want[from+i][0])
+			}
+		}
+	}
+
+	t.Run("loaded with the gap", func(t *testing.T) {
+		r := newRig(t, stored, nil)
+		_ = r.store.AddGap(t.Context(), gap)
+		check(t, r, 0) // replayed
+		r.acquire("sma", map[string]any{"length": 20})
+		check(t, r, 100) // from the live series
+	})
+
+	t.Run("told of the gap after loading", func(t *testing.T) {
+		r := newRig(t, stored, nil)
+		h := r.acquire("sma", map[string]any{"length": 20})
+		if _, ok := h.Value(t.Context(), r.publish(update(all[299], true))); !ok {
+			t.Fatal("the series did not load")
+		}
+		_ = r.store.AddGap(t.Context(), gap)
+		if err := h.Backfilled(t.Context(), gap); err != nil {
+			t.Fatal(err)
+		}
+		check(t, r, 100)
+	})
 }

@@ -26,7 +26,8 @@ const allowedOrigin = "http://charts.example.test"
 
 func config(clk clock.Clock) Config {
 	return Config{
-		Hub: bus.New[marketdata.CandleUpdate](), Backfills: bus.New[marketdata.Gap](), Instruments: catalogue{}, LastClosedT: lastClosedT,
+		Hub: bus.New[marketdata.CandleUpdate](), Backfills: bus.New[marketdata.Gap](), Statuses: bus.New[marketdata.StreamState](),
+		Instruments: catalogue{}, LastClosedT: lastClosedT,
 		Acquire: users.acquire, Origins: []string{allowedOrigin}, Clock: clk,
 	}
 }
@@ -103,8 +104,8 @@ func (catalogue) Instrument(_ context.Context, source, symbol string) (marketdat
 
 // lastClosedT is a store holding the demo series up to 2 minutes, which fails
 // for any other series.
-func lastClosedT(_ context.Context, id int32, tf marketdata.Timeframe) (int64, error) {
-	if id != 1 || tf != marketdata.TF1m && tf != marketdata.TF5m {
+func lastClosedT(_ context.Context, in marketdata.Instrument, tf marketdata.Timeframe) (int64, error) {
+	if in.ID != 1 || tf != marketdata.TF1m && tf != marketdata.TF5m {
 		return 0, errors.New("disk I/O error")
 	}
 	return 120_000, nil
@@ -182,6 +183,19 @@ func TestABackfilledGapIsSentToTheSubscriptionsOfItsSeries(t *testing.T) {
 	expect(t, c, `{"type":"backfilled","sub":"c1","from":180000,"to":300000}`)
 	gap(marketdata.TF5m, 300_000, 900_000)
 	expect(t, c, `{"type":"backfilled","sub":"c5","from":300000,"to":900000}`)
+}
+
+func TestASubscriptionIsToldItsStreamIsDownAndWhenItIsBack(t *testing.T) {
+	cfg := config(clock.System{})
+	url, _ := serveGateway(t, cfg)
+	cfg.Statuses.Publish(demo, marketdata.StreamDisconnected) // before anyone subscribed
+	c := dial(t, url, Protocol)
+	write(t, c, subscribeMsg("c1", "1m"))
+	expect(t, c, `{"type":"subscribed","sub":"c1","seq":0,"lastClosedT":120000}`)
+	expect(t, c, `{"type":"status","sub":"c1","source":"fake","state":"disconnected"}`)
+
+	cfg.Statuses.Publish(demo, marketdata.StreamConnected)
+	expect(t, c, `{"type":"status","sub":"c1","source":"fake","state":"connected"}`)
 }
 
 func TestInvalidMessagesGetAnErrorAndKeepTheConnection(t *testing.T) {

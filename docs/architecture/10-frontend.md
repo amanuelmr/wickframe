@@ -122,6 +122,27 @@ flowchart LR
   formatted by the same function, so all three group thousands alike; an
   indicator with a fixed range, such as RSI, shows two. The scroll-back marker sits
   under the readout.
+* **Unrecoverable gaps (FR-DATA-08).** A candles page lists the unrecoverable gaps
+  from its first bar on. Where one starts between two bars shown, the chart takes one
+  empty slot for it (bars are spaced by index, so the bars either side would otherwise
+  look like neighbours) and marks it with a full-height band in `--chart-gap`, on a
+  scale of its own so the price range does not change. Lightweight Charts joins a
+  line's points across whitespace, so the last point before the gap draws the segment
+  over it in transparent, for the price line, the area fill and every indicator line.
+  On the band, and on the bar either side, the readout says what is missing ("No data
+  from Kraken · 7 Nov 07:00–21:00 UTC"). The indicators start over after the gap
+  (06 §3.1), so they show no values during their warm-up. A gap before the oldest bar
+  shown is drawn once scroll-back loads a bar before it. A period without trades is
+  not a gap.
+* **Stale and disconnected (FR-CHART-14).** Under the readout, a status in the
+  warning colour with an icon says why the chart may not show the market as it is now,
+  with the time of the last update in UTC: the socket is reconnecting ("Reconnecting to
+  the server"), the source's stream of the series is (a `status` of `disconnected`,
+  "Source reconnecting"), or the newest bar opened more than two bars ago plus the
+  source's delay from its `freshness` in `/api/v1/sources` ("No new data"; never for
+  end-of-day data). The price line is dimmed meanwhile. The chart checks once a second,
+  and on every status change, so the status clears by itself. A market without trades
+  for two bars also reads as no new data.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 

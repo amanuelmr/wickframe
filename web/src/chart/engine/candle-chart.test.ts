@@ -197,6 +197,16 @@ describe('chart types and volume', () => {
     expect(shown('Bar')[0]?.data[2]).toEqual({ time: 180, open: 9, high: 12, low: 9, close: 12 });
   });
 
+  it('dims the price line while stale, in any type, until it is not', () => {
+    const chart = createCandleChart(document.createElement('div'));
+    chart.setStale(true);
+    expect(shown('Candlestick')[0]?.options.priceLineColor).toBe(chartTheme().level);
+    chart.setType('line');
+    expect(shown('Line')[0]?.options.priceLineColor).toBe(chartTheme().level);
+    chart.setStale(false);
+    expect(shown('Line')[0]?.options.priceLineColor).toBe('');
+  });
+
   it('draws the volume of each bar in its direction, live bars and corrections too', () => {
     const chart = createCandleChart(document.createElement('div'));
     const { up, down } = chartTheme().volume;
@@ -244,10 +254,96 @@ describe('the readout', () => {
       indicators: [{ key: 'bb', values: { upper: 12, middle: 10, lower: 8 } }],
     });
     chart.update(bar(1, 10, 13), true); // a correction of the bar under the crosshair
-    expect(seen.at(-1)?.bar.c).toBe(13);
+    expect(seen.at(-1)?.bar?.c).toBe(13);
 
     lwc.state.crosshair({});
     chart.update(bar(3, 9, 12, 4));
     expect(seen.at(-1)).toMatchObject({ bar: bar(3, 9, 12, 4), previousClose: 9 });
+  });
+});
+
+describe('gaps', () => {
+  afterEach(() => {
+    lwc.state.series = [];
+    lwc.state.range = null;
+  });
+
+  it('draws no line across a gap that starts between two bars, and a band over it', () => {
+    const chart = createCandleChart(
+      document.createElement('div'),
+      [{ key: 'sma', outputs: ['sma'], pane: 'overlay', levels: [] }],
+      { type: 'line', volume: true },
+    );
+    const point = (i: number, sma: number | null = i) => ({ t: i * 60_000, values: { sma } });
+    const gap = { from: 3 * 60_000, to: 5 * 60_000 };
+    const [price, sma] = shown('Line');
+    const band = shown('Histogram')[1];
+
+    // Not yet: the gap is before the first bar shown.
+    chart.setData([bar(5, 2, 3), bar(6, 3, 4)], [gap]);
+    chart.setIndicator('sma', [point(5), point(6)]);
+    expect(price?.data).toEqual([
+      { time: 300, value: 3 },
+      { time: 360, value: 4 },
+    ]);
+    expect(band?.data).toEqual([]);
+
+    lwc.state.range = { from: 0.5, to: 1.5 };
+    chart.prepend([bar(1, 1, 1), bar(2, 1, 2)], { sma: [point(1), point(2, null)] }, [gap]);
+    // The older bars and the gap come before the bars in view.
+    expect(lwc.state.range).toEqual({ from: 3.5, to: 4.5 });
+    // A point's colour is that of the segment from it to the next.
+    expect(price?.data).toEqual([
+      { time: 60, value: 1 },
+      { time: 120, value: 2, color: 'transparent' },
+      { time: 300, value: 3 },
+      { time: 360, value: 4 },
+    ]);
+    expect(sma?.data).toEqual([
+      { time: 60, value: 1, color: 'transparent' },
+      { time: 120 },
+      { time: 300, value: 5 },
+      { time: 360, value: 6 },
+    ]);
+    expect(band?.data).toEqual([{ time: 180, value: 1 }]);
+
+    // The readout names the gap on its band and on the bars either side, not further.
+    const seen: (Readout | undefined)[] = [];
+    chart.onReadout((r) => seen.push(r));
+    for (const t of [180, 120, 300, 60, 360]) lwc.state.crosshair({ time: t });
+    expect(seen.slice(1).map((r) => [r?.bar?.t, r?.gap])).toEqual([
+      [undefined, gap],
+      [120_000, gap],
+      [300_000, gap],
+      [60_000, undefined],
+      [360_000, undefined],
+    ]);
+
+    // Nothing on the price scale changes: the band has a scale of its own with a fixed
+    // range, and the points around the gap keep their values, only their colour differs.
+    expect(band?.options).toMatchObject({ priceScaleId: 'gaps' });
+    const bandRange = (band?.options.autoscaleInfoProvider as (() => unknown) | undefined)?.();
+    expect(bandRange).toEqual({ priceRange: { minValue: 0, maxValue: 1 } });
+    const values = (data: object[]) => data.map(({ color, ...rest }: { color?: string }) => rest);
+    const plain = lwc.state.series.length;
+    const without = createCandleChart(
+      document.createElement('div'),
+      [{ key: 'sma', outputs: ['sma'], pane: 'overlay', levels: [] }],
+      { type: 'line', volume: true },
+    );
+    without.setData([bar(1, 1, 1), bar(2, 1, 2), bar(5, 2, 3), bar(6, 3, 4)]);
+    without.setIndicator('sma', [point(1), point(2, null), point(5), point(6)]);
+    const [plainPrice, plainSma] = lwc.state.series.slice(plain).filter((x) => x.type === 'Line');
+    expect(values(price?.data ?? [])).toEqual(plainPrice?.data);
+    expect(values(sma?.data ?? [])).toEqual(plainSma?.data);
+
+    chart.setType('area');
+    expect(shown('Area')[0]?.data[1]).toMatchObject({
+      lineColor: 'transparent',
+      topColor: 'transparent',
+      bottomColor: 'transparent',
+    });
+    chart.setType('candles');
+    expect(shown('Candlestick')[0]?.data[1]).not.toHaveProperty('color');
   });
 });

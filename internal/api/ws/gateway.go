@@ -40,10 +40,13 @@ const (
 type Config struct {
 	Hub *bus.Hub[marketdata.CandleUpdate]
 	// Backfills carries each gap closed under its series' CandleTopic.
-	Backfills   *bus.Hub[marketdata.Gap]
+	Backfills *bus.Hub[marketdata.Gap]
+	// Statuses carries each series' stream going down and coming back under
+	// its CandleTopic.
+	Statuses    *bus.Hub[marketdata.StreamState]
 	Instruments marketdata.InstrumentRepository
-	// LastClosedT reads the open time of a series' newest stored candle.
-	LastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error)
+	// LastClosedT reads the open time of a series' newest closed candle.
+	LastClosedT func(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe) (int64, error)
 	// Acquire holds a subscribed series in use until release is called.
 	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
 	// Indicators computes the indicators listed on a subscription.
@@ -205,6 +208,13 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		topic := marketdata.CandleTopic(in.ID, tf)
 		s := g.cfg.Hub.Subscribe(topic)
 		backfills := g.cfg.Backfills.SubscribeLossless(topic)
+		// Starts with the series' current state, if its stream has had one.
+		statuses := g.cfg.Statuses.Subscribe(topic)
+		closeSubs := func() {
+			s.Close()
+			backfills.Close()
+			statuses.Close()
+		}
 		releaseCandles := g.cfg.Acquire(in, tf)
 		release := sync.OnceFunc(func() {
 			releaseCandles()
@@ -217,26 +227,23 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			stopSub()
 			release()
 		}
-		last, err := g.cfg.LastClosedT(conn, in.ID, tf)
+		last, err := g.cfg.LastClosedT(conn, in, tf)
 		if err != nil {
 			end()
-			s.Close()
-			backfills.Close()
+			closeSubs()
 			_ = c.Close(websocket.StatusInternalError, "could not read stored candles")
 			return
 		}
 		if send(conn, c, subscribed{"subscribed", m.Sub, 0, last}) != nil {
 			end()
-			s.Close()
-			backfills.Close()
+			closeSubs()
 			return
 		}
 		subs[m.Sub] = end
 		writers.Go(func() {
 			defer end()
-			defer s.Close()
-			defer backfills.Close()
-			err := stream(subCtx, m.Sub, s, backfills, inds, func(msg any) error { return send(conn, c, msg) })
+			defer closeSubs()
+			err := stream(subCtx, m.Sub, in.Source, s, backfills, statuses, inds, func(msg any) error { return send(conn, c, msg) })
 			if errors.Is(err, bus.ErrLagging) {
 				_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
 			}
@@ -245,20 +252,22 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 }
 
 // stream sends a subscription's candles, each followed by its indicator
-// values, and its backfills, until ctx ends or a send fails. One goroutine
-// sends them all, so a value read before its series applied a gap is sent
-// before the gap's backfilled message, which makes the client reload it.
-func stream(ctx context.Context, sub string, candles *bus.Sub[marketdata.CandleUpdate], backfills *bus.Sub[marketdata.Gap],
-	inds []subIndicator, send func(any) error,
+// values, its backfills and its source's status, until ctx ends or a send
+// fails. One goroutine sends them all, so a value read before its series
+// applied a gap is sent before the gap's backfilled message, which makes the
+// client reload it.
+func stream(ctx context.Context, sub, source string, candles *bus.Sub[marketdata.CandleUpdate], backfills *bus.Sub[marketdata.Gap],
+	statuses *bus.Sub[marketdata.StreamState], inds []subIndicator, send func(any) error,
 ) error {
 	var readers sync.WaitGroup
 	defer readers.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	updates, gaps := make(chan marketdata.CandleUpdate), make(chan marketdata.Gap)
-	errc := make(chan error, 2)
+	updates, gaps, states := make(chan marketdata.CandleUpdate), make(chan marketdata.Gap), make(chan marketdata.StreamState)
+	errc := make(chan error, 3)
 	readers.Go(func() { errc <- forward(ctx, candles, updates) })
 	readers.Go(func() { errc <- forward(ctx, backfills, gaps) })
+	readers.Go(func() { errc <- forward(ctx, statuses, states) })
 	for seq := int64(1); ; {
 		select {
 		case err := <-errc:
@@ -286,6 +295,10 @@ func stream(ctx context.Context, sub string, candles *bus.Sub[marketdata.CandleU
 				_ = ind.h.Backfilled(ctx, gap)
 			}
 			if send(backfilled{"backfilled", sub, gap.From, gap.To}) != nil {
+				return nil
+			}
+		case st := <-states:
+			if send(status{"status", sub, source, string(st)}) != nil {
 				return nil
 			}
 		}
@@ -473,6 +486,13 @@ type backfilled struct {
 	Sub  string `json:"sub"`
 	From int64  `json:"from"`
 	To   int64  `json:"to"`
+}
+
+type status struct {
+	Type   string `json:"type"`
+	Sub    string `json:"sub"`
+	Source string `json:"source"`
+	State  string `json:"state"`
 }
 
 type pong struct {
