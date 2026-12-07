@@ -122,6 +122,13 @@ flowchart LR
   formatted by the same function, so all three group thousands alike; an
   indicator with a fixed range, such as RSI, shows two. The scroll-back marker sits
   under the readout.
+* **Unrecoverable gaps (FR-DATA-08).** A candles page lists the unrecoverable gaps
+  from its first bar on. Where one starts between two bars shown, the chart takes one
+  empty slot (bars are spaced by index, so the bars either side would otherwise look
+  like neighbours): the price and indicator lines break there, and a full-height band
+  in the area colour marks it. The indicators start over after it (06 §3.1), so they
+  show no values during their warm-up. A gap before the oldest bar shown is drawn once
+  scroll-back loads a bar before it. A period without trades is not a gap.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 
