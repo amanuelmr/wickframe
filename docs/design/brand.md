@@ -95,30 +95,43 @@ palettes.
 Indicator lines take the hues the rest of the interface leaves free. Green and red
 (hue 26 and 157 in OKLCH) mean down and up, and the colour-vision palette's blue and
 orange (252 and 57) mean them too, so a line in any of those would be read as
-direction. The palette sits in the gaps: violet, gold, cyan and magenta, each at least
-40° of hue from all four in both themes, plus an olive and a plum told apart from gold
-and violet by lightness. The ink is left out: it draws the price itself in line and
-area charts (`--chart-line`), which carry no direction.
+direction. Every line colour sits at least 40° of hue from all four, in both themes.
+The ink is left out: it draws the price itself in line and area charts
+(`--chart-line`), which carry no direction.
 
-| Token | Light | Dark | Hue |
-|---|---|---|---|
-| `--chart-series-1` | `#703dc6` | `#ad8dfd` | violet |
-| `--chart-series-2` | `#998700` | `#e2cc47` | gold |
-| `--chart-series-3` | `#008a99` | `#3bcddc` | cyan |
-| `--chart-series-4` | `#a82795` | `#ec71c8` | magenta |
-| `--chart-series-5` | `#594d00` | `#948739` | olive |
-| `--chart-series-6` | `#542467` | `#9760af` | plum |
+People with protanopia or deuteranopia, who are the ones choosing the colour-vision
+palette, see little more than a blue–yellow axis and lightness. A gold that is plainly
+not orange in normal vision can be the same colour as the cvd orange to them. So the
+lines are also told apart by lightness. In the light theme there is room for only one
+yellow, a dark olive: a brighter one meets the cvd orange or the green, so the bright
+slot is a pink there.
+
+| Token | Light | | Dark | |
+|---|---|---|---|---|
+| `--chart-series-1` | `#6e37c3` | violet | `#b9a5ff` | violet |
+| `--chart-series-2` | `#5a5005` | olive | `#e1cd4b` | gold |
+| `--chart-series-3` | `#0f7d87` | cyan | `#3ccddc` | cyan |
+| `--chart-series-4` | `#a01996` | magenta | `#e65fb9` | magenta |
+| `--chart-series-5` | `#dc0aaa` | pink | `#91820a` | olive |
+| `--chart-series-6` | `#552369` | plum | `#965faf` | plum |
 
 Each indicator takes the next colour, and all its outputs share it: a channel
 (Bollinger, Keltner, Donchian) draws its middle line at 2 px and its bands at 1 px.
-Levels such as RSI's 70 and 30 stay in the chart's muted text colour. The dark values
-are lighter, not the same hues inverted.
+Levels such as RSI's 70 and 30 stay in the chart's muted text colour.
 
-`pnpm check:contrast` checks each line colour at 3:1 against the chart background, and
-checks that each is at least 0.1 apart in OKLab (a clearly different colour, not a
-shade) from the up and down colours of all three palettes, from the price line and from
-every other line colour, in both themes. A luminance ratio between two line colours would not say
-whether they look different: two hues can share a luminance.
+`pnpm check:contrast` checks every line colour, in both themes and all three up/down
+palettes:
+
+- at least 3:1 against the chart background;
+- at least 0.10 apart in OKLab from the up and down colours and from the price line in
+  normal vision, and 0.07 from up and down under simulated protanopia and deuteranopia;
+- at least 0.10 apart from every other line colour in normal vision, and 0.05 under
+  simulation.
+
+The simulation applies the Machado, Oliveira and Fernandes (2009) matrices at full
+severity in linear RGB. 0.10 in OKLab is a clearly different colour, not a shade. A
+luminance ratio between two line colours would not say whether they look different:
+two hues can share a luminance.
 
 The warning colour is a yellow-brown, kept away from the colour-vision palette's
 orange so a warning is never confused with "down". Warnings always carry an icon as
