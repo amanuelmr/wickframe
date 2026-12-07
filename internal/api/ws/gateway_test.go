@@ -103,8 +103,8 @@ func (catalogue) Instrument(_ context.Context, source, symbol string) (marketdat
 
 // lastClosedT is a store holding the demo series up to 2 minutes, which fails
 // for any other series.
-func lastClosedT(_ context.Context, id int32, tf marketdata.Timeframe) (int64, error) {
-	if id != 1 || tf != marketdata.TF1m && tf != marketdata.TF5m {
+func lastClosedT(_ context.Context, in marketdata.Instrument, tf marketdata.Timeframe) (int64, error) {
+	if in.ID != 1 || tf != marketdata.TF1m && tf != marketdata.TF5m {
 		return 0, errors.New("disk I/O error")
 	}
 	return 120_000, nil

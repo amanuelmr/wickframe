@@ -255,6 +255,10 @@ How backfill works today (M1):
   stored bar alone would leave them out of the gap. After a server restart or
   a linger there is no streamed bar, and the newest stored one is used. A
   series with no stored bar gets no gap; its history loads cache-first (§6).
+  A chart does not wait for the gap: its subscription's `lastClosedT` is the
+  bar before the forming one, so its first history load fetches the bars
+  missed while the server was stopped, and any history load that runs first,
+  such as an indicator's, leaves no gap to record.
 * **Backfill.** One worker fills the pending gaps, oldest first, through the
   history service's fill, so it shares the limiter and the per-series
   single-flight with chart loads. A range the source has no bars for (a halt)

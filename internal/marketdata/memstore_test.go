@@ -58,8 +58,14 @@ func (m *memStore) Candles(_ context.Context, r marketdata.CandleRange) ([]marke
 	return out[max(0, len(out)-r.Limit):], nil
 }
 
-func (m *memStore) LastCandleT(context.Context, int32, marketdata.Timeframe) (int64, error) {
-	return 0, nil
+func (m *memStore) LastCandleT(_ context.Context, id int32, tf marketdata.Timeframe) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var last int64
+	for t := range m.candles[marketdata.Series{InstrumentID: id, TF: tf}] {
+		last = max(last, t)
+	}
+	return last, nil
 }
 
 func (m *memStore) Coverage(_ context.Context, s marketdata.Series, r marketdata.Range) ([]marketdata.Range, error) {

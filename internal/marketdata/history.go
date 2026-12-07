@@ -120,6 +120,21 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	return h.page(ctx, in, tf, r, r.From, limit)
 }
 
+// LastClosedT returns the open time of an instrument's newest closed bar: for
+// a source history loads from, the bar before the forming one, which a load
+// fetches if the store lacks it, as after the server was stopped; otherwise
+// the newest stored bar.
+func (h *History) LastClosedT(ctx context.Context, in Instrument, tf Timeframe) (int64, error) {
+	stored, err := h.candles.LastCandleT(ctx, in.ID, tf)
+	if err != nil {
+		return 0, fmt.Errorf("history %s: %w", in.Key(), err)
+	}
+	if h.connectors[in.Source] == nil {
+		return stored, nil
+	}
+	return max(stored, barsBefore(barOpen(h.clk.Now(), tf), tf, 1).UnixMilli()), nil
+}
+
 // page reads the newest limit bars of r from the store that open at or after
 // from, which is r.From when the range holds no older bars.
 func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range, from int64, limit int) (Page, error) {

@@ -42,8 +42,8 @@ type Config struct {
 	// Backfills carries each gap closed under its series' CandleTopic.
 	Backfills   *bus.Hub[marketdata.Gap]
 	Instruments marketdata.InstrumentRepository
-	// LastClosedT reads the open time of a series' newest stored candle.
-	LastClosedT func(ctx context.Context, instrumentID int32, tf marketdata.Timeframe) (int64, error)
+	// LastClosedT reads the open time of a series' newest closed candle.
+	LastClosedT func(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe) (int64, error)
 	// Acquire holds a subscribed series in use until release is called.
 	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
 	// Indicators computes the indicators listed on a subscription.
@@ -217,7 +217,7 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			stopSub()
 			release()
 		}
-		last, err := g.cfg.LastClosedT(conn, in.ID, tf)
+		last, err := g.cfg.LastClosedT(conn, in, tf)
 		if err != nil {
 			end()
 			s.Close()
