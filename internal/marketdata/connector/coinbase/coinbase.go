@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
@@ -215,43 +216,68 @@ func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 	from := ceil(req.From, step)
 	now := c.clk.Now().UnixMilli()
 	to := min(ceil(req.To, step), now-now%step)
-	var pages [][]marketdata.Candle
+	var windows [][2]int64 // newest first
 	for end := to; end > from; {
 		start := max(from, end-int64(limits.MaxBarsPerRequest)*step)
-		q := url.Values{
-			"granularity": {g.name},
-			"start":       {strconv.FormatInt(start/1000, 10)},
-			// end includes a bar opening at it; this window does not.
-			"end": {strconv.FormatInt(end/1000-1, 10)},
-		}
-		body, err := c.get(ctx, "/api/v3/brokerage/market/products/"+url.PathEscape(req.Symbol)+"/candles", q, maxCandlesSize)
-		if err != nil {
-			return nil, fmt.Errorf("coinbase history %s %s: %w", req.Symbol, g.name, err)
-		}
-		var res struct {
-			Candles []candle `json:"candles"`
-		}
-		if err := json.Unmarshal(body, &res); err != nil {
-			return nil, fmt.Errorf("coinbase history %s %s: %w", req.Symbol, g.name, err)
-		}
-		page := make([]marketdata.Candle, 0, len(res.Candles))
-		for _, k := range slices.Backward(res.Candles) {
-			b, err := k.candle(req.TF)
-			if err != nil {
-				return nil, fmt.Errorf("coinbase history %s %s: %w", req.Symbol, g.name, err)
-			}
-			if b.T >= start && b.T < end && b.T >= req.From && b.T < req.To {
-				page = append(page, b)
-			}
-		}
-		pages = append(pages, page)
+		windows = append(windows, [2]int64{start, end})
 		end = start
+	}
+	// The windows are fetched at once, as fast as the host's limiter allows.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	pages := make([][]marketdata.Candle, len(windows))
+	var wg sync.WaitGroup
+	for i, w := range windows {
+		wg.Go(func() {
+			page, err := c.candles(ctx, req, w[0], w[1])
+			if err != nil {
+				cancel(fmt.Errorf("coinbase history %s %s: %w", req.Symbol, g.name, err))
+			}
+			pages[i] = page
+		})
+	}
+	wg.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return nil, err //nolint:wrapcheck // wrapped above, or the caller's own
 	}
 	var out []marketdata.Candle
 	for _, p := range slices.Backward(pages) {
 		out = append(out, p...)
 	}
 	return out, nil
+}
+
+// candles fetches the closed bars of req opening in [start, end), oldest
+// first.
+func (c *Connector) candles(ctx context.Context, req marketdata.HistoryRequest, start, end int64) ([]marketdata.Candle, error) {
+	g := granularities[req.TF]
+	q := url.Values{
+		"granularity": {g.name},
+		"start":       {strconv.FormatInt(start/1000, 10)},
+		// end includes a bar opening at it; this window does not.
+		"end": {strconv.FormatInt(end/1000-1, 10)},
+	}
+	body, err := c.get(ctx, "/api/v3/brokerage/market/products/"+url.PathEscape(req.Symbol)+"/candles", q, maxCandlesSize)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Candles []candle `json:"candles"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, err //nolint:wrapcheck // wrapped by History
+	}
+	page := make([]marketdata.Candle, 0, len(res.Candles))
+	for _, k := range slices.Backward(res.Candles) {
+		b, err := k.candle(req.TF)
+		if err != nil {
+			return nil, err
+		}
+		if b.T >= start && b.T < end && b.T >= req.From && b.T < req.To {
+			page = append(page, b)
+		}
+	}
+	return page, nil
 }
 
 // ceil returns the first multiple of step at or after t.
