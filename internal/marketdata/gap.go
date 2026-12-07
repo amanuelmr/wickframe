@@ -40,6 +40,9 @@ type GapRepository interface {
 	AddGap(ctx context.Context, g Gap) error
 	// OpenGaps returns the pending gaps of a series, oldest first.
 	OpenGaps(ctx context.Context, s Series) ([]Gap, error)
+	// UnrecoverableGaps returns the unrecoverable gaps of a series that
+	// overlap r, oldest first.
+	UnrecoverableGaps(ctx context.Context, s Series, r Range) ([]Gap, error)
 	// PendingGaps returns the pending gaps of every series, oldest first.
 	PendingGaps(ctx context.Context) ([]Gap, error)
 	// SetGapStatus sets a gap's status and update time, or returns
