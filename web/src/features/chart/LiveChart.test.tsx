@@ -48,6 +48,7 @@ vi.mock('../../chart/engine/candle-chart', async () => {
           chart.type = type;
         },
         setVolume() {},
+        onReadout() {},
         clear: () => {
           chart.bars = [];
           chart.points = [];
@@ -164,7 +165,16 @@ function source() {
       if (url.pathname.startsWith('/api/v1/instruments/')) return json({ tickSize: 0.5 });
       if (url.pathname === '/api/v1/indicators')
         return json({
-          indicators: [{ id: 'sma', outputs: [{ id: 'sma' }], pane: 'overlay', levels: [] }],
+          indicators: [
+            {
+              id: 'sma',
+              shortName: 'SMA',
+              params: [],
+              outputs: [{ id: 'sma' }],
+              pane: 'overlay',
+              levels: [],
+            },
+          ],
         });
       if (url.pathname === '/api/v1/candles') src.asked.push(Number(url.searchParams.get('to')));
       if (src.fail) return new Response('', { status: 502 });

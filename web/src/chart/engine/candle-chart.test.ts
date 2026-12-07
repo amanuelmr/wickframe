@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chartTheme, createCandleChart } from './candle-chart';
+import { chartTheme, createCandleChart, type Readout } from './candle-chart';
 
 // Lightweight Charts draws on a canvas, which jsdom lacks; this records what the engine asks of it.
 const lwc = vi.hoisted(() => {
@@ -16,6 +16,7 @@ const lwc = vi.hoisted(() => {
   const state = {
     series: [] as Series[],
     range: null as { from: number; to: number } | null,
+    crosshair: (_: { time?: number }) => {},
   };
   const fakeSeries = (type: string, options: Record<string, unknown>, pane = 0) => {
     const s: Series = { type, options: { ...options }, pane, data: [], removed: false };
@@ -42,6 +43,9 @@ const lwc = vi.hoisted(() => {
   const createChart = () => ({
     addSeries: (def: string, options: Record<string, unknown>, pane?: number) =>
       fakeSeries(def, options, pane),
+    subscribeCrosshairMove: (f: (param: { time?: number }) => void) => {
+      state.crosshair = f;
+    },
     removeSeries: (series: { s: Series }) => {
       series.s.removed = true;
     },
@@ -209,5 +213,40 @@ describe('chart types and volume', () => {
     expect(volume?.options.visible).toBe(true);
     chart.setVolume(false);
     expect(volume?.options.visible).toBe(false);
+  });
+});
+
+describe('the readout', () => {
+  afterEach(() => {
+    lwc.state.series = [];
+  });
+
+  it('shows the newest bar off the chart, the bar under the crosshair on it, and follows live bars', () => {
+    const chart = createCandleChart(document.createElement('div'), [
+      { key: 'bb', outputs: ['upper', 'middle', 'lower'], pane: 'overlay', levels: [] },
+    ]);
+    const seen: (Readout | undefined)[] = [];
+    chart.onReadout((r) => seen.push(r));
+    chart.setData([bar(1, 10, 11), bar(2, 11, 9)]);
+    chart.setIndicator('bb', [{ t: 60_000, values: { upper: 12, middle: 10, lower: 8 } }]);
+    expect(seen[0]).toBeUndefined(); // no bars yet
+    expect(seen.at(-1)).toEqual({
+      bar: bar(2, 11, 9),
+      previousClose: 11,
+      indicators: [{ key: 'bb', color: chartTheme().series[0], values: {} }],
+    });
+
+    lwc.state.crosshair({ time: 60 });
+    expect(seen.at(-1)).toMatchObject({
+      bar: bar(1, 10, 11),
+      previousClose: undefined,
+      indicators: [{ key: 'bb', values: { upper: 12, middle: 10, lower: 8 } }],
+    });
+    chart.update(bar(1, 10, 13), true); // a correction of the bar under the crosshair
+    expect(seen.at(-1)?.bar.c).toBe(13);
+
+    lwc.state.crosshair({});
+    chart.update(bar(3, 9, 12, 4));
+    expect(seen.at(-1)).toMatchObject({ bar: bar(3, 9, 12, 4), previousClose: 9 });
   });
 });

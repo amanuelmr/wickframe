@@ -110,6 +110,17 @@ flowchart LR
   series, with the same bars, view and price format, so nothing is reloaded. Volume is
   a histogram on its own scale in the bottom fifth of the price pane, each bar in the
   muted up or down colour of its candle; it is on unless the URL says `volume=false`.
+* **Readout and price format (FR-CHART-02).** The top left of the price pane reads
+  out O, H, L, C, the change and change % from the previous close, and the volume
+  (shortened, as 1.23K), for the bar under the crosshair, or the newest bar when the
+  crosshair is off the chart; below that, each indicator's values in its line's colour.
+  The engine reports the readout on every crosshair move and data change, and the
+  chart writes it into the DOM, not through React, since it changes on every tick.
+  Values use tabular figures and only ever widen, so the readout does not jump.
+  Prices on the axis, price line and readout, and indicators without a fixed range,
+  take their decimals from the instrument's `tickSize` (0.01 → 2, 0.5 → 1); an
+  indicator with a fixed range, such as RSI, shows two. The scroll-back marker sits
+  under the readout.
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 

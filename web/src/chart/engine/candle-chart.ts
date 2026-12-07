@@ -15,7 +15,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { decimalsFromTick } from '../../lib/format';
-import { prependOlder, replaceFrom, upsert } from '../model/bars';
+import { indexOfTime, prependOlder, replaceFrom, upsert } from '../model/bars';
 
 export interface Bar {
   t: number; // open time, Unix ms UTC
@@ -44,6 +44,15 @@ export interface IndicatorLines {
 export interface IndicatorPoint {
   t: number;
   values: Record<string, number | null>;
+}
+
+/** What the crosshair points at, or the newest bar when it is off the chart. */
+export interface Readout {
+  bar: Bar;
+  /** The close of the bar before, if it is shown. */
+  previousClose?: number | undefined;
+  /** Each indicator's values for the bar, with its line colour. */
+  indicators: { key: string; color: string; values: Record<string, number | null> }[];
 }
 
 export interface CandleChart {
@@ -77,6 +86,11 @@ export interface CandleChart {
   nearStart(): boolean;
   /** Calls f whenever the user pans or zooms, and when the bars change. */
   onViewChange(f: () => void): void;
+  /**
+   * Calls f with the readout whenever the crosshair moves, the bars or values change, or
+   * how they are shown does.
+   */
+  onReadout(f: (readout: Readout | undefined) => void): void;
   destroy(): void;
 }
 
@@ -261,6 +275,28 @@ export function createCandleChart(
     series.setData(bars.map(toPrice));
     volume.setData(bars.map(toVolume));
   };
+  // The open time under the crosshair, undefined when it is off the chart.
+  let hovered: number | undefined;
+  let onReadout: (readout: Readout | undefined) => void = () => {};
+  const readout = (): Readout | undefined => {
+    const i = hovered === undefined ? bars.length - 1 : indexOfTime(bars, hovered);
+    const bar = bars[i];
+    if (!bar) return undefined;
+    return {
+      bar,
+      previousClose: bars[i - 1]?.c,
+      indicators: [...points].map(([key, shown]) => ({
+        key,
+        color: hue(hues.get(key) ?? 0),
+        values: shown[indexOfTime(shown, bar.t)]?.values ?? {},
+      })),
+    };
+  };
+  const changed = () => onReadout(readout());
+  chart.subscribeCrosshairMove((param) => {
+    hovered = param.time === undefined ? undefined : (param.time as number) * 1000;
+    changed();
+  });
   // The candles keep most of the height.
   chart.panes()[0]?.setStretchFactor(3);
   const unwatch = watchTheme(() => {
@@ -273,22 +309,26 @@ export function createCandleChart(
       const color = hue(hues.get(key) ?? 0);
       for (const { series } of outputs) series.applyOptions({ color });
     }
+    changed();
   });
   const timeScale = chart.timeScale();
   return {
     setData: (page) => {
       bars = replaceFrom(bars, page);
       drawBars();
+      changed();
     },
     update: (b, historical) => {
       upsert(bars, b);
       series.update(toPrice(b), historical);
       volume.update(toVolume(b), historical);
+      changed();
     },
     setIndicator: (key, page) => {
       if (!points.has(key)) return;
       points.set(key, replaceFrom(points.get(key) ?? [], page));
       drawIndicator(key);
+      changed();
     },
     updateIndicator: (key, point, historical) => {
       const shown = points.get(key);
@@ -296,6 +336,7 @@ export function createCandleChart(
       upsert(shown, point);
       for (const { output, series } of lines.get(key) ?? [])
         series.update(toLine(point, output), historical);
+      changed();
     },
     prepend: (older, olderPoints) => {
       const merged = prependOlder(bars, older);
@@ -309,6 +350,7 @@ export function createCandleChart(
         drawIndicator(key);
       }
       if (view) timeScale.setVisibleLogicalRange({ from: view.from + added, to: view.to + added });
+      changed();
     },
     clear: () => {
       bars = [];
@@ -325,6 +367,7 @@ export function createCandleChart(
         if (ind.range) continue;
         for (const { series } of lines.get(ind.key) ?? []) series.applyOptions({ priceFormat });
       }
+      changed();
     },
     setType: (next) => {
       if (next === type) return;
@@ -344,6 +387,10 @@ export function createCandleChart(
       return !view || view.from < nearStartBars;
     },
     onViewChange: (f) => timeScale.subscribeVisibleLogicalRangeChange(f),
+    onReadout: (f) => {
+      onReadout = f;
+      changed();
+    },
     destroy: () => {
       unwatch();
       chart.remove();

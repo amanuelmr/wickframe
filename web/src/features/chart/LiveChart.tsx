@@ -18,9 +18,11 @@ import {
   type IndicatorLines,
   type IndicatorPoint,
 } from '../../chart/engine/candle-chart';
+import { decimalsFromTick } from '../../lib/format';
 import { CandleConnection, type IndicatorSpec, wsURL } from '../../realtime/candles';
-import { type ChartIndicator, indicatorKey } from '../indicators';
+import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { ChartNotice, type Notice } from './ChartNotice';
+import { type ReadoutIndicator, readoutView } from './readout';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
 
 // Every chart shares one socket.
@@ -46,6 +48,7 @@ export function LiveChart({
   indicators?: ChartIndicator[];
 }) {
   const el = useRef<HTMLDivElement>(null);
+  const readout = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<Notice | null>(null);
   const [older, setOlder] = useState<ScrollBackState>('idle');
@@ -63,7 +66,7 @@ export function LiveChart({
   // only when this changes.
   const listed = JSON.stringify(indicators);
   useEffect(() => {
-    if (!el.current) return;
+    if (!el.current || !readout.current) return;
     const specs: IndicatorSpec[] = (JSON.parse(listed) as ChartIndicator[]).map((ind) => ({
       key: indicatorKey(ind),
       ...ind,
@@ -71,9 +74,16 @@ export function LiveChart({
     // The chart waits for the catalogue, and draws no unknown indicator.
     if (specs.length > 0 && !catalogue) return;
     const lines: IndicatorLines[] = [];
+    const named: ReadoutIndicator[] = [];
     for (const spec of specs) {
       const d = catalogue?.indicators.find((d) => d.id === spec.id);
       if (!d) continue;
+      named.push({
+        key: spec.key,
+        label: indicatorLabel(d, spec),
+        outputs: d.outputs.map((o) => o.id),
+        range: d.range !== undefined,
+      });
       lines.push({
         key: spec.key,
         outputs: d.outputs.map((o) => o.id),
@@ -86,6 +96,11 @@ export function LiveChart({
     setNotice(null);
     const chart = createCandleChart(el.current, lines, shown.current);
     shown.current.chart = chart;
+    const show = readoutView(readout.current, named);
+    chart.onReadout((r) => {
+      const { tickSize } = shown.current;
+      show(r, tickSize ? decimalsFromTick(tickSize) : 2);
+    });
     if (shown.current.tickSize) chart.setTickSize(shown.current.tickSize);
     const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
       queryClient.fetchQuery(
@@ -194,14 +209,17 @@ export function LiveChart({
   return (
     <div className="relative h-[70vh] w-full">
       <div ref={el} className="h-full w-full" />
-      {older !== 'idle' && (
-        <div
-          role="status"
-          className="pointer-events-none absolute top-2 left-2 z-10 rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
-        >
-          {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
-        </div>
-      )}
+      <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-sm">
+        <div ref={readout} className="num flex flex-col gap-0.5" />
+        {older !== 'idle' && (
+          <div
+            role="status"
+            className="rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
+          >
+            {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
+          </div>
+        )}
+      </div>
       {notice && <ChartNotice notice={notice} onRetry={() => connection?.retry()} />}
     </div>
   );
