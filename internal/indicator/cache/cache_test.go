@@ -25,6 +25,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
 var (
@@ -379,6 +380,7 @@ type memStore struct {
 	mu       sync.Mutex
 	candles  map[int64]marketdata.Candle
 	coverage []marketdata.Range
+	gaps     []marketdata.Gap // unrecoverable
 }
 
 func (m *memStore) upsert(cs ...marketdata.Candle) { _ = m.UpsertCandles(context.Background(), cs) }
@@ -574,4 +576,35 @@ func joinedDataset(t *testing.T, name string) []marketdata.Candle {
 		all = append(all, c)
 	}
 	return all
+}
+
+func (m *memStore) AddGap(_ context.Context, g marketdata.Gap) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gaps = append(m.gaps, g)
+	return nil
+}
+
+func (m *memStore) UnrecoverableGaps(_ context.Context, _ marketdata.Series, r marketdata.Range) ([]marketdata.Gap, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []marketdata.Gap
+	for _, g := range m.gaps {
+		if g.From < r.To && g.To > r.From {
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) OpenGaps(context.Context, marketdata.Series) ([]marketdata.Gap, error) {
+	return nil, nil
+}
+
+func (m *memStore) PendingGaps(context.Context) ([]marketdata.Gap, error) {
+	return nil, nil
+}
+
+func (m *memStore) SetGapStatus(context.Context, id.ID, marketdata.GapStatus, int64) error {
+	return nil
 }

@@ -84,6 +84,9 @@ const (
 	CapabilityExtendedHours    Capability = "extended_hours"
 	CapabilityCorporateActions Capability = "corporate_actions"
 	CapabilityBulkHistory      Capability = "bulk_history"
+	// CapabilityEveryPeriod is a source with a bar for every period, with or
+	// without trades, so a period it has no bar for is an outage.
+	CapabilityEveryPeriod Capability = "every_period"
 )
 
 // Limits are a source's documented budgets. Zero means no limit.
