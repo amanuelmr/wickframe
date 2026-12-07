@@ -127,7 +127,7 @@ const time = (i: number) => start + i * 60_000;
 const index = (t: number) => Math.floor((t - start) / 60_000);
 
 function source() {
-  const src = { newest: 5000, empty: false, asked: [] as number[] };
+  const src = { newest: 5000, empty: false, fail: false, asked: [] as number[] };
   const page = (url: URL) => {
     const to = Number(url.searchParams.get('to'));
     const limit = Number(url.searchParams.get('limit'));
@@ -154,6 +154,7 @@ function source() {
           indicators: [{ id: 'sma', outputs: [{ id: 'sma' }], pane: 'overlay', levels: [] }],
         });
       if (url.pathname === '/api/v1/candles') src.asked.push(Number(url.searchParams.get('to')));
+      if (src.fail) return new Response('', { status: 502 });
       const { times, ...rest } = page(url);
       if (url.pathname === '/api/v1/candles') {
         const bars = times.map((t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1, rev: 0 }));
@@ -246,5 +247,17 @@ describe('a reload', () => {
     await vi.waitFor(() => expect(src.asked.at(-1)).toBe(0));
     await act(() => Promise.resolve());
     expect(indexes(chart.bars)).toEqual(range(1001, 5000));
+  });
+
+  test('that fails lets the bars shown be paged back', async () => {
+    const src = await scrolledBack();
+    src.fail = true;
+    server({ type: 'backfilled' });
+    await vi.waitFor(() => expect(src.asked.at(-1)).toBe(0));
+    src.fail = false;
+
+    chart.near = true;
+    chart.viewChanged();
+    await vi.waitFor(() => expect(src.asked.at(-1)).toBe(time(1001) - 1));
   });
 });
