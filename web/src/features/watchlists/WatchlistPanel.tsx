@@ -430,6 +430,9 @@ function Row({
         now,
       )
     : null;
+  // Until a live bar arrives, the price is the close of a stored bar.
+  const seeded = summary?.seed && lastTrade(summary.t ?? 0, summary.seed);
+  const note = why && why !== 'stale' ? staleLabels[why] : seeded || (why && staleLabels[why]);
   const move = c !== undefined && o !== null ? c - o : undefined;
   return (
     <button
@@ -439,19 +442,19 @@ function Row({
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       onKeyDown={onKeyDown}
       aria-current={current || undefined}
-      title={why ? staleLabels[why] : undefined}
-      className={`grid flex-1 grid-cols-[1fr_auto] gap-x-2 px-2 py-1 text-left tabular-nums hover:bg-surface-raised aria-[current=true]:bg-surface-raised aria-[current=true]:shadow-[inset_2px_0_0_var(--accent)] ${why || !configured ? 'text-muted-foreground' : ''}`}
+      title={note || undefined}
+      className={`grid flex-1 grid-cols-[1fr_auto] gap-x-2 px-2 py-1 text-left tabular-nums hover:bg-surface-raised aria-[current=true]:bg-surface-raised aria-[current=true]:shadow-[inset_2px_0_0_var(--accent)] ${note || !configured ? 'text-muted-foreground' : ''}`}
       {...drag}
     >
       <span className="truncate font-medium">{info?.display ?? symbol}</span>
       <span className="text-right">{c !== undefined ? formatPrice(c, decimals) : '—'}</span>
       <span className="truncate text-xs text-muted-foreground">
         {configured ? instrument.slice(0, instrument.indexOf(':')) : 'source not configured'}
-        {why && <span className="sr-only">, {staleLabels[why]}</span>}
+        {note && <span className="sr-only">, {note}</span>}
       </span>
       <span
         title="Change since 00:00 UTC"
-        className={`text-right text-xs ${move === undefined || why ? '' : move > 0 ? 'text-up' : move < 0 ? 'text-down' : ''}`}
+        className={`text-right text-xs ${move === undefined || note ? '' : move > 0 ? 'text-up' : move < 0 ? 'text-down' : ''}`}
       >
         {move !== undefined && o
           ? `${formatChange(move, decimals)} ${formatPercent(move / o)}`
@@ -459,4 +462,13 @@ function Row({
       </span>
     </button>
   );
+}
+
+const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+/** When a stored bar's last trade was: its minute for a 1m bar, else before it closed. */
+function lastTrade(t: number, closed: number): string {
+  return closed - t === 60_000
+    ? `Last trade at ${hhmm(t)} UTC`
+    : `Last trade before ${hhmm(closed)} UTC`;
 }

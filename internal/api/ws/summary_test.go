@@ -33,7 +33,21 @@ func summaryConfig() Config {
 	cfg.DayOpen = func(_ context.Context, in marketdata.Instrument, day int64) (float64, bool, error) {
 		return 100, in.ID == 1 && day == today, nil
 	}
+	cfg.Last = func(context.Context, marketdata.Instrument, int64) (marketdata.Candle, bool, error) {
+		return marketdata.Candle{}, false, nil
+	}
 	return cfg
+}
+
+// holdDayOpen makes cfg's day opens wait until the returned function is
+// called, so a test sees the price's summary before the open's.
+func holdDayOpen(cfg *Config) func() {
+	known, dayOpen := make(chan struct{}), cfg.DayOpen
+	cfg.DayOpen = func(ctx context.Context, in marketdata.Instrument, day int64) (float64, bool, error) {
+		<-known
+		return dayOpen(ctx, in, day)
+	}
+	return sync.OnceFunc(func() { close(known) })
 }
 
 func summarySub(sub string, keys ...string) string {
@@ -51,6 +65,7 @@ func many(from, to int) []string {
 
 func TestASummarySendsThePriceAtOnceThenTheDaysOpenAtMostOnceASecond(t *testing.T) {
 	cfg := summaryConfig()
+	release := holdDayOpen(&cfg)
 	url, _ := serveGateway(t, cfg)
 	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today + 120_000, O: 109, H: 110, L: 109, C: 110})
 	c := dial(t, url, Protocol)
@@ -59,6 +74,7 @@ func TestASummarySendsThePriceAtOnceThenTheDaysOpenAtMostOnceASecond(t *testing.
 	expect(t, c, `{"type":"subscribed","sub":"s1","seq":0,"unknown":["x:Y"]}`)
 	expect(t, c, `{"type":"summary","sub":"s1","seq":1,"items":[{"instrument":"fake:DEMO","t":1767225720000,"c":110,"o":null}]}`)
 	first := time.Now()
+	release()
 	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today + 120_000, O: 109, H: 111, L: 109, C: 111})
 	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today + 120_000, O: 109, H: 112, L: 109, C: 112})
 	expect(t, c, `{"type":"summary","sub":"s1","seq":2,"items":[{"instrument":"fake:DEMO","t":1767225720000,"c":112,"o":100}]}`)
@@ -69,16 +85,50 @@ func TestASummarySendsThePriceAtOnceThenTheDaysOpenAtMostOnceASecond(t *testing.
 
 func TestASummaryCarriesTheStreamStateAndForgetsTheOpenOnANewDay(t *testing.T) {
 	cfg := summaryConfig()
+	release := holdDayOpen(&cfg)
 	url, _ := serveGateway(t, cfg)
 	c := dial(t, url, Protocol)
 	write(t, c, summarySub("s1", "fake:DEMO"))
 	expect(t, c, `{"type":"subscribed","sub":"s1","seq":0}`)
 	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today, O: 1, H: 1, L: 1, C: 1})
 	expect(t, c, `{"type":"summary","sub":"s1","seq":1,"items":[{"instrument":"fake:DEMO","t":1767225600000,"c":1,"o":null}]}`)
+	release()
 	expect(t, c, `{"type":"summary","sub":"s1","seq":2,"items":[{"instrument":"fake:DEMO","t":1767225600000,"c":1,"o":100}]}`)
 	cfg.Statuses.Publish(demo, marketdata.StreamDisconnected)
 	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today + day, O: 2, H: 2, L: 2, C: 2})
 	expect(t, c, `{"type":"summary","sub":"s1","seq":3,"items":[{"instrument":"fake:DEMO","t":1767312000000,"c":2,"o":null,"state":"disconnected"}]}`)
+}
+
+func TestASummarySeedsEachPriceFromAStoredBarUntilALiveOneArrives(t *testing.T) {
+	cfg := summaryConfig()
+	cfg.Last = func(_ context.Context, in marketdata.Instrument, since int64) (marketdata.Candle, bool, error) {
+		if time.Since(time.UnixMilli(since)) < 24*time.Hour-time.Minute {
+			t.Errorf("Last since %v, want a day back", time.UnixMilli(since))
+		}
+		return marketdata.Candle{TF: marketdata.TF5m, T: today, C: 50}, in.ID == 1, nil
+	}
+	var mu sync.Mutex
+	var asked []int64
+	dayOpen := cfg.DayOpen
+	cfg.DayOpen = func(ctx context.Context, in marketdata.Instrument, d int64) (float64, bool, error) {
+		mu.Lock()
+		asked = append(asked, d)
+		mu.Unlock()
+		return dayOpen(ctx, in, d)
+	}
+	url, _ := serveGateway(t, cfg)
+	c := dial(t, url, Protocol)
+	write(t, c, summarySub("s1", "fake:DEMO"))
+	expect(t, c, `{"type":"subscribed","sub":"s1","seq":0}`)
+	// Its 5m bar closed at 00:05; the seed's day is long past, so no open.
+	expect(t, c, `{"type":"summary","sub":"s1","seq":1,"items":[{"instrument":"fake:DEMO","t":1767225600000,"c":50,"o":null,"seed":1767225900000}]}`)
+	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today + 600_000, O: 51, H: 51, L: 51, C: 51})
+	expect(t, c, `{"type":"summary","sub":"s1","seq":2,"items":[{"instrument":"fake:DEMO","t":1767226200000,"c":51,"o":100}]}`)
+	mu.Lock()
+	defer mu.Unlock()
+	if now := time.Now().UnixMilli(); len(asked) == 0 || asked[0] != now-now%day {
+		t.Errorf("asked for the opens of %v, the seeded price's first, want today's", asked)
+	}
 }
 
 func TestSummaryLimitsTheInstrumentsASubscriptionAndAConnectionHold(t *testing.T) {

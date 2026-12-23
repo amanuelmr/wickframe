@@ -138,6 +138,7 @@ type rowState struct {
 	t        int64   // newest bar's open time, 0 before one
 	c        float64 // its close
 	day      int64   // the UTC midnight of the newest bar
+	seed     int64   // when the stored bar c came from closed, until a live bar
 	open     *float64
 	state    string
 	changed  bool
@@ -152,6 +153,7 @@ type rowEvent struct {
 	state marketdata.StreamState
 	day   int64
 	open  *float64
+	last  *marketdata.Candle // a stored bar to show until a live one
 }
 
 // summarise sends the rows whose last price, day's open or stream state
@@ -179,6 +181,15 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 		})
 	}
 	states := make([]rowState, len(rows))
+	now := g.cfg.Clock.Now()
+	for i, r := range rows {
+		readers.Go(func() {
+			// A failure leaves the row to its first live bar.
+			if last, ok, err := g.cfg.Last(ctx, r.in, now.Add(-24*time.Hour).UnixMilli()); err == nil && ok {
+				emit(rowEvent{i: i, last: &last})
+			}
+		})
+	}
 	var flush <-chan time.Time
 	var sent time.Time
 	seq := int64(1)
@@ -193,10 +204,18 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 				if e.u.T < s.t {
 					continue
 				}
-				s.t, s.c = e.u.T, e.u.C
+				s.t, s.c, s.seed = e.u.T, e.u.C, 0
 				if d := e.u.T - e.u.T%day; d != s.day {
-					s.day, s.open = d, nil
+					s.day, s.open, s.failedAt = d, nil, time.Time{}
 				}
+			case e.last != nil:
+				if s.t != 0 {
+					continue
+				}
+				length, _ := marketdata.BarLength(e.last.TF)
+				s.t, s.c, s.seed = e.last.T, e.last.C, e.last.T+length.Milliseconds()
+				// A bar from before today has no part in today's change.
+				s.day = max(s.t-s.t%day, now.UnixMilli()-now.UnixMilli()%day)
 			case e.state != "":
 				s.state = string(e.state)
 			default:
@@ -235,7 +254,7 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 					continue
 				}
 				s.changed = false
-				items = append(items, summaryItem{Instrument: rows[i].in.Key(), T: s.t, C: s.c, O: s.open, State: s.state})
+				items = append(items, summaryItem{Instrument: rows[i].in.Key(), T: s.t, C: s.c, O: s.open, State: s.state, Seed: s.seed})
 			}
 			if send(summaryMessage{"summary", sub, seq, items}) != nil {
 				return nil
@@ -278,4 +297,5 @@ type summaryItem struct {
 	C          float64  `json:"c,omitzero"`
 	O          *float64 `json:"o"`
 	State      string   `json:"state,omitzero"`
+	Seed       int64    `json:"seed,omitzero"`
 }

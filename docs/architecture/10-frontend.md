@@ -265,7 +265,8 @@ flowchart LR
   explicit sign and the up and down colours. The change is "—" until the server
   knows the day's open. A row is stale by the chart's rules for 1m (§3.1), muted,
   with the reason in its tooltip; a row whose source is not configured says so and
-  is not subscribed.
+  is not subscribed. Until its first live bar a row shows the price of a stored bar
+  (05 `summary` `seed`), muted, with "Last trade at HH:MM UTC" in its tooltip.
 * Only the rows on screen are subscribed, in one `summary` subscription. When
   they change, 250 ms after scrolling settles, the new set is subscribed before
   the old one is unsubscribed, so the instruments both hold keep streaming.
