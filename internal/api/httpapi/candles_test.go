@@ -26,6 +26,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
+	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 // newStore returns a store whose catalogue holds test:X, with storetest bars 0
@@ -77,6 +78,7 @@ func handler(candles marketdata.CandleRepository, store *sqlite.Store, connector
 		Instruments: store,
 		History:     history,
 		Indicators:  cache.New(indicator.Builtins, candles, history, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), log),
+		Drawings:    workspace.NewService(store, clock.System{}),
 		Log:         log,
 	})
 	return mux

@@ -24,6 +24,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/supervise"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/webui"
+	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 // DefaultAddr is where serve listens unless told otherwise.
@@ -103,7 +104,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	})
 
 	mux := http.NewServeMux()
-	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: infos, Log: log})
+	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: infos, Drawings: workspace.NewService(store, clk), Log: log})
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
 
