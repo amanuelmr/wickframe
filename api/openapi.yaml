@@ -610,7 +610,7 @@ components:
           description: In the order they were added, which sets their colours.
           items:
             $ref: "#/components/schemas/IndicatorInstance"
-          maxItems: 50
+          maxItems: 10
           type: array
         instrument:
           description: Instrument key, such as binance:BTCUSDT.
