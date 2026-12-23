@@ -4,7 +4,6 @@ package sqlite
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,11 +46,9 @@ func TestMigrationPutsDrawingsSavedBeforeLayoutsInOne(t *testing.T) {
 	if len(ls) != 1 || ls[0].Name != "Untitled" || !ls[0].Default || ls[0].Drawings != 8 {
 		t.Fatalf("layouts = %+v, want one default Untitled with all 8 drawings", ls)
 	}
-	var doc struct {
-		Panes []struct{ Instrument string } `json:"panes"`
-	}
-	if err := json.Unmarshal(ls[0].Doc, &doc); err != nil || len(doc.Panes) != 1 || doc.Panes[0].Instrument != "binance:BTCUSDT" {
-		t.Errorf("doc = %s (%v), want it open on binance:BTCUSDT, where the drawing changed last is", ls[0].Doc, err)
+	// Open on binance:BTCUSDT, where the drawing changed last is.
+	if want := `{"panes":[{"indicators":[],"instrument":"binance:BTCUSDT","tf":"1m","type":"candles","volume":true}]}`; string(ls[0].Doc) != want || ls[0].SchemaVersion != 1 {
+		t.Errorf("doc = %s at version %d, want %s at 1", ls[0].Doc, ls[0].SchemaVersion, want)
 	}
 	for instrument, want := range map[string]int{"binance:BTCUSDT": 7, "binance:ETHUSDT": 1} {
 		ds, err := s.Drawings(t.Context(), identity.PersonalOwner, ls[0].ID, instrument)

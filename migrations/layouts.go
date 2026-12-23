@@ -5,6 +5,7 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/amanuelmr/wickframe/internal/platform/id"
-	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 // Go migrations, registered by both stores, so every migration number still
@@ -74,12 +74,14 @@ func layoutsForDrawings(postgres bool) *goose.Migration {
 			isDefault = true
 		}
 		for _, o := range last {
+			// The layout as schema version 1 wrote it, whatever the app writes now.
+			instrument, _ := json.Marshal(o.instrument)
+			doc := `{"panes":[{"indicators":[],"instrument":` + string(instrument) + `,"tf":"1m","type":"candles","volume":true}]}`
 			layout := id.New(now)
 			if _, err := tx.ExecContext(ctx, q(`
 				INSERT INTO layouts (id, owner_id, name, name_key, doc, schema_version, is_default, version, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
-				key(layout), o.owner, workspace.FirstName, workspace.NameKey(workspace.FirstName),
-				string(workspace.FirstDoc(o.instrument)), workspace.DocVersion, isDefault, now.UnixMilli(), now.UnixMilli(),
+				key(layout), o.owner, "Untitled", "untitled", doc, 1, isDefault, now.UnixMilli(), now.UnixMilli(),
 			); err != nil {
 				return fmt.Errorf("layout for drawings: %w", err)
 			}
