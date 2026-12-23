@@ -44,6 +44,24 @@ test('shows the bar to the tick size, its change from the previous close, and ea
   expect(text(el)[2]).toBe('RSI 1461.23');
 });
 
+test('reads out an indicator in a pane of its own at the top of that pane', () => {
+  const el = document.createElement('div');
+  readoutView(el, indicators)(
+    {
+      bar,
+      indicators: [
+        { key: 'bb', color: '', values: {} },
+        { key: 'rsi', color: '', values: { rsi: 50 }, top: 412 },
+      ],
+    },
+    1,
+  );
+  const [, bb, rsi] = el.children as unknown as HTMLElement[];
+  expect(bb?.className).not.toContain('absolute');
+  expect(rsi?.className).toContain('absolute');
+  expect(rsi?.style.top).toBe('412px');
+});
+
 test('shows dashes with no bar, and keeps each value as wide as its widest yet', () => {
   const el = document.createElement('div');
   const show = readoutView(el, []);

@@ -74,8 +74,16 @@ export interface Readout {
   gap?: Gap | undefined;
   /** The close of the bar before, if it is shown. */
   previousClose?: number | undefined;
-  /** Each indicator's values for the bar, with its line colour. */
-  indicators: { key: string; color: string; values: Record<string, number | null> }[];
+  /**
+   * Each indicator's values for the bar, with its line colour, and for one in a pane of its
+   * own, that pane's top in CSS pixels from the chart's top.
+   */
+  indicators: {
+    key: string;
+    color: string;
+    values: Record<string, number | null>;
+    top?: number | undefined;
+  }[];
 }
 
 export interface CandleChart {
@@ -365,8 +373,10 @@ export function createCandleChart(
         ? { lineColor: hidden, topColor: hidden, bottomColor: hidden }
         : {};
   let panes = 1;
+  const paneOf = new Map<string, number>();
   for (const [i, ind] of indicators.entries()) {
     const pane = ind.pane === 'separate' ? panes++ : 0;
+    paneOf.set(ind.key, pane);
     const { range } = ind;
     hues.set(ind.key, i);
     const outputs = ind.outputs.map((output) => {
@@ -451,6 +461,9 @@ export function createCandleChart(
               : g.from === hovered,
           );
     if (!bar && !gap) return undefined;
+    // Each pane after the first sits below a separator 1 pixel high.
+    const tops = [0];
+    for (const p of chart.panes()) tops.push((tops.at(-1) as number) + p.getHeight() + 1);
     return {
       bar,
       gap,
@@ -459,10 +472,14 @@ export function createCandleChart(
         key,
         color: hue(hues.get(key) ?? 0),
         values: (bar && shown[indexOfTime(shown, bar.t)]?.values) ?? {},
+        top: paneOf.get(key) ? tops[paneOf.get(key) as number] : undefined,
       })),
     };
   };
   const changed = () => onReadout(readout());
+  // A resize moves the panes below the first.
+  const resized = new ResizeObserver(changed);
+  resized.observe(el);
   chart.subscribeCrosshairMove((param) => {
     hovered = param.time === undefined ? undefined : (param.time as number) * 1000;
     changed();
@@ -636,6 +653,7 @@ export function createCandleChart(
       changed();
     },
     destroy: () => {
+      resized.disconnect();
       unwatch();
       chart.remove();
     },

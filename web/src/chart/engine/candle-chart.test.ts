@@ -49,7 +49,7 @@ const lwc = vi.hoisted(() => {
     removeSeries: (series: { s: Series }) => {
       series.s.removed = true;
     },
-    panes: () => [{ setStretchFactor() {} }],
+    panes: () => [{ setStretchFactor() {}, getHeight: () => 300 }],
     timeScale: () => ({
       // As in 5.3: 10 px a slot, whole indexes only, 0 for a fractional one, and
       // a coordinate rounded up to a whole index.
@@ -76,6 +76,14 @@ vi.mock('lightweight-charts', () => ({
   HistogramSeries: 'Histogram',
   ColorType: { Solid: 'solid' },
 }));
+// jsdom has none.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 
 describe('chartTheme', () => {
   afterEach(() => document.documentElement.removeAttribute('style'));
