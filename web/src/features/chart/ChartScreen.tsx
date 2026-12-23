@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { type GetCandlesTf, useListSources } from '../../api/generated/wickframe';
+import { useSetting } from '../../lib/settings';
 import { Indicators } from '../indicators';
+import { WatchlistPanel } from '../watchlists/WatchlistPanel';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
 import { SymbolSearch } from './SymbolSearch';
@@ -31,77 +33,110 @@ export function ChartScreen({
   const slug = symbol.slice(0, symbol.indexOf(':'));
   const sources = useListSources().data?.items;
   const missing = sources !== undefined && !sources.some((s) => s.slug === slug);
+  const [panel, setPanel] = useSetting('wickframe.watchlistPanel', 'closed');
+  const open = panel === 'open';
+  useEffect(() => {
+    const toggle = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'w' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+        return;
+      // A drawing tool being placed takes the keyboard.
+      if (document.querySelector('[aria-label="Drawing tools"] [aria-pressed="true"]')) return;
+      e.preventDefault();
+      setPanel(open ? 'closed' : 'open');
+    };
+    window.addEventListener('keydown', toggle);
+    return () => window.removeEventListener('keydown', toggle);
+  }, [open, setPanel]);
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {menu}
-        <SymbolSearch onSelect={(key) => onChange({ ...search, symbol: key })} />
-        <span className="font-medium">{symbol}</span>
-        <select
-          aria-label="Timeframe"
-          value={tf}
-          onChange={(e) => onChange({ ...search, tf: e.target.value as GetCandlesTf })}
-          className="rounded border px-2 py-1"
-        >
-          {timeframes.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-        <fieldset className="flex rounded-md border border-border">
-          <legend className="sr-only">Chart type</legend>
-          {chartTypes.map((t) => (
-            <label
-              key={t}
-              className="cursor-pointer px-2 py-1 text-muted-foreground has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-2 has-focus-visible:outline-accent has-focus-visible:outline-offset-2"
-            >
-              <input
-                type="radio"
-                name="chart-type"
-                value={t}
-                checked={type === t}
-                onChange={() => onChange({ ...search, type: t })}
-                className="sr-only"
-              />
-              {typeNames[t]}
-            </label>
-          ))}
-        </fieldset>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={volume}
-            onChange={(e) => onChange({ ...search, volume: e.target.checked ? undefined : false })}
-            className="accent-accent"
-          />
-          Volume
-        </label>
+    <div className="flex gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {menu}
+          <SymbolSearch onSelect={(key) => onChange({ ...search, symbol: key })} />
+          <span className="font-medium">{symbol}</span>
+          <select
+            aria-label="Timeframe"
+            value={tf}
+            onChange={(e) => onChange({ ...search, tf: e.target.value as GetCandlesTf })}
+            className="rounded border px-2 py-1"
+          >
+            {timeframes.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <fieldset className="flex rounded-md border border-border">
+            <legend className="sr-only">Chart type</legend>
+            {chartTypes.map((t) => (
+              <label
+                key={t}
+                className="cursor-pointer px-2 py-1 text-muted-foreground has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-2 has-focus-visible:outline-accent has-focus-visible:outline-offset-2"
+              >
+                <input
+                  type="radio"
+                  name="chart-type"
+                  value={t}
+                  checked={type === t}
+                  onChange={() => onChange({ ...search, type: t })}
+                  className="sr-only"
+                />
+                {typeNames[t]}
+              </label>
+            ))}
+          </fieldset>
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={volume}
+              onChange={(e) =>
+                onChange({ ...search, volume: e.target.checked ? undefined : false })
+              }
+              className="accent-accent"
+            />
+            Volume
+          </label>
+          <button
+            type="button"
+            aria-pressed={open}
+            aria-keyshortcuts="W"
+            title="Watchlist (W)"
+            onClick={() => setPanel(open ? 'closed' : 'open')}
+            className="rounded border border-border px-2 py-1 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+          >
+            Watchlist
+          </button>
+        </div>
+        <Indicators
+          indicators={indicators}
+          onChange={(next) => onChange({ ...search, indicators: next })}
+        />
+        {missing ? (
+          <p role="status" className="rounded-md border border-border px-3 py-2">
+            The source “{slug}” is not configured, so {symbol} cannot be shown. Pick another
+            instrument with the symbol search; the drawings on {symbol} are kept.
+          </p>
+        ) : (
+          <>
+            <LiveChart
+              layout={layout}
+              instrument={symbol}
+              tf={tf}
+              type={type}
+              volume={volume}
+              indicators={indicators}
+              range={range}
+              {...(onView && { onView })}
+              {...(onLoaded && { onLoaded })}
+            />
+            <SourceAttribution instrument={symbol} />
+          </>
+        )}
       </div>
-      <Indicators
-        indicators={indicators}
-        onChange={(next) => onChange({ ...search, indicators: next })}
-      />
-      {missing ? (
-        <p role="status" className="rounded-md border border-border px-3 py-2">
-          The source “{slug}” is not configured, so {symbol} cannot be shown. Pick another
-          instrument with the symbol search; the drawings on {symbol} are kept.
-        </p>
-      ) : (
-        <>
-          <LiveChart
-            layout={layout}
-            instrument={symbol}
-            tf={tf}
-            type={type}
-            volume={volume}
-            indicators={indicators}
-            range={range}
-            {...(onView && { onView })}
-            {...(onLoaded && { onLoaded })}
-          />
-          <SourceAttribution instrument={symbol} />
-        </>
+      {open && (
+        <WatchlistPanel symbol={symbol} onPick={(key) => onChange({ ...search, symbol: key })} />
       )}
     </div>
   );

@@ -36,6 +36,9 @@ What works today:
 - Named layouts: each holds a chart's instrument, timeframe, type, volume,
   indicators, visible range and drawings, and saves itself as you work. Save as,
   rename, delete, and pick the one that opens on start from the menu by the symbol.
+- Watchlists beside the chart (W): instruments from any source in named sections,
+  each with its last price and change since 00:00 UTC. Drag or Alt+Up/Down to
+  reorder; click a row to chart it.
 
 Not built yet: other drawing tools, undo, alerts, accounts and login.
 

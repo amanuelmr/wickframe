@@ -12,6 +12,9 @@ import { parseChartSearch } from './search';
 
 // The chart itself has tests of its own, and needs a socket.
 vi.mock('./LiveChart', () => ({ LiveChart: () => <div>chart</div> }));
+vi.mock('../watchlists/WatchlistPanel', () => ({
+  WatchlistPanel: () => <aside aria-label="Watchlist" />,
+}));
 
 afterEach(() => {
   cleanup();
@@ -95,6 +98,37 @@ test('the toolbar switches the chart type and volume, keeping the rest of the ch
     indicators: rsi,
     volume: false,
   });
+});
+
+test('W and the toolbar button open and close the watchlist, which stays as left', () => {
+  stubAPI({});
+  localStorage.clear();
+  const screenFor = () =>
+    withQueries(
+      <ChartScreen layout="l1" menu={null} symbol="fake:DEMO" tf="1m" onChange={vi.fn()} />,
+    );
+  screenFor();
+  const shown = () => screen.queryByRole('complementary', { name: 'Watchlist' }) !== null;
+  expect(shown()).toBe(false);
+  fireEvent.keyDown(document.body, { key: 'w' });
+  expect(shown()).toBe(true);
+  cleanup();
+  screenFor();
+  expect(shown()).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Watchlist' }));
+  expect(shown()).toBe(false);
+
+  // Not with a modifier, while typing, or while a drawing tool is being placed.
+  fireEvent.keyDown(document.body, { key: 'w', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'W', shiftKey: true });
+  fireEvent.keyDown(screen.getByLabelText('Search symbols'), { key: 'w' });
+  const tools = document.createElement('div');
+  tools.setAttribute('aria-label', 'Drawing tools');
+  tools.innerHTML = '<button aria-pressed="true">Trend line</button>';
+  document.body.append(tools);
+  fireEvent.keyDown(document.body, { key: 'w' });
+  tools.remove();
+  expect(shown()).toBe(false);
 });
 
 test('an instrument whose source is not configured is not charted, and says so', async () => {
