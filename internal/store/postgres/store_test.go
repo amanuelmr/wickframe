@@ -20,6 +20,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/store/postgres"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
+	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 // CI also runs postgres:16-alpine, the oldest supported server.
@@ -93,5 +94,8 @@ func TestContract(t *testing.T) {
 	})
 	t.Run("gaps", func(t *testing.T) {
 		storetest.TestGaps(t, func(t *testing.T) marketdata.GapRepository { return newStore(t) })
+	})
+	t.Run("drawings", func(t *testing.T) {
+		storetest.TestDrawings(t, func(t *testing.T) workspace.DrawingRepository { return newStore(t) })
 	})
 }
