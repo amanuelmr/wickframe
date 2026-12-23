@@ -193,6 +193,7 @@ export function shapes(
     case 'fib_retracement': {
       const [from, to] = d.anchors as [Anchor, Anchor];
       const out: Shape[] = [];
+      const labels: (Shape & { kind: 'label' })[] = [];
       for (const level of d.style.levels ?? fibLevels) {
         // Level 0 is at the second anchor and 1 at the first, as measured back from the move.
         const p = to.p + (from.p - to.p) * level;
@@ -202,11 +203,18 @@ export function shapes(
         const seg = line({ x: left, y }, { x: Math.max(a.x, b.x), y }, w, h);
         out.push(...seg);
         if (seg.length > 0)
-          out.push({
+          labels.push({
             kind: 'label',
             at: { x: clamp(left, 0, w), y: y - labelHeight },
             text: `${level} (${view.formatPrice(p)})`,
           });
+      }
+      // Levels closer than a label's height keep only the upper label, so none overlap.
+      let free = Number.NEGATIVE_INFINITY;
+      for (const l of labels.sort((x, y) => x.at.y - y.at.y)) {
+        if (l.at.y < free) continue;
+        out.push(l);
+        free = l.at.y + labelHeight;
       }
       return out;
     }

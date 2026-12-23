@@ -301,4 +301,21 @@ describe('anchors outside the loaded bars', () => {
     }).flatMap((s) => (s.kind === 'label' ? [s.text] : []));
     expect(labels).toEqual(['0 (900.00)', '0.5 (850.00)', '1 (800.00)']);
   });
+
+  test('levels closer than a label keep their lines but only the upper label', () => {
+    const drawn = shapes(view(), {
+      tool: 'fib_retracement',
+      anchors: [
+        { t: 2 * H, p: 800 },
+        { t: 6 * H, p: 900 },
+      ],
+      style: { color: 'ink', width: 1, dash: false, levels: [0.01, 0, 0.5, 1] },
+    });
+    expect(drawn.filter((s) => s.kind === 'line')).toHaveLength(4);
+    expect(drawn.flatMap((s) => (s.kind === 'label' ? [s.text] : []))).toEqual([
+      '0 (900.00)',
+      '0.5 (850.00)',
+      '1 (800.00)',
+    ]);
+  });
 });
