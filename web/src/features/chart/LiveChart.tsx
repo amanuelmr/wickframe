@@ -288,8 +288,8 @@ export function LiveChart({
         const v = chart.view();
         const last = chart.bars().at(-1)?.t;
         const at = v && last !== undefined && v.to < last ? v : undefined;
-        if (JSON.stringify(at) === reported) return;
-        reported = JSON.stringify(at);
+        if (JSON.stringify(at ?? null) === reported) return;
+        reported = JSON.stringify(at ?? null);
         view.current.onView?.(at);
       }, viewSettleMs);
     });
@@ -343,7 +343,7 @@ export function LiveChart({
         if (reported === undefined) {
           const { range, onLoaded } = view.current;
           if (range) chart.setView(range);
-          reported = JSON.stringify(range);
+          reported = JSON.stringify(range ?? null);
           onLoaded?.();
         }
         return chart.bars().map((b) => ({ t: b.t, rev: b.rev ?? 0 }));
