@@ -59,7 +59,7 @@ check in CI):
 
 | State | Lives in | Why |
 |---|---|---|
-| Chart state that belongs in the URL: layout ID, active instrument, timeframe, indicators (until layouts hold them: a JSON list of `{id, params}`) | **Router search params** (typed) | Shareable, bookmarkable, back/forward works |
+| Chart state that belongs in the URL: layout ID, active instrument, timeframe, chart type, volume, indicators (a JSON list of `{id, params}`) | **Router search params** (typed) | Shareable, bookmarkable, back/forward works |
 | Server data: layouts, alerts, watchlists, descriptors, instrument search | **TanStack Query** cache | Caching, retries, invalidation, optimistic updates |
 | Live market data: candles, indicator values | **Chart core buffers** (outside React) | Ticks must not cause React renders |
 | Low-rate live summaries: last price per watchlist row, connection status | **Zustand vanilla store**, updated at most once per animation frame | Cheap selective subscriptions |
@@ -207,6 +207,9 @@ flowchart LR
   is edited (and sent again) or deleted; deleting one never stored sends nothing. A
   failed save is retried after 5 s, doubling to at most a minute.
   Undo and redo are not built yet.
+* Drawings belong to a layout, and within it to an instrument: one store per
+  (layout, instrument), so they carry over a change of timeframe. Save as copies
+  them with the layout.
 * Serialised format: `{tool, anchors: [{t, p}], style, text, v: <tool schema
   version>}`. It is engine-independent (ADR-0005).
 
@@ -214,13 +217,38 @@ flowchart LR
 
 | Route | Screen |
 |---|---|
-| `/` | Redirect to the last layout, or the onboarding chart |
-| `/chart/$layoutId?symbol=&tf=` | Main charting workspace |
+| `/` | Redirect to the default layout, carrying a link's `?symbol=&tf=…` |
+| `/chart/$layoutId?symbol=&tf=` | Main charting workspace: a layout's chart, or with `symbol` the chart the URL names, in that layout |
 | `/alerts` · `/alerts/$id` | Alert list and editor, history |
 | `/watchlists` | Watchlist management (also a chart side panel) |
 | `/settings/*` | Data sources, notification channels, account, API tokens, appearance |
 | `/admin/*` | Users, system status (server mode, admin role) |
 | `/login` | Server mode authentication |
+
+### 5.1 Layouts
+
+* The URL is the chart shown; the layout is what is saved. Without `symbol` the
+  route shows the layout's chart and writes it into the URL; with it, the URL's
+  chart goes into the layout, but only once the chart has loaded or the user changes
+  it, so a link to a chart that cannot be shown does not replace the layout's.
+* Changes are saved by the layout's store in debounced `PATCH`es with `If-Match`
+  (09 §5). On `412` the user's changes, the fields that differ from the version they
+  were made to, are applied on top of the layout the `412` returns, and the chart
+  says so, as drawings do on `409`. A change to the visible range alone goes on top
+  without a notice: the last pan wins. The range is reported 2 s after a pan or zoom
+  settles, and is left out at the newest bar so the chart follows new bars. A change
+  refused as invalid is kept back until the next change, and a failed save is
+  retried after 5 s, doubling to at most a minute.
+* The menu by the symbol shows the layout's name, marked while changes are not
+  acknowledged (pending, in flight, failed or refused), with "Saving…", "Saved" or
+  "Not saved". It opens the other layouts, and saves, saves as, renames, makes the
+  default and deletes, the last after a confirm that counts the drawings. One store
+  per layout keeps unsaved changes across a switch to another.
+* A layout whose instrument's source is not configured shows a notice and the
+  symbol search instead of a chart; its drawings stay stored.
+* Style per indicator (colour, width, visibility) is not in a layout yet: v2 of the
+  doc adds an optional `style` to each indicator, which v1 layouts take as the
+  defaults.
 
 ## 6. Design system, accessibility, i18n
 
