@@ -80,6 +80,7 @@ the last closed bar, or it has the same `t` with a lower `rev`.
 |---|---|---|
 | `subscribe` | `sub` (client-chosen subscription id), `channel` (`candles`), `instrument` (`binance:BTCUSDT`), `tf` (`1m`…`1M`), `indicators` (optional list of `{key, id, params}`) | Starts streaming. The server first replies `subscribed`, then sends updates. |
 | `unsubscribe` | `sub` | Stops a subscription. |
+| `subscribe` | `sub`, `channel: "summary"`, `instruments` (1 to 100 instrument keys) | Low-rate summaries of many instruments, for watchlists: each one's last price, the price its UTC day opened at and its stream's state. The server first replies `subscribed`, then sends `summary` messages. |
 | `subscribe` | `sub`, `channel: "status"` | Source and system status updates. |
 | `subscribe` | `sub`, `channel: "alerts"` | The owner's alert firings in real time. |
 | `ping` | — | Application-level ping (for environments that hide WS control frames). |
@@ -87,6 +88,13 @@ the last closed bar, or it has the same `t` with a lower `rev`.
 Limits: at most 200 active subscriptions per connection, and 20 subscribe or
 unsubscribe messages per second (token bucket). Violations → `error` with
 `code: "rate_limited"`.
+
+A summary subscription counts as one of the 200. The distinct instruments that one
+connection's summary subscriptions hold are capped at 300; a subscribe that would
+go over → `error` with `code: "limit_exceeded"`, and nothing changes. To change the
+instruments it summarises, as a watchlist scrolls, the client subscribes the new
+list under a new `sub` before it unsubscribes the old one, so the series both hold
+keep streaming.
 
 Each entry of `indicators` names an indicator of the catalogue (`id`) with its
 `params` (defaults where left out), under a `key` unique in the subscription
@@ -100,8 +108,9 @@ subscription is not made.
 | `type` | Fields | Description |
 |---|---|---|
 | `welcome` | `protocol`, `serverVersion`, `sessionId`, `limits` | First message after connect. |
-| `subscribed` | `sub`, `seq: 0`, `lastClosedT` | Acknowledges a subscription. **History is not sent over WS**; the client fetches it over REST up to `lastClosedT`, then applies WS updates (see §3). `lastClosedT` is the open time of the bar before the forming one by the server's clock, or of the newest stored bar if the instrument's source is not enabled, so the history includes bars the store lacks, such as those missed while the server was stopped. |
+| `subscribed` | `sub`, `seq: 0`, `lastClosedT` (candles), `unknown` (summary: the listed keys the server does not know, which it leaves out, absent when none) | Acknowledges a subscription. **History is not sent over WS**; the client fetches it over REST up to `lastClosedT`, then applies WS updates (see §3). `lastClosedT` is the open time of the bar before the forming one by the server's clock, or of the newest stored bar if the instrument's source is not enabled, so the history includes bars the store lacks, such as those missed while the server was stopped. |
 | `candle` | `sub`, `seq`, `t`, `o`, `h`, `l`, `c`, `v`, `state` (`forming` or `closed`), `rev` | Candle update. |
+| `summary` | `sub`, `seq`, `items`: `[{instrument, t, c, o, state}]` | The instruments of a summary subscription that changed since its last `summary`, at most one message a second, the first at once. `t` and `c` are the open time and close of the instrument's newest 1m bar, absent before one. `o` is the open of its first 1m bar at or after 00:00 UTC of `t`'s day, and `null` until the server knows it, which it reads from the store where its coverage reaches and from the source otherwise; on a new day it is `null` again until that day's first bar has closed. `state` is its stream's state, as in `status`, once it has had one. Each item holds all the server knows of the instrument, so a client replaces its row with it. The server holds each instrument's 1m series for the subscription, the one a 1m chart streams too. |
 | `indicator` | `sub`, `seq`, `key`, `t`, `values` (`{output: number or null}`), `state` | Indicator values for the same bar, one message per listed indicator, sent right after the related `candle`. `null` is a warm-up or otherwise invalid value. A forming bar's values include every closed bar before it. After a correction `candle`, the message carries the corrected bar's values, which the client applies like the candle; the correction changes the values of the bars after it too, so the client reloads the indicator series. An indicator whose series lacks the bar sends no message. |
 | `status` | `sub`, `source`, `state` (`connected`, `degraded`, `delayed`, `disconnected`), `detail` | Source status. On a candles subscription, the state of its series' stream: `connected`, or `disconnected` while the source is reconnected. The current state comes first, once the stream has had one, then each change. The `status` channel is not served yet. |
 | `alert` | `sub`, `event` | Alert firing (owner only). |
