@@ -136,6 +136,25 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	return h.page(ctx, in, tf, r, r.From, limit)
 }
 
+// DayOpen returns the open of an instrument's first 1m bar at or after day, a
+// UTC midnight: the price its day opened at. It reads the store where its
+// coverage reaches and the source otherwise, as Candles does, and reports false
+// while the day has no closed bar.
+func (h *History) DayOpen(ctx context.Context, in Instrument, day int64) (float64, bool, error) {
+	// A series that trades every minute has the bar in the first minute; a
+	// sparse one is looked for further on.
+	for _, minutes := range []int64{1, 60, 1440} {
+		p, err := h.Candles(ctx, in, TF1m, Range{From: day, To: day + minutes*60_000}, int(minutes))
+		if err != nil {
+			return 0, false, err
+		}
+		if len(p.Candles) > 0 {
+			return p.Candles[0].O, true, nil
+		}
+	}
+	return 0, false, nil
+}
+
 // LastClosedT returns the open time of an instrument's newest closed bar: for
 // a source history loads from, the bar before the forming one, which a load
 // fetches if the store lacks it, as after the server was stopped; otherwise

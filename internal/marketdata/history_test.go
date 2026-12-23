@@ -592,3 +592,50 @@ func TestHistoryMarksStoredBarsOlderThanTheSourcesDepthCutOffFromTheRest(t *test
 		t.Errorf("unrecoverable gaps (-want +got):\n%s", diff)
 	}
 }
+
+func TestHistoryDayOpenReadsTheStoreWhereItCoversTheDaysFirstMinute(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	day := listT
+	if err := store.UpsertCandles(t.Context(), []marketdata.Candle{{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: day, O: 42, H: 42, L: 42, C: 42}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddCoverage(t.Context(), marketdata.Series{InstrumentID: aaa.ID, TF: marketdata.TF1m}, marketdata.Range{From: day, To: day + minute}); err != nil {
+		t.Fatal(err)
+	}
+	open, ok, err := h.DayOpen(t.Context(), aaa, day)
+	if err != nil || !ok || open != 42 {
+		t.Errorf("DayOpen = %v, %v, %v, want 42 from the store", open, ok, err)
+	}
+	if len(src.requests) != 0 {
+		t.Errorf("asked the source for %v, want nothing", src.requests)
+	}
+}
+
+func TestHistoryDayOpenAsksTheSourceOnceAndLooksPastQuietMinutes(t *testing.T) {
+	store, src := newMemStore(), &source{quiet: []int64{0, 1, 2}}
+	h := newHistory(store, src)
+	for range 2 {
+		open, ok, err := h.DayOpen(t.Context(), aaa, listT)
+		if err != nil || !ok || open != 1 {
+			t.Fatalf("DayOpen = %v, %v, %v, want the open of minute 3", open, ok, err)
+		}
+	}
+	got, err := store.Candles(t.Context(), marketdata.CandleRange{InstrumentID: aaa.ID, TF: marketdata.TF1m, From: listT, To: listT + 60*minute, Limit: 100})
+	if err != nil || len(got) == 0 || got[0].T != listT+3*minute {
+		t.Errorf("stored from %v, %v, want minute 3 first", got, err)
+	}
+	if diff := cmp.Diff([]marketdata.Range{{From: listT, To: listT + minute}, {From: listT + minute, To: listT + 60*minute}}, src.requests); diff != "" {
+		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+}
+
+func TestHistoryDayOpenIsUnknownBeforeTheDaysFirstBarCloses(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	// The day opening at the forming bar has no closed bar yet.
+	day := listT + 1000*minute
+	if _, ok, err := h.DayOpen(t.Context(), aaa, day); ok || err != nil {
+		t.Errorf("DayOpen = %v, %v, want unknown", ok, err)
+	}
+}
