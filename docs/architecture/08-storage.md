@@ -28,13 +28,21 @@ Types are logical: `uuid` = UUIDv7 (SQLite `BLOB(16)`, PostgreSQL `uuid`); `ms` 
 
 | Table | Columns | Keys |
 |---|---|---|
-| `layouts` | `id uuid`, `owner_id uuid`, `name text`, `doc json`, `schema_version int`, `created_at`, `updated_at`, `version int` (optimistic concurrency) | PK `id`; index `(owner_id, updated_at)` |
-| `drawings` | `id uuid`, `layout_id uuid NULL` (unset until layouts exist), `owner_id uuid`, `instrument_key text`, `tool text`, `anchors json`, `style json`, `text text`, `v int` (anchors and style schema version), `z int`, `locked bool`, `hidden bool`, `updated_at`, `version int` | PK `id`; index `(layout_id)`, `(owner_id, instrument_key)` |
+| `layouts` | `id uuid`, `owner_id uuid`, `name text`, `name_key text` (the name in lower case), `doc json`, `schema_version int`, `is_default bool`, `created_at`, `updated_at`, `version int` (optimistic concurrency) | PK `id`; UNIQUE `(owner_id, name_key)`; UNIQUE `(owner_id)` where `is_default`; index `(owner_id, updated_at)` |
+| `drawings` | `id uuid`, `layout_id uuid` (NULL only for drawings saved before layouts, which migration 6 moves into one), `owner_id uuid`, `instrument_key text`, `tool text`, `anchors json`, `style json`, `text text`, `v int` (anchors and style schema version), `z int`, `locked bool`, `hidden bool`, `updated_at`, `version int` | PK `id`; index `(layout_id, instrument_key)` |
 | `watchlists`, `watchlist_items` | ordered items with `position` (fractional index text) | PK; UNIQUE `(watchlist_id, section, instrument_key)` |
 | `preferences` | `owner_id uuid`, `doc json`, `updated_at` | PK `owner_id` |
 
 Until accounts exist, `owner_id` is a fixed UUID for the single implicit owner of
 personal mode (03 §5); the users table will seed that row.
+
+A layout's `doc` is `{panes: [{instrument, tf, type, volume, indicators: [{id,
+params}], range?: {from, to}}]}` with one pane until grids exist; `range` is the
+visible time range, absent to follow the newest bars. Its schema version is
+`schema_version`, and a server reading a newer one refuses it rather than guess. An
+owner always has a layout: the first read makes "Untitled", on the first configured
+source's first instrument (fake:DEMO when the fake source is on), as the default.
+Theme and colours are preferences, not part of a layout.
 
 ### 1.3 Alerts and notifications
 
@@ -117,6 +125,10 @@ Coverage ranges are trimmed accordingly.
   minor version.
 * Large data migrations run as resumable background jobs, not inside the startup
   migration.
+* A migration that needs code is a Go migration in `migrations/`, registered for
+  both dialects under one number with no SQL file. Migration 6 is one: it moves
+  each owner's drawings saved before layouts into a new default "Untitled" layout on
+  the instrument of the most recently changed one.
 * CI tests: migrate an empty DB; migrate a DB seeded at the **previous release's**
   schema (fixture snapshot) to head; run `storetest` on both dialects.
 
@@ -124,8 +136,9 @@ Coverage ranges are trimmed accordingly.
 
 * Each service method is one unit of work: `repo.WithTx(ctx, func(tx) error)`.
 * Optimistic concurrency on user documents (`layouts`, `drawings`, `alerts`)
-  through a `version` column. A conflicting update returns HTTP `409` with the
-  current version (see [API](09-api.md#5-concurrency-and-idempotency)).
+  through a `version` column. A conflicting change of a layout returns HTTP `412`
+  with the layout as stored, and a conflicting drawing batch `409` with the drawings
+  as stored (see [API](09-api.md#5-concurrency-and-idempotency)).
 * SQLite: one writer connection (serialised writes, no `SQLITE_BUSY` storms), plus
   N reader connections in WAL mode; `busy_timeout = 5000`; `foreign_keys = ON`.
 * PostgreSQL: `pgxpool` (default max connections = 4 × GOMAXPROCS, capped at 32);

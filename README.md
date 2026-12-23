@@ -33,8 +33,11 @@ What works today:
   retracements and text labels. They can be moved, restyled, locked, hidden and
   deleted, and are saved on the server, anchored to time and price, so they stay put
   across reloads and timeframes.
+- Named layouts: each holds a chart's instrument, timeframe, type, volume,
+  indicators, visible range and drawings, and saves itself as you work. Save as,
+  rename, delete, and pick the one that opens on start from the menu by the symbol.
 
-Not built yet: other drawing tools, undo, saved layouts, alerts, accounts and login.
+Not built yet: other drawing tools, undo, alerts, accounts and login.
 
 ## Why Wickframe?
 
