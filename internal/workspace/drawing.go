@@ -114,18 +114,20 @@ type DrawingRepository interface {
 type Repository interface {
 	LayoutRepository
 	DrawingRepository
+	WatchlistRepository
 }
 
-// Service implements the layout and drawing use cases.
+// Service implements the layout, drawing and watchlist use cases.
 type Service struct {
-	repo    DrawingRepository
-	layouts LayoutRepository
-	clock   clock.Clock
+	repo       DrawingRepository
+	layouts    LayoutRepository
+	watchlists WatchlistRepository
+	clock      clock.Clock
 }
 
 // NewService returns a Service.
 func NewService(repo Repository, clk clock.Clock) *Service {
-	return &Service{repo: repo, layouts: repo, clock: clk}
+	return &Service{repo: repo, layouts: repo, watchlists: repo, clock: clk}
 }
 
 // Drawings returns the drawings of an owner's layout on an instrument.

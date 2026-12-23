@@ -86,3 +86,20 @@ type Layout struct {
 	CreatedAt     int64
 	UpdatedAt     int64
 }
+
+type Watchlist struct {
+	ID        pgtype.UUID
+	OwnerID   pgtype.UUID
+	Name      string
+	NameKey   string
+	Version   int32
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type WatchlistItem struct {
+	WatchlistID   pgtype.UUID
+	Position      int32
+	Section       string
+	InstrumentKey *string
+}

@@ -30,8 +30,13 @@ Types are logical: `uuid` = UUIDv7 (SQLite `BLOB(16)`, PostgreSQL `uuid`); `ms` 
 |---|---|---|
 | `layouts` | `id uuid`, `owner_id uuid`, `name text`, `name_key text` (the name in lower case), `doc json`, `schema_version int`, `is_default bool`, `created_at`, `updated_at`, `version int` (optimistic concurrency) | PK `id`; UNIQUE `(owner_id, name_key)`; UNIQUE `(owner_id)` where `is_default`; index `(owner_id, updated_at)` |
 | `drawings` | `id uuid`, `layout_id uuid` (NULL only for drawings saved before layouts, which migration 6 moves into one), `owner_id uuid`, `instrument_key text`, `tool text`, `anchors json`, `style json`, `text text`, `v int` (anchors and style schema version), `z int`, `locked bool`, `hidden bool`, `updated_at`, `version int` | PK `id`; index `(layout_id, instrument_key)` |
-| `watchlists`, `watchlist_items` | ordered items with `position` (fractional index text) | PK; UNIQUE `(watchlist_id, section, instrument_key)` |
+| `watchlists` | `id uuid`, `owner_id uuid`, `name text`, `name_key text`, `created_at`, `updated_at`, `version int` | PK `id`; UNIQUE `(owner_id, name_key)` |
+| `watchlist_items` | `watchlist_id uuid`, `position int`, `section text` (`''` above the first header), `instrument_key text` (NULL for a section's header row) | PK `(watchlist_id, position)`; UNIQUE `(watchlist_id, section, instrument_key)` |
 | `preferences` | `owner_id uuid`, `doc json`, `updated_at` | PK `owner_id` |
+
+`PUT /watchlists/{id}/items` replaces a watchlist's rows as a whole, so `position` is
+the row's index. A per-row `PATCH`, if it comes, can move to fractional indexes with a
+migration.
 
 Until accounts exist, `owner_id` is a fixed UUID for the single implicit owner of
 personal mode (03 §5); the users table will seed that row.
