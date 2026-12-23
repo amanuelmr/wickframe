@@ -440,7 +440,7 @@ function Row({
       onKeyDown={onKeyDown}
       aria-current={current || undefined}
       title={why ? staleLabels[why] : undefined}
-      className={`grid flex-1 grid-cols-[1fr_auto] gap-x-2 px-2 py-1 text-left tabular-nums hover:bg-accent/40 aria-[current=true]:bg-accent/60 ${why || !configured ? 'text-muted-foreground' : ''}`}
+      className={`grid flex-1 grid-cols-[1fr_auto] gap-x-2 px-2 py-1 text-left tabular-nums hover:bg-surface-raised aria-[current=true]:bg-surface-raised aria-[current=true]:shadow-[inset_2px_0_0_var(--accent)] ${why || !configured ? 'text-muted-foreground' : ''}`}
       {...drag}
     >
       <span className="truncate font-medium">{info?.display ?? symbol}</span>
