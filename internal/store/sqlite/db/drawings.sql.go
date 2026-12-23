@@ -11,17 +11,24 @@ import (
 
 const deleteDrawing = `-- name: DeleteDrawing :execrows
 DELETE FROM drawings
-WHERE id = ?1 AND owner_id = ?2 AND version = ?3
+WHERE id = ?1 AND owner_id = ?2 AND instrument_key = ?3
+    AND version = ?4
 `
 
 type DeleteDrawingParams struct {
-	ID       []byte
-	OwnerID  []byte
-	Expected int64
+	ID            []byte
+	OwnerID       []byte
+	InstrumentKey string
+	Expected      int64
 }
 
 func (q *Queries) DeleteDrawing(ctx context.Context, arg DeleteDrawingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteDrawing, arg.ID, arg.OwnerID, arg.Expected)
+	result, err := q.db.ExecContext(ctx, deleteDrawing,
+		arg.ID,
+		arg.OwnerID,
+		arg.InstrumentKey,
+		arg.Expected,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -143,14 +150,14 @@ func (q *Queries) ListDrawings(ctx context.Context, arg ListDrawingsParams) ([]L
 
 const updateDrawing = `-- name: UpdateDrawing :execrows
 UPDATE drawings
-SET instrument_key = ?1, tool = ?2, anchors = ?3, style = ?4,
-    text = ?5, v = ?6, z = ?7, locked = ?8, hidden = ?9,
-    version = ?10, updated_at = ?11
-WHERE id = ?12 AND owner_id = ?13 AND version = ?14
+SET tool = ?1, anchors = ?2, style = ?3,
+    text = ?4, v = ?5, z = ?6, locked = ?7, hidden = ?8,
+    version = ?9, updated_at = ?10
+WHERE id = ?11 AND owner_id = ?12 AND instrument_key = ?13
+    AND version = ?14
 `
 
 type UpdateDrawingParams struct {
-	InstrumentKey string
 	Tool          string
 	Anchors       string
 	Style         string
@@ -163,12 +170,12 @@ type UpdateDrawingParams struct {
 	UpdatedAt     int64
 	ID            []byte
 	OwnerID       []byte
+	InstrumentKey string
 	Expected      int64
 }
 
 func (q *Queries) UpdateDrawing(ctx context.Context, arg UpdateDrawingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateDrawing,
-		arg.InstrumentKey,
 		arg.Tool,
 		arg.Anchors,
 		arg.Style,
@@ -181,6 +188,7 @@ func (q *Queries) UpdateDrawing(ctx context.Context, arg UpdateDrawingParams) (i
 		arg.UpdatedAt,
 		arg.ID,
 		arg.OwnerID,
+		arg.InstrumentKey,
 		arg.Expected,
 	)
 	if err != nil {

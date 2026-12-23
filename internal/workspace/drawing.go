@@ -140,13 +140,13 @@ func (s *Service) Apply(ctx context.Context, owner id.ID, instrument string, cha
 	now := s.clock.Now().UnixMilli()
 	for i := range changes {
 		c := &changes[i]
+		c.Drawing.Instrument = instrument
 		if c.Delete {
 			continue
 		}
 		if err := validate(c.Drawing, fmt.Sprintf("body.upserts[%d]", i)); err != nil {
 			return nil, err
 		}
-		c.Drawing.Instrument = instrument
 		c.Drawing.Version = c.Version + 1
 		c.Drawing.UpdatedAt = now
 	}
