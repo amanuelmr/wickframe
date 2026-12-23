@@ -3,6 +3,7 @@
 package marketdata
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -157,6 +158,9 @@ func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range
 	if err != nil {
 		return Page{}, fmt.Errorf("history %s: %w", in.Key(), err)
 	}
+	if err := h.dropFilled(ctx, Series{InstrumentID: in.ID, TF: tf}, cs); err != nil {
+		return Page{}, err
+	}
 	// A page holds every bar the source has in its span, so a period missing
 	// from a source with a bar for every period is one the source lacks.
 	if c := h.connectors[in.Source]; c != nil && slices.Contains(c.Info().Capabilities, CapabilityEveryPeriod) {
@@ -289,6 +293,29 @@ func (h *History) markMissing(ctx context.Context, s Series, ranges []Range) err
 		now := h.clk.Now()
 		gap := Gap{ID: id.New(now), Series: s, Range: r, Reason: GapSourceMissing, Status: GapUnrecoverable, UpdatedAt: now.UnixMilli()}
 		if err := h.store.AddGap(ctx, gap); err != nil {
+			return fmt.Errorf("history %d/%d: %w", s.InstrumentID, s.TF, err)
+		}
+	}
+	return nil
+}
+
+// dropFilled drops the unrecoverable gaps that hold one of cs, as when a
+// source served a just-closed bar late. A source with a bar for every period
+// then has its remaining holes marked again.
+func (h *History) dropFilled(ctx context.Context, s Series, cs []Candle) error {
+	if len(cs) == 0 {
+		return nil
+	}
+	gaps, err := h.store.UnrecoverableGaps(ctx, s, Range{From: cs[0].T, To: cs[len(cs)-1].T + 1})
+	if err != nil {
+		return fmt.Errorf("history %d/%d: %w", s.InstrumentID, s.TF, err)
+	}
+	for _, g := range gaps {
+		i, _ := slices.BinarySearchFunc(cs, g.From, func(c Candle, t int64) int { return cmp.Compare(c.T, t) })
+		if i == len(cs) || cs[i].T >= g.To {
+			continue
+		}
+		if err := h.store.SetGapStatus(ctx, g.ID, GapBackfilled, h.clk.Now().UnixMilli()); err != nil {
 			return fmt.Errorf("history %d/%d: %w", s.InstrumentID, s.TF, err)
 		}
 	}

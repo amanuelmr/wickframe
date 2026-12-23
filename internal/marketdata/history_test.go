@@ -534,6 +534,32 @@ func TestHistoryMarksAnOutageOfASourceWithABarForEveryPeriod(t *testing.T) {
 	}
 }
 
+func TestHistoryTrimsAnUnrecoverableGapWhenABarIsLaterStoredInIt(t *testing.T) {
+	store, src := newMemStore(), &source{quiet: []int64{993, 994, 995}}
+	c := src.connector()
+	c.caps = []marketdata.Capability{marketdata.CapabilityEveryPeriod}
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+	if _, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 7); err != nil {
+		t.Fatal(err)
+	}
+	// The source served 994 late, after it was marked missing.
+	late := marketdata.Candle{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: listT + 994*minute, O: 1, H: 1, L: 1, C: 1}
+	if err := store.UpsertCandles(t.Context(), []marketdata.Candle{late}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []marketdata.Range{{From: 993, To: 994}, {From: 995, To: 996}}
+	if diff := cmp.Diff(want, unrecoverable(t, store)); diff != "" {
+		t.Errorf("unrecoverable gaps (-want +got):\n%s", diff)
+	}
+	if len(p.Gaps) != 2 {
+		t.Errorf("page gaps = %+v, want the two trimmed ones", p.Gaps)
+	}
+}
+
 func TestHistoryMarksStoredBarsOlderThanTheSourcesDepthCutOffFromTheRest(t *testing.T) {
 	store, src := newMemStore(), &source{}
 	c := src.connector()
