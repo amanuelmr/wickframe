@@ -175,10 +175,13 @@ flowchart LR
 * **Snapping ("magnet")** is not built. When it is, it is a deliberate drawing-layer
   feature: it snaps to the nearest O/H/L/C within a pixel radius when enabled.
   Anchors are never snapped as a side effect of the library's rounding.
-* Rendering uses a Lightweight Charts **pane primitive**, which survives a change of
-  chart type. Hit-testing uses per-tool distance functions with a tolerance in CSS
-  pixels: 8 for a handle and 6 for a body, 14 and 12 for touch; a handle wins over
-  a body, and the topmost drawing wins.
+* Rendering uses a Lightweight Charts **series primitive** on the price pane's last
+  series, which a change of chart type does not replace, so drawings are drawn over
+  every series and under the crosshair. A pane primitive would not do: 5.3 ignores its
+  `zOrder` and draws it under the series. `hoveredSeriesOnTop` is off, so a hovered
+  series is not drawn over them either. Hit-testing uses per-tool distance functions
+  with a tolerance in CSS pixels: 8 for a handle and 6 for a body, 14 and 12 for
+  touch; a handle wins over a body, and the topmost drawing wins.
 * **Pointer handling.** The library pans and zooms on mouse and touch events, not
   pointer events. The drawing layer listens to pointer events in the capture phase.
   When it takes the pointer, it calls `preventDefault()` on `pointerdown` (which
