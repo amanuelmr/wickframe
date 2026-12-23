@@ -7,16 +7,16 @@ import {
   ColorType,
   createChart,
   HistogramSeries,
-  type IPanePrimitive,
-  type IPanePrimitivePaneView,
   type IPriceLine,
   type IPrimitivePaneRenderer,
+  type IPrimitivePaneView,
   type ISeriesApi,
+  type ISeriesPrimitive,
   LineSeries,
   type Logical,
-  type PaneAttachedParameter,
   type PriceFormat,
   type PrimitiveHoveredItem,
+  type SeriesAttachedParameter,
   type SeriesType,
   type Time,
   type UTCTimestamp,
@@ -149,18 +149,18 @@ export interface Overlay {
 }
 
 // The library sets the cursor on its own canvases, so it comes from a primitive's hit test.
-class OverlayPrimitive implements IPanePrimitive<Time> {
+class OverlayPrimitive implements ISeriesPrimitive<Time> {
   request: (() => void) | undefined;
-  private readonly views: readonly IPanePrimitivePaneView[];
+  private readonly views: readonly IPrimitivePaneView[];
 
   constructor(private readonly overlay: Overlay) {
     const renderer: IPrimitivePaneRenderer = {
       draw: (target) => target.useMediaCoordinateSpace(({ context }) => overlay.draw(context)),
     };
-    this.views = [{ zOrder: () => 'top', renderer: () => renderer }];
+    this.views = [{ zOrder: () => 'normal', renderer: () => renderer }];
   }
 
-  attached({ requestUpdate }: PaneAttachedParameter<Time>): void {
+  attached({ requestUpdate }: SeriesAttachedParameter<Time>): void {
     this.request = requestUpdate;
   }
 
@@ -168,7 +168,7 @@ class OverlayPrimitive implements IPanePrimitive<Time> {
     this.request = undefined;
   }
 
-  paneViews(): readonly IPanePrimitivePaneView[] {
+  paneViews(): readonly IPrimitivePaneView[] {
     return this.views;
   }
 
@@ -264,6 +264,8 @@ export function createCandleChart(
     ...colours.chart,
     autoSize: true,
     timeScale: { ...colours.chart.timeScale, timeVisible: true },
+    // A hovered series would otherwise be drawn last, over the drawings.
+    hoveredSeriesOnTop: false,
   });
   // Under the price, on a scale of its own in the bottom fifth of the pane.
   const volume = chart.addSeries(HistogramSeries, {
@@ -579,12 +581,12 @@ export function createCandleChart(
     paneSize: () => ({ width: timeScale.width(), height: chart.panes()[0]?.getHeight() ?? 0 }),
     addOverlay: (overlay) => {
       const primitive = new OverlayPrimitive(overlay);
-      // On the pane, not the price series, which a change of chart type replaces.
-      const pane = chart.panes()[0];
-      pane?.attachPrimitive(primitive);
+      // On the gap band, the price pane's last series, so drawings are drawn over every
+      // series; a pane primitive's zOrder is ignored (5.3) and draws under them.
+      band.attachPrimitive(primitive);
       overlays.add(primitive);
       return () => {
-        pane?.detachPrimitive(primitive);
+        band.detachPrimitive(primitive);
         overlays.delete(primitive);
       };
     },
