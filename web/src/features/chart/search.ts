@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { GetCandlesTf } from '../../api/generated/wickframe';
+import { GetCandlesTf, type Pane } from '../../api/generated/wickframe';
 import type { ChartType } from '../../chart/engine/candle-chart';
 import { type ChartIndicator, parseIndicators } from '../indicators';
 
@@ -37,5 +37,29 @@ export function parseChartSearch(search: Record<string, unknown>): ChartSearch {
     ...(type && { type }),
     ...(search.volume === false && { volume: false as const }),
     ...(indicators.length > 0 && { indicators }),
+  };
+}
+
+/** The search params that show a layout's pane. */
+export function searchFromPane(p: Pane): ChartSearch {
+  return parseChartSearch({
+    symbol: p.instrument,
+    tf: p.tf,
+    type: p.type,
+    volume: p.volume,
+    indicators: p.indicators,
+  });
+}
+
+/** The pane a chart's search params show, keeping prev's range on the same instrument and timeframe. */
+export function paneFromSearch(s: ChartSearch, prev: Pane | undefined): Pane {
+  const kept = prev?.instrument === s.symbol && prev.tf === s.tf ? prev.range : undefined;
+  return {
+    instrument: s.symbol,
+    tf: s.tf,
+    type: s.type ?? 'candles',
+    volume: s.volume !== false,
+    indicators: s.indicators ?? [],
+    ...(kept && { range: kept }),
   };
 }

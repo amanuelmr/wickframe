@@ -9,15 +9,74 @@ import (
 	"context"
 )
 
+const copyDrawings = `-- name: CopyDrawings :many
+SELECT id, instrument_key, tool, anchors, style, text, v, z, locked, hidden
+FROM drawings
+WHERE owner_id = ?1 AND layout_id = ?2
+`
+
+type CopyDrawingsParams struct {
+	OwnerID  []byte
+	LayoutID []byte
+}
+
+type CopyDrawingsRow struct {
+	ID            []byte
+	InstrumentKey string
+	Tool          string
+	Anchors       string
+	Style         string
+	Text          string
+	V             int64
+	Z             int64
+	Locked        int64
+	Hidden        int64
+}
+
+func (q *Queries) CopyDrawings(ctx context.Context, arg CopyDrawingsParams) ([]CopyDrawingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, copyDrawings, arg.OwnerID, arg.LayoutID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CopyDrawingsRow
+	for rows.Next() {
+		var i CopyDrawingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InstrumentKey,
+			&i.Tool,
+			&i.Anchors,
+			&i.Style,
+			&i.Text,
+			&i.V,
+			&i.Z,
+			&i.Locked,
+			&i.Hidden,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteDrawing = `-- name: DeleteDrawing :execrows
 DELETE FROM drawings
-WHERE id = ?1 AND owner_id = ?2 AND instrument_key = ?3
-    AND version = ?4
+WHERE id = ?1 AND owner_id = ?2 AND layout_id = ?3
+    AND instrument_key = ?4 AND version = ?5
 `
 
 type DeleteDrawingParams struct {
 	ID            []byte
 	OwnerID       []byte
+	LayoutID      []byte
 	InstrumentKey string
 	Expected      int64
 }
@@ -26,6 +85,7 @@ func (q *Queries) DeleteDrawing(ctx context.Context, arg DeleteDrawingParams) (i
 	result, err := q.db.ExecContext(ctx, deleteDrawing,
 		arg.ID,
 		arg.OwnerID,
+		arg.LayoutID,
 		arg.InstrumentKey,
 		arg.Expected,
 	)
@@ -36,16 +96,17 @@ func (q *Queries) DeleteDrawing(ctx context.Context, arg DeleteDrawingParams) (i
 }
 
 const insertDrawing = `-- name: InsertDrawing :execrows
-INSERT INTO drawings (id, owner_id, instrument_key, tool, anchors, style, text, v, z, locked, hidden, version, updated_at)
+INSERT INTO drawings (id, layout_id, owner_id, instrument_key, tool, anchors, style, text, v, z, locked, hidden, version, updated_at)
 VALUES (
-    ?1, ?2, ?3, ?4, ?5, ?6,
-    ?7, ?8, ?9, ?10, ?11, ?12, ?13
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+    ?8, ?9, ?10, ?11, ?12, ?13, ?14
 )
 ON CONFLICT (id) DO NOTHING
 `
 
 type InsertDrawingParams struct {
 	ID            []byte
+	LayoutID      []byte
 	OwnerID       []byte
 	InstrumentKey string
 	Tool          string
@@ -64,6 +125,7 @@ type InsertDrawingParams struct {
 func (q *Queries) InsertDrawing(ctx context.Context, arg InsertDrawingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertDrawing,
 		arg.ID,
+		arg.LayoutID,
 		arg.OwnerID,
 		arg.InstrumentKey,
 		arg.Tool,
@@ -87,12 +149,13 @@ const listDrawings = `-- name: ListDrawings :many
 
 SELECT id, instrument_key, tool, anchors, style, text, v, z, locked, hidden, version, updated_at
 FROM drawings
-WHERE owner_id = ?1 AND instrument_key = ?2
+WHERE owner_id = ?1 AND layout_id = ?2 AND instrument_key = ?3
 ORDER BY z, id
 `
 
 type ListDrawingsParams struct {
 	OwnerID       []byte
+	LayoutID      []byte
 	InstrumentKey string
 }
 
@@ -113,7 +176,7 @@ type ListDrawingsRow struct {
 
 // SPDX-License-Identifier: AGPL-3.0-only
 func (q *Queries) ListDrawings(ctx context.Context, arg ListDrawingsParams) ([]ListDrawingsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDrawings, arg.OwnerID, arg.InstrumentKey)
+	rows, err := q.db.QueryContext(ctx, listDrawings, arg.OwnerID, arg.LayoutID, arg.InstrumentKey)
 	if err != nil {
 		return nil, err
 	}
@@ -153,8 +216,8 @@ UPDATE drawings
 SET tool = ?1, anchors = ?2, style = ?3,
     text = ?4, v = ?5, z = ?6, locked = ?7, hidden = ?8,
     version = ?9, updated_at = ?10
-WHERE id = ?11 AND owner_id = ?12 AND instrument_key = ?13
-    AND version = ?14
+WHERE id = ?11 AND owner_id = ?12 AND layout_id = ?13
+    AND instrument_key = ?14 AND version = ?15
 `
 
 type UpdateDrawingParams struct {
@@ -170,6 +233,7 @@ type UpdateDrawingParams struct {
 	UpdatedAt     int64
 	ID            []byte
 	OwnerID       []byte
+	LayoutID      []byte
 	InstrumentKey string
 	Expected      int64
 }
@@ -188,6 +252,7 @@ func (q *Queries) UpdateDrawing(ctx context.Context, arg UpdateDrawingParams) (i
 		arg.UpdatedAt,
 		arg.ID,
 		arg.OwnerID,
+		arg.LayoutID,
 		arg.InstrumentKey,
 		arg.Expected,
 	)

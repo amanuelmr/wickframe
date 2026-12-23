@@ -14,10 +14,22 @@ import (
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
-// TestDrawings runs the DrawingRepository contract. newRepo must return an
+// TestDrawings runs the DrawingRepository contract. newStore must return an
 // empty, migrated store each time it is called.
-func TestDrawings(t *testing.T, newRepo func(t *testing.T) workspace.DrawingRepository) {
+func TestDrawings(t *testing.T, newStore func(t *testing.T) workspace.Repository) {
 	owner, stranger := id.New(time.UnixMilli(T0)), id.New(time.UnixMilli(T0+1))
+	// Each owner's layout, which the drawings below are on.
+	layouts := map[id.ID]id.ID{owner: id.New(time.UnixMilli(T0 + 2)), stranger: id.New(time.UnixMilli(T0 + 3))}
+	newRepo := func(t *testing.T) workspace.Repository {
+		t.Helper()
+		repo := newStore(t)
+		for who, l := range layouts {
+			if err := repo.CreateLayout(t.Context(), who, layoutNamed(l, "Main"), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return repo
+	}
 	const btc, eth = "binance:BTCUSDT", "binance:ETHUSDT"
 	n := int64(0)
 	drawing := func(instrument string, z int32) workspace.Drawing {
@@ -30,12 +42,12 @@ func TestDrawings(t *testing.T, newRepo func(t *testing.T) workspace.DrawingRepo
 	}
 	apply := func(t *testing.T, repo workspace.DrawingRepository, who id.ID, cs ...workspace.Change) error {
 		t.Helper()
-		return repo.ApplyDrawings(t.Context(), who, cs)
+		return repo.ApplyDrawings(t.Context(), who, layouts[who], cs)
 	}
 	create := func(d workspace.Drawing) workspace.Change { return workspace.Change{Drawing: d} }
 	check := func(t *testing.T, repo workspace.DrawingRepository, who id.ID, instrument string, want ...workspace.Drawing) {
 		t.Helper()
-		got, err := repo.Drawings(t.Context(), who, instrument)
+		got, err := repo.Drawings(t.Context(), who, layouts[who], instrument)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,5 +145,36 @@ func TestDrawings(t *testing.T, newRepo func(t *testing.T) workspace.DrawingRepo
 			}
 		}
 		check(t, repo, owner, btc, d)
+	})
+
+	t.Run("does not change drawings on another owner's layout", func(t *testing.T) {
+		repo := newRepo(t)
+		if err := repo.ApplyDrawings(t.Context(), stranger, layouts[owner], []workspace.Change{create(drawing(btc, 0))}); !errors.Is(err, workspace.ErrNotFound) {
+			t.Errorf("err = %v, want ErrNotFound", err)
+		}
+		check(t, repo, owner, btc)
+	})
+
+	t.Run("keeps each layout's drawings apart", func(t *testing.T) {
+		repo := newRepo(t)
+		other := id.New(time.UnixMilli(T0 + 4))
+		if err := repo.CreateLayout(t.Context(), owner, layoutNamed(other, "Other"), nil); err != nil {
+			t.Fatal(err)
+		}
+		mine, theirs := drawing(btc, 0), drawing(btc, 0)
+		if err := apply(t, repo, owner, create(mine)); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.ApplyDrawings(t.Context(), owner, other, []workspace.Change{create(theirs)}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, repo, owner, btc, mine)
+		got, err := repo.Drawings(t.Context(), owner, other, btc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]workspace.Drawing{theirs}, got); diff != "" {
+			t.Errorf("other layout's drawings differ (-want +got):\n%s", diff)
+		}
 	})
 }

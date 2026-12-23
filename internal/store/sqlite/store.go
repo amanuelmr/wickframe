@@ -56,7 +56,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 // Migrate applies pending migrations.
 func (s *Store) Migrate(ctx context.Context) error {
-	p, err := goose.NewProvider(goose.DialectSQLite3, s.write, migrations.SQLite)
+	p, err := goose.NewProvider(goose.DialectSQLite3, s.write, migrations.SQLite, goose.WithGoMigrations(migrations.SQLiteGo...))
 	if err != nil {
 		return fmt.Errorf("sqlite migrations: %w", err)
 	}

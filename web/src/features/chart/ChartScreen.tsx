@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { GetCandlesTf } from '../../api/generated/wickframe';
+import type { ReactNode } from 'react';
+import { type GetCandlesTf, useListSources } from '../../api/generated/wickframe';
 import { Indicators } from '../indicators';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
@@ -9,15 +10,31 @@ import { type ChartSearch, chartTypes, timeframes } from './search';
 
 const typeNames = { candles: 'Candles', bars: 'Bars', line: 'Line', area: 'Area' };
 
-/** The chart with its symbol search, timeframe, type and indicator pickers, and source attribution. */
+/**
+ * A layout's chart with its menu, symbol search, timeframe, type and indicator pickers,
+ * and source attribution. An instrument whose source is not configured is not charted.
+ */
 export function ChartScreen({
   onChange,
+  layout,
+  menu,
+  range,
+  onView,
+  onLoaded,
   ...search
-}: ChartSearch & { onChange: (next: ChartSearch) => void }) {
+}: ChartSearch & {
+  onChange: (next: ChartSearch) => void;
+  layout: string;
+  menu: ReactNode;
+} & Pick<Parameters<typeof LiveChart>[0], 'range' | 'onView' | 'onLoaded'>) {
   const { symbol, tf, type = 'candles', volume = true, indicators = [] } = search;
+  const slug = symbol.slice(0, symbol.indexOf(':'));
+  const sources = useListSources().data?.items;
+  const missing = sources !== undefined && !sources.some((s) => s.slug === slug);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
+        {menu}
         <SymbolSearch onSelect={(key) => onChange({ ...search, symbol: key })} />
         <span className="font-medium">{symbol}</span>
         <select
@@ -65,8 +82,27 @@ export function ChartScreen({
         indicators={indicators}
         onChange={(next) => onChange({ ...search, indicators: next })}
       />
-      <LiveChart instrument={symbol} tf={tf} type={type} volume={volume} indicators={indicators} />
-      <SourceAttribution instrument={symbol} />
+      {missing ? (
+        <p role="status" className="rounded-md border border-border px-3 py-2">
+          The source “{slug}” is not configured, so {symbol} cannot be shown. Pick another
+          instrument with the symbol search; the drawings on {symbol} are kept.
+        </p>
+      ) : (
+        <>
+          <LiveChart
+            layout={layout}
+            instrument={symbol}
+            tf={tf}
+            type={type}
+            volume={volume}
+            indicators={indicators}
+            range={range}
+            {...(onView && { onView })}
+            {...(onLoaded && { onLoaded })}
+          />
+          <SourceAttribution instrument={symbol} />
+        </>
+      )}
     </div>
   );
 }

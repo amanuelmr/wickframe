@@ -73,3 +73,16 @@ type Instrument struct {
 	Status    string
 	UpdatedAt int64
 }
+
+type Layout struct {
+	ID            []byte
+	OwnerID       []byte
+	Name          string
+	NameKey       string
+	Doc           string
+	SchemaVersion int64
+	IsDefault     int64
+	Version       int64
+	CreatedAt     int64
+	UpdatedAt     int64
+}

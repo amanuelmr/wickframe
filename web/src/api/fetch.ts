@@ -12,6 +12,7 @@ export class ProblemError extends Error {
 /** The fetch that orval's generated functions use: it returns the JSON body and throws on errors. */
 export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
+  if (res.status === 204) return undefined as T;
   if (res.ok) return res.json();
   if (res.headers.get('content-type')?.startsWith('application/problem+json')) {
     throw new ProblemError(await res.json());

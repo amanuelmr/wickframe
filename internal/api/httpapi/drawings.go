@@ -53,11 +53,13 @@ type drawingList struct {
 }
 
 type drawingsInput struct {
+	Layout     string `query:"layout" required:"true" format:"uuid" doc:"The layout the drawings are in."`
 	Instrument string `query:"instrument" required:"true" doc:"Instrument key, such as binance:BTCUSDT."`
 }
 
 type batchInput struct {
 	Body struct {
+		Layout     string     `json:"layout" format:"uuid" doc:"The layout of every drawing changed."`
 		Instrument string     `json:"instrument" doc:"Instrument key of every drawing changed."`
 		Upserts    []drawing  `json:"upserts,omitempty" maxItems:"500"`
 		Deletes    []deletion `json:"deletes,omitempty" maxItems:"500"`
@@ -77,10 +79,14 @@ func registerDrawings(api huma.API, s Services) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/drawings",
 		Summary:     "Drawings",
-		Description: "Returns the caller's drawings on an instrument, also for a source no longer configured.",
+		Description: "Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.",
 		Tags:        []string{"Drawings"},
 	}, func(ctx context.Context, in *drawingsInput) (*struct{ Body drawingList }, error) {
-		ds, err := s.Drawings.Drawings(ctx, identity.PersonalOwner, in.Instrument)
+		lid, err := id.Parse(in.Layout)
+		if err != nil {
+			return nil, invalidField("query.layout", "must be a UUID", in.Layout)
+		}
+		ds, err := s.Workspace.Drawings(ctx, identity.PersonalOwner, lid, in.Instrument)
 		if err != nil {
 			s.Log.ErrorContext(ctx, "list drawings", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -92,10 +98,10 @@ func registerDrawings(api huma.API, s Services) {
 		Method:      http.MethodPost,
 		Path:        "/api/v1/drawings:batchUpdate",
 		Summary:     "Change drawings",
-		Description: "Creates, updates and deletes drawings on one instrument, all or none, and returns its drawings. " +
+		Description: "Creates, updates and deletes the drawings of a layout on one instrument, all or none, and returns its drawings there. " +
 			"A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.",
 		Tags:   []string{"Drawings"},
-		Errors: []int{http.StatusUnprocessableEntity},
+		Errors: []int{http.StatusNotFound, http.StatusUnprocessableEntity},
 		Responses: map[string]*huma.Response{"409": {
 			Description: "A change was made to a version no longer stored",
 			Content: map[string]*huma.MediaType{"application/problem+json": {
@@ -103,6 +109,10 @@ func registerDrawings(api huma.API, s Services) {
 			}},
 		}},
 	}, func(ctx context.Context, in *batchInput) (*struct{ Body drawingList }, error) {
+		lid, err := id.Parse(in.Body.Layout)
+		if err != nil {
+			return nil, invalidField("body.layout", "must be a UUID", in.Body.Layout)
+		}
 		changes := make([]workspace.Change, 0, len(in.Body.Upserts)+len(in.Body.Deletes))
 		for i, d := range in.Body.Upserts {
 			did, err := id.Parse(d.ID)
@@ -118,13 +128,15 @@ func registerDrawings(api huma.API, s Services) {
 			}
 			changes = append(changes, workspace.Change{Drawing: workspace.Drawing{ID: did}, Delete: true, Version: d.Version})
 		}
-		ds, err := s.Drawings.Apply(ctx, identity.PersonalOwner, in.Body.Instrument, changes)
+		ds, err := s.Workspace.Apply(ctx, identity.PersonalOwner, lid, in.Body.Instrument, changes)
 		var invalid *workspace.ValidationError
 		switch {
 		case errors.As(err, &invalid):
 			return nil, huma.Error422UnprocessableEntity(invalid.Message, &huma.ErrorDetail{Location: invalid.Field, Message: invalid.Message})
+		case errors.Is(err, workspace.ErrNotFound):
+			return nil, huma.Error404NotFound("no layout " + in.Body.Layout)
 		case errors.Is(err, workspace.ErrVersionMismatch):
-			current, err := s.Drawings.Drawings(ctx, identity.PersonalOwner, in.Body.Instrument)
+			current, err := s.Workspace.Drawings(ctx, identity.PersonalOwner, lid, in.Body.Instrument)
 			if err != nil {
 				s.Log.ErrorContext(ctx, "list drawings", logx.KeyErr, err)
 				return nil, huma.Error500InternalServerError("")

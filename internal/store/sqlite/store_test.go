@@ -38,7 +38,10 @@ func TestContract(t *testing.T) {
 		storetest.TestGaps(t, func(t *testing.T) marketdata.GapRepository { return newStore(t) })
 	})
 	t.Run("drawings", func(t *testing.T) {
-		storetest.TestDrawings(t, func(t *testing.T) workspace.DrawingRepository { return newStore(t) })
+		storetest.TestDrawings(t, func(t *testing.T) workspace.Repository { return newStore(t) })
+	})
+	t.Run("layouts", func(t *testing.T) {
+		storetest.TestLayouts(t, func(t *testing.T) workspace.Repository { return newStore(t) })
 	})
 }
 

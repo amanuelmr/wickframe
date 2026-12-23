@@ -25,7 +25,7 @@ type Services struct {
 	History     *marketdata.History
 	Indicators  *cache.Cache
 	Sources     map[string]marketdata.ConnectorInfo // the enabled sources by slug
-	Drawings    *workspace.Service
+	Workspace   *workspace.Service
 	Log         *slog.Logger
 }
 
@@ -42,6 +42,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)
+	registerLayouts(api, s)
 	registerInstruments(api, s)
 	registerSources(api, s)
 	return api

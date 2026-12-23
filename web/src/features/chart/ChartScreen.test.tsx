@@ -11,7 +11,7 @@ import { SymbolSearch } from './SymbolSearch';
 import { parseChartSearch } from './search';
 
 // The chart itself has tests of its own, and needs a socket.
-vi.mock('./LiveChart', () => ({ LiveChart: () => null }));
+vi.mock('./LiveChart', () => ({ LiveChart: () => <div>chart</div> }));
 
 afterEach(() => {
   cleanup();
@@ -70,7 +70,14 @@ test('the toolbar switches the chart type and volume, keeping the rest of the ch
   const onChange = vi.fn();
   const rsi = [{ id: 'rsi', params: { length: 14 } }];
   withQueries(
-    <ChartScreen symbol="binance:BTCUSDT" tf="1h" indicators={rsi} onChange={onChange} />,
+    <ChartScreen
+      layout="l1"
+      menu={null}
+      symbol="binance:BTCUSDT"
+      tf="1h"
+      indicators={rsi}
+      onChange={onChange}
+    />,
   );
   expect(screen.getByRole('radio', { name: 'Candles' })).toHaveProperty('checked', true);
 
@@ -88,6 +95,22 @@ test('the toolbar switches the chart type and volume, keeping the rest of the ch
     indicators: rsi,
     volume: false,
   });
+});
+
+test('an instrument whose source is not configured is not charted, and says so', async () => {
+  stubAPI({ '/api/v1/sources': { items: [{ slug: 'binance', name: 'Binance' }] } });
+  withQueries(
+    <ChartScreen layout="l1" menu={null} symbol="kraken:XBTUSD" tf="1h" onChange={vi.fn()} />,
+  );
+  expect(await screen.findByText(/The source “kraken” is not configured/)).toBeTruthy();
+  expect(screen.queryByText('chart')).toBeNull();
+  expect(screen.getByRole('searchbox', { name: 'Search symbols' })).toBeTruthy();
+  cleanup();
+  withQueries(
+    <ChartScreen layout="l1" menu={null} symbol="binance:BTCUSDT" tf="1h" onChange={vi.fn()} />,
+  );
+  await waitFor(() => expect(screen.getByText('chart')).toBeTruthy());
+  expect(screen.queryByText(/is not configured/)).toBeNull();
 });
 
 test('chart search params keep the indicators, dropping malformed and repeated ones', () => {
