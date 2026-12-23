@@ -54,6 +54,9 @@ type Config struct {
 	// DayOpen reads the price an instrument's UTC day opened at, false while
 	// it has no closed bar.
 	DayOpen func(ctx context.Context, in marketdata.Instrument, day int64) (float64, bool, error)
+	// Last reads an instrument's newest stored or source bar that closed at or
+	// after a time, false when there is none.
+	Last func(ctx context.Context, in marketdata.Instrument, since int64) (marketdata.Candle, bool, error)
 	// Origins are the browser origins allowed to connect, such as
 	// "http://127.0.0.1:7317", compared without case or default ports.
 	// Requests without an Origin header are not from a browser page and are

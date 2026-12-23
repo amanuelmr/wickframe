@@ -130,6 +130,8 @@ export interface SummaryItem {
   /** The open of its first 1m bar since 00:00 UTC, null until the server knows it. */
   o: number | null;
   state?: 'connected' | 'disconnected';
+  /** While c is the close of a stored bar rather than a live one, when that bar closed. */
+  seed?: number;
 }
 
 export interface SummaryOptions {

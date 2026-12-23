@@ -190,6 +190,39 @@ test('a row shows the last price, then its change since the day opened; a stale 
   expect(row('ETHUSDT').className).toContain('text-muted-foreground');
 });
 
+test('a price from a stored bar is muted with its last trade until a live bar arrives', async () => {
+  await panel();
+  onScreen('BTCUSDT', 'ETHUSDT');
+  await waitFor(() => expect(subscriptions).toHaveLength(1));
+  const now = Date.now();
+  const minute = now - (now % 60_000) - 60_000;
+  const hhmm = new Date(minute).toISOString().slice(11, 16);
+  act(() =>
+    subscriptions[0]?.opts.onSummary([
+      { instrument: 'binance:BTCUSDT', t: minute, c: 105, o: 100, seed: minute + 60_000 },
+      {
+        instrument: 'binance:ETHUSDT',
+        t: minute - 3_600_000,
+        c: 90,
+        o: null,
+        seed: minute + 60_000,
+      },
+    ]),
+  );
+  expect(row('BTCUSDT').getAttribute('title')).toBe(`Last trade at ${hhmm} UTC`);
+  expect(row('BTCUSDT').className).toContain('text-muted-foreground');
+  expect(row('BTCUSDT').textContent).toContain('105.00');
+  // A coarser bar says only that its last trade came before it closed.
+  const closed = new Date(minute + 60_000).toISOString().slice(11, 16);
+  expect(row('ETHUSDT').getAttribute('title')).toBe(`Last trade before ${closed} UTC`);
+
+  act(() =>
+    subscriptions[0]?.opts.onSummary([{ instrument: 'binance:BTCUSDT', t: now, c: 106, o: 100 }]),
+  );
+  expect(row('BTCUSDT').getAttribute('title')).toBeNull();
+  expect(row('BTCUSDT').className).not.toContain('text-muted-foreground');
+});
+
 test('Alt+Down moves a row, saves the list on its version and announces where it went', async () => {
   await panel();
   fireEvent.keyDown(row('ETHUSDT'), { key: 'ArrowDown', altKey: true });
