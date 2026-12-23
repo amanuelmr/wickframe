@@ -150,14 +150,24 @@ func TestCandlesPageBackwardsFromTheNewestBar(t *testing.T) {
 func TestCandlesListTheUnrecoverableGapsFromTheFirstBarOn(t *testing.T) {
 	store := newStore(t)
 	h := handler(store, store, nil)
-	x, err := store.Instrument(t.Context(), "test", "X")
+	y, err := store.Instrument(t.Context(), "src", "Y")
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Hours 1 and 7 are missing, as a gap holding a bar is dropped.
+	hours := []int64{0, 2, 3, 4, 5, 6, 8, 9}
+	bars := make([]marketdata.Candle, len(hours))
+	for i, h := range hours {
+		bars[i] = storetest.Bar(h)
+		bars[i].InstrumentID = y.ID
+	}
+	if err := store.UpsertCandles(t.Context(), bars); err != nil {
 		t.Fatal(err)
 	}
 	hour := int64(3_600_000)
 	for i, r := range []marketdata.Range{{From: 1, To: 2}, {From: 7, To: 8}} {
 		g := marketdata.Gap{
-			ID: id.New(time.UnixMilli(storetest.T0 + int64(i))), Series: marketdata.Series{InstrumentID: x.ID, TF: marketdata.TF1h},
+			ID: id.New(time.UnixMilli(storetest.T0 + int64(i))), Series: marketdata.Series{InstrumentID: y.ID, TF: marketdata.TF1h},
 			Range:  marketdata.Range{From: storetest.T0 + r.From*hour, To: storetest.T0 + r.To*hour},
 			Reason: marketdata.GapSourceMissing, Status: marketdata.GapUnrecoverable, UpdatedAt: storetest.T0,
 		}
@@ -168,14 +178,14 @@ func TestCandlesListTheUnrecoverableGapsFromTheFirstBarOn(t *testing.T) {
 	tos := []int64{9, 5, 1}
 	got := make([]string, 0, len(tos))
 	for _, to := range tos {
-		p := getPage(t, h, fmt.Sprintf("instrument=test:X&tf=1h&limit=4&to=%d", storetest.T0+to*hour))
+		p := getPage(t, h, fmt.Sprintf("instrument=src:Y&tf=1h&limit=4&to=%d", storetest.T0+to*hour))
 		var s []string
 		for _, g := range p.Gaps {
 			s = append(s, fmt.Sprintf("%d-%d", (g.From-storetest.T0)/hour, (g.To-storetest.T0)/hour))
 		}
 		got = append(got, summary(p)+" gaps "+strings.Join(s, ","))
 	}
-	if diff := cmp.Diff([]string{"6-9 next=6 gaps 7-8", "2-5 next=2 gaps ", "0-1 complete gaps 1-2"}, got); diff != "" {
+	if diff := cmp.Diff([]string{"5-9 next=5 gaps 7-8", "2-5 next=2 gaps ", "0-0 complete gaps 1-2"}, got); diff != "" {
 		t.Errorf("pages (-want +got):\n%s", diff)
 	}
 }

@@ -284,7 +284,10 @@ How backfill works today (M1):
   when a load reaches past the source's depth, the stretch between the newest
   stored bar older than the depth and the oldest bar the source keeps, where no
   load covered it, is gone from the source. A period without trades of a
-  source without `every_period` is never a gap: it is covered (§6).
+  source without `every_period` is never a gap: it is covered (§6). A page
+  read that finds a bar inside an unrecoverable gap, as when the source served
+  a just-closed bar late, marks that gap `backfilled`; for an `every_period`
+  source the holes still left are then recorded again, which trims the gap.
 
 ## 8. Instrument catalogue
 
