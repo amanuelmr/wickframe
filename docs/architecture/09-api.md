@@ -35,7 +35,7 @@ Guidelines) adapted to Wickframe.
 | Candles | `GET /candles?instrument=&tf=&from=&to=&limit=` (`from` and `to` inclusive; the newest `limit` bars of the range, max 5,000, default 2,000; returns `bars` oldest first, `nextTo` for paging backwards, which a short or empty page may still have, `historyComplete` once no older bars exist, and `gaps`, the unrecoverable gaps from the first bar on) |
 | Indicators | `GET /indicators` (the catalogue: each descriptor with its `params` as an ordered list of `{id, title, schema}`, where `schema` is the param's JSON Schema) · `GET /indicators/{id}/series?instrument=&tf=&from=&to=&limit=&params=` (`params` is a JSON object such as `{"length":14}`, defaults where left out; ranges and paging as `/candles`; returns `points` of `{t, values}` with `null` values during warm-up; an invalid param is a 422 whose error `location` is `query.params.<param>`) · `POST /indicators:batchSeries` (planned) |
 | Layouts | `GET/POST /layouts` · `GET/PUT/PATCH/DELETE /layouts/{id}` |
-| Drawings | `GET /layouts/{id}/drawings` · `POST /drawings` · `PATCH/DELETE /drawings/{id}` · `POST /drawings:batchUpdate` |
+| Drawings | `GET /drawings?instrument=` (the caller's drawings on an instrument, by `z`, also for a source no longer configured) · `POST /drawings:batchUpdate` (`{instrument, upserts, deletes}`: creates, updates and deletes drawings on one instrument, all or none, and returns its drawings; each change names the `version` it was made to, 0 for a new drawing with a client-made UUID; a stale one fails the batch with 409, whose body also holds the drawings as stored in `items`) · `GET /layouts/{id}/drawings` (with layouts) |
 | Watchlists | `GET/POST /watchlists` · `GET/PATCH/DELETE /watchlists/{id}` · `PUT /watchlists/{id}/items` |
 | Alerts | `GET/POST /alerts` · `GET/PUT/PATCH/DELETE /alerts/{id}` · `POST /alerts/{id}:enable` · `POST /alerts/{id}:disable` · `POST /alerts:validate` · `GET /alerts/{id}/events` |
 | Channels | `GET/POST /notification-channels` · `GET/PATCH/DELETE /notification-channels/{id}` · `POST /notification-channels/{id}:test` · `GET /notification-deliveries?status=` · `POST /notification-deliveries/{id}:retry` |
@@ -81,6 +81,7 @@ All errors use `application/problem+json`:
 |---|---|
 | `urn:wickframe:problem:bad-request` | 400 |
 | `urn:wickframe:problem:not-found` | 404 |
+| `urn:wickframe:problem:conflict` | 409 |
 | `urn:wickframe:problem:validation-error` | 422 |
 | `urn:wickframe:problem:internal-error` | 500 |
 | `urn:wickframe:problem:misdirected-request` | 421 (the `Host` header is not one of the server's names) |

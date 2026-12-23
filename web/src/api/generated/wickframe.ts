@@ -5,22 +5,60 @@
  * OpenAPI spec version: 1
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import { apiFetch } from '../fetch';
 import type { ErrorType } from '../fetch';
+
+// https://stackoverflow.com/questions/49579094/typescript-conditional-types-filter-out-readonly-properties-pick-only-requir/49579497#49579497
+type IfEquals<X, Y, A = X, B = never> = (<T>() => T extends X ? 1 : 2) extends <
+T,
+>() => T extends Y ? 1 : 2
+? A
+: B;
+
+type WritableKeys<T> = {
+[P in keyof T]-?: IfEquals<
+  { [Q in P]: T[P] },
+  { -readonly [Q in P]: T[P] },
+  P
+>;
+}[keyof T];
+
+type UnionToIntersection<U> =
+  (U extends any ? (k: U)=>void : never) extends ((k: infer I)=>void) ? I : never;
+type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
+
+type Writable<T> = Pick<T, WritableKeys<T>>;
+type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
+  [P in keyof Writable<T>]: T[P] extends object
+    ? NonReadonly<NonNullable<T[P]>>
+    : T[P];
+} : DistributeReadOnlyOverUnions<T>;
+
+export interface Anchor {
+  /** Price. */
+  p: number;
+  /** Time, Unix ms UTC; never a bar index. */
+  t: number;
+}
+
 export interface Bar {
   c: number;
   h: number;
@@ -35,6 +73,94 @@ export interface Bar {
   /** Open time, Unix ms. */
   t: number;
   v: number;
+}
+
+export interface Deletion {
+  id: string;
+  /** @minimum 1 */
+  version: number;
+}
+
+/**
+ * The chart's ink or one of its series colours, by token, so the drawing follows the theme.
+ */
+export type DrawingStyleColor = typeof DrawingStyleColor[keyof typeof DrawingStyleColor];
+
+
+export const DrawingStyleColor = {
+  ink: 'ink',
+  'series-1': 'series-1',
+  'series-2': 'series-2',
+  'series-3': 'series-3',
+  'series-4': 'series-4',
+  'series-5': 'series-5',
+  'series-6': 'series-6',
+} as const;
+
+export interface DrawingStyle {
+  /** The chart's ink or one of its series colours, by token, so the drawing follows the theme. */
+  color: DrawingStyleColor;
+  dash: boolean;
+  /** A Fibonacci retracement's levels, as fractions of its height. */
+  levels?: number[];
+  /**
+     * Line width in CSS pixels.
+     * @minimum 1
+     * @maximum 4
+     */
+  width: number;
+}
+
+export type DrawingTool = typeof DrawingTool[keyof typeof DrawingTool];
+
+
+export const DrawingTool = {
+  trend_line: 'trend_line',
+  ray: 'ray',
+  horizontal_line: 'horizontal_line',
+  vertical_line: 'vertical_line',
+  rectangle: 'rectangle',
+  fib_retracement: 'fib_retracement',
+  text: 'text',
+} as const;
+
+export interface Drawing {
+  /**
+     * Two for a trend line, ray, rectangle or retracement; one otherwise.
+     * @minItems 1
+     * @maxItems 2
+     */
+  anchors: Anchor[];
+  hidden: boolean;
+  id: string;
+  locked: boolean;
+  style: DrawingStyle;
+  /**
+     * A text label's text, shown as plain text.
+     * @maxLength 500
+     */
+  text?: string;
+  tool: DrawingTool;
+  /** Unix ms UTC. */
+  readonly updatedAt?: number;
+  /** Version of the anchors and style schema. */
+  v: number;
+  /**
+     * The stored version. In a change, the version it was made to, or 0 for a new drawing.
+     * @minimum 0
+     */
+  version: number;
+  /** Stacking order; higher is drawn on top. */
+  z: number;
+}
+
+export interface BatchInputBody {
+  /** @maxItems 500 */
+  deletes?: Deletion[];
+  /** Instrument key of every drawing changed. */
+  instrument: string;
+  /** @maxItems 500 */
+  upserts?: Drawing[];
 }
 
 export interface Gap {
@@ -133,6 +259,22 @@ export interface Catalogue {
   indicators: Descriptor[];
 }
 
+/**
+ * Stable identifier of the problem; clients branch on it, never on title or detail.
+ */
+export type DrawingConflictType = typeof DrawingConflictType[keyof typeof DrawingConflictType];
+
+
+export const DrawingConflictType = {
+  'about:blank': 'about:blank',
+  'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
+  'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
+  'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
+  'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
+} as const;
+
 export interface ErrorDetail {
   /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
   location?: string;
@@ -140,6 +282,21 @@ export interface ErrorDetail {
   message?: string;
   /** The value at the given location */
   value?: unknown;
+}
+
+export interface DrawingConflict {
+  detail?: string;
+  errors?: ErrorDetail[];
+  items: Drawing[];
+  status: number;
+  title: string;
+  /** Stable identifier of the problem; clients branch on it, never on title or detail. */
+  type: DrawingConflictType;
+}
+
+export interface DrawingList {
+  /** The drawings on the instrument, by z. */
+  items: Drawing[];
 }
 
 /**
@@ -223,6 +380,7 @@ export const ProblemType = {
   'about:blank': 'about:blank',
   'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
+  'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
   'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
@@ -297,6 +455,11 @@ export const GetCandlesTf = {
   '1M': '1M',
 } as const;
 
+export type ListDrawingsParams = {
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+};
+
 export type GetIndicatorSeriesParams = {
   /** Instrument key, such as binance:BTCUSDT. */
   instrument: string;
@@ -370,6 +533,26 @@ export const SearchInstrumentsKind = {
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -507,6 +690,203 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
 
 
 
+
+export const getListDrawingsUrl = (params: ListDrawingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/drawings?${stringifiedParams}` : `/api/v1/drawings`
+}
+
+/**
+ * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * @summary Drawings
+ */
+export const listDrawings = async (params: ListDrawingsParams, options?: Parameters<typeof apiFetch>[1]): Promise<DrawingList> => {
+
+  return apiFetch<DrawingList>(getListDrawingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDrawingsQueryKey = (params?: ListDrawingsParams,) => {
+    return [
+    `/api/v1/drawings`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDrawingsQueryOptions = <TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(params: ListDrawingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDrawings>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDrawingsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDrawings>>> = ({ signal }) => listDrawings(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDrawings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDrawingsQueryResult = NonNullable<Awaited<ReturnType<typeof listDrawings>>>
+export type ListDrawingsQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * @summary Drawings
+ */
+export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
+ params: ListDrawingsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDrawings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDrawings>>,
+          TError,
+          Awaited<ReturnType<typeof listDrawings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * @summary Drawings
+ */
+export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
+ params: ListDrawingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDrawings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDrawings>>,
+          TError,
+          Awaited<ReturnType<typeof listDrawings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * @summary Drawings
+ */
+export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
+ params: ListDrawingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDrawings>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * @summary Drawings
+ */
+export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
+ params: ListDrawingsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDrawings>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDrawingsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getBatchUpdateDrawingsUrl = () => {
+
+
+
+
+  return `/api/v1/drawings:batchUpdate`
+}
+
+/**
+ * Creates, updates and deletes drawings on one instrument, all or none, and returns its drawings. A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.
+ * @summary Change drawings
+ */
+export const batchUpdateDrawings = async (batchInputBody: NonReadonly<BatchInputBody>, options?: Parameters<typeof apiFetch>[1]): Promise<DrawingList> => {
+
+  return apiFetch<DrawingList>(getBatchUpdateDrawingsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(batchInputBody)
+  }
+);}
+
+
+
+
+
+export const getBatchUpdateDrawingsMutationKey = () => ['batchUpdateDrawings'] as const;
+
+export const getBatchUpdateDrawingsMutationOptions = <TError = ErrorType<DrawingConflict | Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof batchUpdateDrawings>>, TError,BatchUpdateDrawingsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof batchUpdateDrawings>>, TError,BatchUpdateDrawingsMutationVariables, TContext> => {
+
+const mutationKey = getBatchUpdateDrawingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof batchUpdateDrawings>>, BatchUpdateDrawingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  batchUpdateDrawings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BatchUpdateDrawingsMutationResult = NonNullable<Awaited<ReturnType<typeof batchUpdateDrawings>>>
+    export type BatchUpdateDrawingsMutationBody = NonReadonly<BatchInputBody>
+    export type BatchUpdateDrawingsMutationError = ErrorType<DrawingConflict | Problem>
+    export type BatchUpdateDrawingsMutationVariables = {data: NonReadonly<BatchInputBody>}
+
+    /**
+ * Creates, updates and deletes drawings on one instrument, all or none, and returns its drawings. A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.
+ * @summary Change drawings
+ */
+export const useBatchUpdateDrawings = <TError = ErrorType<DrawingConflict | Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof batchUpdateDrawings>>, TError,BatchUpdateDrawingsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof batchUpdateDrawings>>,
+        TError,
+        BatchUpdateDrawingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getBatchUpdateDrawingsMutationOptions(options), queryClient);
+    }
 
 export const getListIndicatorsUrl = () => {
 

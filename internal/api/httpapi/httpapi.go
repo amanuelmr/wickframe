@@ -15,6 +15,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 // Services are what the API's operations use. The zero value is enough to
@@ -24,6 +25,7 @@ type Services struct {
 	History     *marketdata.History
 	Indicators  *cache.Cache
 	Sources     map[string]marketdata.ConnectorInfo // the enabled sources by slug
+	Drawings    *workspace.Service
 	Log         *slog.Logger
 }
 
@@ -38,6 +40,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	config.CreateHooks = nil
 	api := humago.New(mux, config)
 	registerCandles(api, s)
+	registerDrawings(api, s)
 	registerIndicators(api, s)
 	registerInstruments(api, s)
 	registerSources(api, s)
@@ -46,7 +49,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 
 // Problem is an RFC 9457 Problem Details error response.
 type Problem struct {
-	Type   string              `json:"type" doc:"Stable identifier of the problem; clients branch on it, never on title or detail." enum:"about:blank,urn:wickframe:problem:bad-request,urn:wickframe:problem:not-found,urn:wickframe:problem:validation-error,urn:wickframe:problem:internal-error,urn:wickframe:problem:source-error"`
+	Type   string              `json:"type" doc:"Stable identifier of the problem; clients branch on it, never on title or detail." enum:"about:blank,urn:wickframe:problem:bad-request,urn:wickframe:problem:not-found,urn:wickframe:problem:conflict,urn:wickframe:problem:validation-error,urn:wickframe:problem:internal-error,urn:wickframe:problem:source-error"`
 	Title  string              `json:"title"`
 	Status int                 `json:"status"`
 	Detail string              `json:"detail,omitempty"`
@@ -64,6 +67,7 @@ func (p *Problem) ContentType(_ string) string { return "application/problem+jso
 var problemTypes = map[int]string{
 	http.StatusBadRequest:          "urn:wickframe:problem:bad-request",
 	http.StatusNotFound:            "urn:wickframe:problem:not-found",
+	http.StatusConflict:            "urn:wickframe:problem:conflict",
 	http.StatusUnprocessableEntity: "urn:wickframe:problem:validation-error",
 	http.StatusInternalServerError: "urn:wickframe:problem:internal-error",
 	http.StatusBadGateway:          "urn:wickframe:problem:source-error",
