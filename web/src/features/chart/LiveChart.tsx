@@ -26,7 +26,7 @@ import {
   type IndicatorPoint,
 } from '../../chart/engine/candle-chart';
 import { decimalsFromTick, formatPrice } from '../../lib/format';
-import { CandleConnection, type IndicatorSpec, wsURL } from '../../realtime/candles';
+import { type IndicatorSpec, sharedConnection } from '../../realtime/candles';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
@@ -34,16 +34,7 @@ import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store
 import { attachDrawings, type DrawingState } from './drawings';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
-import { barLength, type Staleness, staleAfter, staleness } from './staleness';
-
-const staleLabels: Record<Staleness, string> = {
-  reconnecting: 'Reconnecting to the server',
-  source: 'Source reconnecting',
-  stale: 'No new data',
-};
-
-// Every chart shares one socket.
-let connection: CandleConnection | undefined;
+import { barLength, type Staleness, staleAfter, staleLabels, staleness } from './staleness';
 
 // One per layout and instrument, so drawings carry over a change of timeframe without a reload.
 const drawingStores = new Map<string, DrawingStore>();
@@ -312,8 +303,7 @@ export function LiveChart({
     };
     // A bar grows old with no message to say so.
     const ageing = setInterval(check, 1_000);
-    connection ??= new CandleConnection(wsURL());
-    const stop = connection.subscribe({
+    const stop = sharedConnection().subscribe({
       instrument,
       tf,
       indicators: drawn,
@@ -437,7 +427,7 @@ export function LiveChart({
             </div>
           )}
         </div>
-        {notice && <ChartNotice notice={notice} onRetry={() => connection?.retry()} />}
+        {notice && <ChartNotice notice={notice} onRetry={() => sharedConnection().retry()} />}
       </div>
     </div>
   );
