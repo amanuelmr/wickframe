@@ -154,6 +154,7 @@ type rowEvent struct {
 	day   int64
 	open  *float64
 	last  *marketdata.Candle // a stored bar to show until a live one
+	seed  bool               // the end of the row's search for last
 }
 
 // summarise sends the rows whose last price, day's open or stream state
@@ -185,9 +186,29 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 	for i, r := range rows {
 		readers.Go(func() {
 			// A failure leaves the row to its first live bar.
+			e := rowEvent{i: i, seed: true}
 			if last, ok, err := g.cfg.Last(ctx, r.in, now.Add(-24*time.Hour).UnixMilli()); err == nil && ok {
-				emit(rowEvent{i: i, last: &last})
+				e.last = &last
 			}
+			emit(e)
+		})
+	}
+	// Day opens wait for every seed, so on a slow source the prices come first.
+	seeding := len(rows)
+	fetchOpen := func(i int) {
+		s := &states[i]
+		if seeding > 0 || s.open != nil || s.t == 0 || s.fetching || g.cfg.Clock.Now().Sub(s.failedAt) < dayOpenRetry {
+			return
+		}
+		s.fetching = true
+		in, d := rows[i].in, s.day
+		readers.Go(func() {
+			open, ok, err := g.cfg.DayOpen(ctx, in, d)
+			e := rowEvent{i: i, day: d}
+			if err == nil && ok {
+				e.open = &open
+			}
+			emit(e)
 		})
 	}
 	var flush <-chan time.Time
@@ -208,8 +229,13 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 				if d := e.u.T - e.u.T%day; d != s.day {
 					s.day, s.open, s.failedAt = d, nil, time.Time{}
 				}
-			case e.last != nil:
-				if s.t != 0 {
+			case e.seed:
+				if seeding--; seeding == 0 {
+					for i := range rows {
+						fetchOpen(i)
+					}
+				}
+				if e.last == nil || s.t != 0 {
 					continue
 				}
 				length, _ := marketdata.BarLength(e.last.TF)
@@ -229,18 +255,7 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 				}
 				s.open = e.open
 			}
-			if s.open == nil && s.t > 0 && !s.fetching && g.cfg.Clock.Now().Sub(s.failedAt) >= dayOpenRetry {
-				s.fetching = true
-				in, d := rows[e.i].in, s.day
-				readers.Go(func() {
-					open, ok, err := g.cfg.DayOpen(ctx, in, d)
-					e := rowEvent{i: e.i, day: d}
-					if err == nil && ok {
-						e.open = &open
-					}
-					emit(e)
-				})
-			}
+			fetchOpen(e.i)
 			s.changed = true
 			if flush == nil {
 				flush = time.After(max(0, summaryInterval-g.cfg.Clock.Now().Sub(sent)))
