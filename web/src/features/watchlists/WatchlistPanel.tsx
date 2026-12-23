@@ -80,6 +80,9 @@ export function WatchlistPanel({
   );
 }
 
+const small =
+  'rounded-md border border-border px-1.5 py-0.5 text-xs hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2';
+
 const problemText = (err: unknown) =>
   err instanceof ProblemError
     ? err.problem.detail || err.problem.title
@@ -233,7 +236,7 @@ function Rows({
           {notice}
         </p>
       )}
-      <ul aria-label={w.name} className="flex max-h-[70vh] flex-col overflow-y-auto">
+      <ul aria-label={w.name} className="flex max-h-[70vh] flex-col overflow-y-auto pr-2">
         {shown.map((l) =>
           l.kind === 'header' ? (
             <li
@@ -252,11 +255,12 @@ function Rows({
               ) : deleting === l.section ? (
                 <span className="flex flex-1 items-center gap-1 text-sm">
                   Delete “{l.name}” and its {sections[l.section]?.items.length ?? 0} rows?
-                  <button type="button" onClick={() => setDeleting(undefined)}>
+                  <button type="button" className={small} onClick={() => setDeleting(undefined)}>
                     Cancel
                   </button>
                   <button
                     type="button"
+                    className={small}
                     onClick={() => {
                       setDeleting(undefined);
                       change((s) => deleteSection(s, l.section));
@@ -279,7 +283,7 @@ function Rows({
                   </button>
                   <button
                     type="button"
-                    className="text-xs"
+                    className={small}
                     aria-label={`Rename section ${l.name}`}
                     onClick={() => setRenaming(l.section)}
                   >
@@ -287,7 +291,7 @@ function Rows({
                   </button>
                   <button
                     type="button"
-                    className="text-xs"
+                    className={small}
                     aria-label={`Delete section ${l.name}`}
                     onClick={() => setDeleting(l.section)}
                   >
