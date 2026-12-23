@@ -43,6 +43,9 @@ func TestContract(t *testing.T) {
 	t.Run("layouts", func(t *testing.T) {
 		storetest.TestLayouts(t, func(t *testing.T) workspace.Repository { return newStore(t) })
 	})
+	t.Run("watchlists", func(t *testing.T) {
+		storetest.TestWatchlists(t, func(t *testing.T) workspace.Repository { return newStore(t) })
+	})
 }
 
 func TestConnectionSettings(t *testing.T) {

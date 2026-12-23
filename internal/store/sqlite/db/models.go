@@ -86,3 +86,20 @@ type Layout struct {
 	CreatedAt     int64
 	UpdatedAt     int64
 }
+
+type Watchlist struct {
+	ID        []byte
+	OwnerID   []byte
+	Name      string
+	NameKey   string
+	Version   int64
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type WatchlistItem struct {
+	WatchlistID   []byte
+	Position      int64
+	Section       string
+	InstrumentKey sql.NullString
+}
