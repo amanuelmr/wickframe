@@ -12,11 +12,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as WatchlistsRouteImport } from './routes/watchlists'
 import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WatchlistsRoute = WatchlistsRouteImport.update({
+  id: '/watchlists',
+  path: '/watchlists',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChartLayoutIdRoute = ChartLayoutIdRouteImport.update({
@@ -27,27 +33,31 @@ const ChartLayoutIdRoute = ChartLayoutIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/chart/$layoutId'
+  fullPaths: '/' | '/watchlists' | '/chart/$layoutId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/chart/$layoutId'
-  id: '__root__' | '/' | '/chart/$layoutId'
+  to: '/' | '/watchlists' | '/chart/$layoutId'
+  id: '__root__' | '/' | '/watchlists' | '/chart/$layoutId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  WatchlistsRoute: typeof WatchlistsRoute
   ChartLayoutIdRoute: typeof ChartLayoutIdRoute
 }
 
@@ -58,6 +68,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/watchlists': {
+      id: '/watchlists'
+      path: '/watchlists'
+      fullPath: '/watchlists'
+      preLoaderRoute: typeof WatchlistsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/chart/$layoutId': {
@@ -72,6 +89,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  WatchlistsRoute: WatchlistsRoute,
   ChartLayoutIdRoute: ChartLayoutIdRoute,
 }
 export const routeTree = rootRouteImport

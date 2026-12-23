@@ -66,6 +66,7 @@ check in CI):
 | Live market data: candles, indicator values | **Chart core buffers** (outside React) | Ticks must not cause React renders |
 | Low-rate live summaries: last price per watchlist row, connection status | **Zustand vanilla store**, updated at most once per animation frame | Cheap selective subscriptions |
 | Ephemeral UI: open dialogs, active drawing tool | Component state or a small Zustand slice | Local |
+| App settings of this browser: the watchlist panel open or closed, the watchlist it shows | **`localStorage`** | Not part of a layout; follows the browser, not the chart |
 
 ### 3.1 Real-time data path (hot path)
 
@@ -251,6 +252,30 @@ flowchart LR
 * Style per indicator (colour, width, visibility) is not in a layout yet: v2 of the
   doc adds an optional `style` to each indicator, which v1 layouts take as the
   defaults.
+
+### 5.2 Watchlists
+
+* The panel beside the chart is opened and closed by its toolbar button and by
+  W, which is ignored with a modifier, while typing in a field and while a drawing
+  tool is being placed. It shows the watchlist chosen in it; `/watchlists`
+  creates, renames and deletes them, the last after a confirm.
+* A row shows the last price at the instrument's tick size and the change and
+  percentage change since 00:00 UTC: from the open of the instrument's first 1m
+  bar that day (the 1D bar's open, 05 §2.4 `summary`) to the last price, with an
+  explicit sign and the up and down colours. The change is "—" until the server
+  knows the day's open. A row is stale by the chart's rules for 1m (§3.1), muted,
+  with the reason in its tooltip; a row whose source is not configured says so and
+  is not subscribed.
+* Only the rows on screen are subscribed, in one `summary` subscription. When
+  they change, 250 ms after scrolling settles, the new set is subscribed before
+  the old one is unsubscribed, so the instruments both hold keep streaming.
+  Closing the panel unsubscribes.
+* Click or Enter on a row charts its instrument in the same timeframe. Rows and
+  named sections move by drag and drop or Alt+Up/Down, which moves a row past a
+  section header into the next section and is announced in a live region.
+* Every change shows at once and is saved with `PUT …/items` and `If-Match`; on
+  `412` it is applied again on top of the watchlist the `412` returns. A refused
+  change is reported and the watchlist read again.
 
 ## 6. Design system, accessibility, i18n
 
