@@ -131,6 +131,44 @@ func TestASummarySeedsEachPriceFromAStoredBarUntilALiveOneArrives(t *testing.T) 
 	}
 }
 
+func TestASummaryAsksForDayOpensOnlyOnceEveryPriceIsSeeded(t *testing.T) {
+	cfg := summaryConfig()
+	slow := make(chan struct{})
+	cfg.Last = func(ctx context.Context, in marketdata.Instrument, _ int64) (marketdata.Candle, bool, error) {
+		if in.ID != 1 {
+			select {
+			case <-slow:
+			case <-ctx.Done():
+				return marketdata.Candle{}, false, ctx.Err()
+			}
+		}
+		return marketdata.Candle{TF: marketdata.TF1m, T: today, C: 50}, true, nil
+	}
+	asked := make(chan int32, 2)
+	cfg.DayOpen = func(_ context.Context, in marketdata.Instrument, _ int64) (float64, bool, error) {
+		asked <- in.ID
+		return 0, false, nil
+	}
+	url, _ := serveGateway(t, cfg)
+	c := dial(t, url, Protocol)
+	write(t, c, summarySub("s1", "fake:DEMO", "many:1"))
+	expect(t, c, `{"type":"subscribed","sub":"s1","seq":0}`)
+	expect(t, c, `{"type":"summary","sub":"s1","seq":1,"items":[{"instrument":"fake:DEMO","t":1767225600000,"c":50,"o":null,"seed":1767225660000}]}`)
+	select {
+	case id := <-asked:
+		t.Fatalf("asked for %d's open while a price was still being seeded", id)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(slow)
+	for range 2 {
+		select {
+		case <-asked:
+		case <-time.After(time.Second):
+			t.Fatal("no day open asked for once every price was seeded")
+		}
+	}
+}
+
 func TestSummaryLimitsTheInstrumentsASubscriptionAndAConnectionHold(t *testing.T) {
 	url, _ := serveGateway(t, summaryConfig())
 	c := dial(t, url, Protocol)
