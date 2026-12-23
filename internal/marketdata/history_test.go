@@ -645,6 +645,39 @@ func TestHistoryDayOpenReadsTheDaysFirstHourPastTheSourcesMinuteDepth(t *testing
 	}
 }
 
+func TestHistoryLastPrefersTheFinestStoredBarThatClosedSince(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	bar := func(tf marketdata.Timeframe, m int64, c float64) marketdata.Candle {
+		return marketdata.Candle{InstrumentID: aaa.ID, TF: tf, T: listT + m*minute, O: c, H: c, L: c, C: c}
+	}
+	// The 1m bar closed before since; the 1h one is newer but coarser than the 5m one.
+	if err := store.UpsertCandles(t.Context(), []marketdata.Candle{
+		bar(marketdata.TF1m, 900, 1), bar(marketdata.TF5m, 950, 5), bar(marketdata.TF1h, 960, 60),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := h.Last(t.Context(), aaa, listT+902*minute)
+	if err != nil || !ok || got.C != 5 {
+		t.Errorf("Last = %v, %v, %v; want the 5m bar", got, ok, err)
+	}
+	if len(src.requests) != 0 {
+		t.Errorf("asked the source for %v, want nothing", src.requests)
+	}
+}
+
+func TestHistoryLastAsksTheSourceForItsLastMinuteWhenTheStoreHasNothingSince(t *testing.T) {
+	store, src := newMemStore(), &source{}
+	h := newHistory(store, src)
+	got, ok, err := h.Last(t.Context(), aaa, listT+500*minute)
+	if err != nil || !ok || got.TF != marketdata.TF1m || got.T != listT+999*minute {
+		t.Fatalf("Last = %v, %v, %v; want the 1m bar of minute 999", got, ok, err)
+	}
+	if diff := cmp.Diff([]marketdata.Range{{From: listT + 999*minute, To: listT + 1000*minute}}, src.requests); diff != "" {
+		t.Errorf("requests (-want +got):\n%s", diff)
+	}
+}
+
 func TestHistoryDayOpenIsUnknownBeforeTheDaysFirstBarCloses(t *testing.T) {
 	store, src := newMemStore(), &source{}
 	h := newHistory(store, src)

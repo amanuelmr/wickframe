@@ -136,6 +136,30 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	return h.page(ctx, in, tf, r, r.From, limit)
 }
 
+// Last returns an instrument's newest closed bar that closed at or after
+// since: the newest stored one in the finest intraday timeframe that has one,
+// otherwise its newest closed 1m bar as Candles finds it, one source request
+// when the last minute traded. It reports false when there is none.
+func (h *History) Last(ctx context.Context, in Instrument, since int64) (Candle, bool, error) {
+	now := h.clk.Now().UnixMilli()
+	for tf := TF1m; tf <= TF12h; tf++ {
+		length, _ := BarLength(tf)
+		// A bar opening a length before since closes at or after it.
+		cs, err := h.candles.Candles(ctx, CandleRange{InstrumentID: in.ID, TF: tf, From: since - length.Milliseconds(), To: now, Limit: 1})
+		if err != nil {
+			return Candle{}, false, fmt.Errorf("history %s: %w", in.Key(), err)
+		}
+		if len(cs) > 0 {
+			return cs[0], true, nil
+		}
+	}
+	p, err := h.Candles(ctx, in, TF1m, Range{From: since - 60_000, To: now}, 1)
+	if err != nil || len(p.Candles) == 0 {
+		return Candle{}, false, err
+	}
+	return p.Candles[0], true, nil
+}
+
 // DayOpen returns the open of an instrument's first 1m bar at or after day, a
 // UTC midnight: the price its day opened at. It reads the store where its
 // coverage reaches and the source otherwise, as Candles does, and reports false
