@@ -29,9 +29,12 @@ Types are logical: `uuid` = UUIDv7 (SQLite `BLOB(16)`, PostgreSQL `uuid`); `ms` 
 | Table | Columns | Keys |
 |---|---|---|
 | `layouts` | `id uuid`, `owner_id uuid`, `name text`, `doc json`, `schema_version int`, `created_at`, `updated_at`, `version int` (optimistic concurrency) | PK `id`; index `(owner_id, updated_at)` |
-| `drawings` | `id uuid`, `layout_id uuid`, `owner_id uuid`, `instrument_key text`, `tool text`, `anchors json`, `style json`, `z int`, `locked bool`, `hidden bool`, `updated_at`, `version int` | PK `id`; index `(layout_id)`, `(owner_id, instrument_key)` |
+| `drawings` | `id uuid`, `layout_id uuid NULL` (unset until layouts exist), `owner_id uuid`, `instrument_key text`, `tool text`, `anchors json`, `style json`, `text text`, `v int` (anchors and style schema version), `z int`, `locked bool`, `hidden bool`, `updated_at`, `version int` | PK `id`; index `(layout_id)`, `(owner_id, instrument_key)` |
 | `watchlists`, `watchlist_items` | ordered items with `position` (fractional index text) | PK; UNIQUE `(watchlist_id, section, instrument_key)` |
 | `preferences` | `owner_id uuid`, `doc json`, `updated_at` | PK `owner_id` |
+
+Until accounts exist, `owner_id` is a fixed UUID for the single implicit owner of
+personal mode (03 §5); the users table will seed that row.
 
 ### 1.3 Alerts and notifications
 

@@ -41,6 +41,23 @@ type CandleGap struct {
 	UpdatedAt    int64
 }
 
+type Drawing struct {
+	ID            pgtype.UUID
+	LayoutID      pgtype.UUID
+	OwnerID       pgtype.UUID
+	InstrumentKey string
+	Tool          string
+	Anchors       []byte
+	Style         []byte
+	Text          string
+	V             int32
+	Z             int32
+	Locked        bool
+	Hidden        bool
+	Version       int32
+	UpdatedAt     int64
+}
+
 type Instrument struct {
 	ID        int32
 	Source    string
