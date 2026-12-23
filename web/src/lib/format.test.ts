@@ -27,7 +27,8 @@ test('formats prices, changes and volume for the readout', () => {
   expect(formatPrice(0.1, 5)).toBe('0.10000');
   expect(formatChange(-0.004, 2)).toBe('0.00');
   expect(formatChange(12.5, 2)).toBe('+12.50');
-  expect(formatPercent(-0.0123)).toBe('-1.23%');
+  expect(formatChange(-12.5, 2)).toBe('−12.50');
+  expect(formatPercent(-0.0123)).toBe('−1.23%');
   expect(formatVolume(1234)).toBe('1.23K');
   expect(formatVolume(3_400_000)).toBe('3.4M');
   expect(formatVolume(12.46102831)).toBe('12.5');
