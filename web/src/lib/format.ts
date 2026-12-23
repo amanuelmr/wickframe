@@ -23,23 +23,29 @@ export function formatPrice(price: number, decimals: number): string {
   return format({ minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(price);
 }
 
-/** A change with its sign, never "-0.00". */
+const minus = (s: string) => s.replace('-', '\u2212');
+
+/** A change with its sign, a minus (−) when down, never "−0.00". */
 export function formatChange(change: number, decimals: number): string {
-  return format({
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-    signDisplay: 'exceptZero',
-  }).format(change);
+  return minus(
+    format({
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+      signDisplay: 'exceptZero',
+    }).format(change),
+  );
 }
 
-/** A ratio as a signed percentage: 0.0123 → "+1.23%". */
+/** A ratio as a signed percentage: 0.0123 → "+1.23%", −0.0123 → "−1.23%". */
 export function formatPercent(ratio: number): string {
-  return format({
-    style: 'percent',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-    signDisplay: 'exceptZero',
-  }).format(ratio);
+  return minus(
+    format({
+      style: 'percent',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+      signDisplay: 'exceptZero',
+    }).format(ratio),
+  );
 }
 
 /** A volume shortened to three significant digits: 1234 → "1.23K", 3400000 → "3.4M". */

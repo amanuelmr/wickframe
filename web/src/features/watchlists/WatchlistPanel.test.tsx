@@ -183,6 +183,10 @@ test('a row shows the last price, then its change since the day opened; a stale 
   expect(change.className).toContain('text-up');
   expect(row('BTCUSDT').getAttribute('title')).toBeNull();
   expect(row('ETHUSDT').getAttribute('title')).toBe('No new data');
+  // A stale row's change is muted, not coloured.
+  const down = within(row('ETHUSDT')).getByTitle('Change since 00:00 UTC');
+  expect(down.textContent).toBe('−10.00 −10.00%');
+  expect(down.className).not.toContain('text-down');
   expect(row('ETHUSDT').className).toContain('text-muted-foreground');
 });
 
