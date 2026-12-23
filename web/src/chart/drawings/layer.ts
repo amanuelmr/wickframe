@@ -35,6 +35,8 @@ export interface Steps {
  * the chart must not also pan.
  */
 export class DrawingLayer {
+  /** Drawings the server refused to save, marked until they are edited or deleted. */
+  unsaved: ReadonlySet<string> = new Set();
   drawings: Drawing[] = [];
   selected: string | null = null;
   /** The anchors placed so far and where the next would go. */

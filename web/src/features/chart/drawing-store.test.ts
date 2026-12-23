@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Drawing as Stored } from '../../api/generated/wickframe';
 import type { Drawing } from '../../chart/drawings/drawing';
-import { Conflict, type DrawingAPI, DrawingStore, type SaveState } from './drawing-store';
+import { Conflict, type DrawingAPI, DrawingStore, Invalid, type SaveState } from './drawing-store';
 
 const line = (id: string, p = 100, z = 0): Drawing => ({
   id,
@@ -24,10 +24,16 @@ function server(initial: Stored[] = []) {
   let rows = [...initial];
   const batches: { upserts: Stored[]; deletes: { id: string; version: number }[] }[] = [];
   let fail = 0;
+  // Drawings refused as invalid, and whether the refusal says which change.
+  const refused = new Set<string>();
+  let indexed = true;
   const api: DrawingAPI = {
     list: async () => rows,
     batch: async (upserts, deletes) => {
       batches.push({ upserts, deletes });
+      const bad = upserts.findIndex((u) => refused.has(u.id));
+      if (bad >= 0)
+        throw new Invalid('text', indexed ? { list: 'upserts', index: bad } : undefined);
       if (fail > 0) {
         fail--;
         throw new Error('offline');
@@ -49,6 +55,13 @@ function server(initial: Stored[] = []) {
     batches,
     failNext: () => {
       fail++;
+    },
+    refuse: (id: string, withIndex = true) => {
+      refused.add(id);
+      indexed = withIndex;
+    },
+    accept: (id: string) => {
+      refused.delete(id);
     },
     edit: (r: Stored) => {
       rows = [...rows.filter((x) => x.id !== r.id), r];
@@ -130,5 +143,109 @@ describe('DrawingStore', () => {
     expect(states.at(-1)).toBe('saved');
     expect(s.batches).toHaveLength(2);
     expect(s.batches[1]?.upserts).toEqual([stored(line('a'), 0)]);
+  });
+
+  test('waits twice as long after each failure in a row, and starts over after a save', async () => {
+    const s = server();
+    const store = new DrawingStore(s.api);
+    await store.load();
+    s.failNext();
+    s.failNext();
+    store.apply({ kind: 'put', drawing: line('a') });
+    await vi.advanceTimersByTimeAsync(500 + 5_000);
+    expect(s.batches).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(s.batches).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.batches).toHaveLength(3);
+    s.failNext();
+    store.apply({ kind: 'put', drawing: line('a', 110) });
+    await vi.advanceTimersByTimeAsync(500 + 5_000);
+    expect(s.batches).toHaveLength(5);
+  });
+
+  test('keeps back only the change refused as invalid, and saves the rest of its batch', async () => {
+    const s = server();
+    const store = new DrawingStore(s.api);
+    const states: [SaveState | undefined, string | undefined][] = [];
+    store.subscribe((_, state, field) => states.push([state, field]));
+    await store.load();
+    s.refuse('b');
+    for (const id of ['a', 'b', 'c']) store.apply({ kind: 'put', drawing: line(id) });
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(s.batches.map((b) => b.upserts.map((u) => u.id))).toEqual([
+      ['a', 'b', 'c'],
+      ['a', 'c'],
+    ]);
+    expect([...store.refused]).toEqual([['b', 'text']]);
+    expect(store.drawings.map((d) => d.id)).toEqual(['a', 'b', 'c']);
+    expect(states.at(-1)).toEqual(['invalid', 'text']);
+  });
+
+  test('finds the refused change by halving the batch when the server does not say which', async () => {
+    const s = server();
+    const store = new DrawingStore(s.api);
+    await store.load();
+    s.refuse('c', false);
+    for (const id of ['a', 'b', 'c']) store.apply({ kind: 'put', drawing: line(id) });
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(s.batches.map((b) => b.upserts.map((u) => u.id))).toEqual([
+      ['a', 'b', 'c'],
+      ['a', 'b'],
+      ['c'],
+    ]);
+    expect([...store.refused.keys()]).toEqual(['c']);
+  });
+
+  test('sends a refused drawing again once it is edited, and clears the refusal when saved', async () => {
+    const s = server();
+    const store = new DrawingStore(s.api);
+    const states: (SaveState | undefined)[] = [];
+    store.subscribe((_, state) => states.push(state));
+    await store.load();
+    s.refuse('a');
+    store.apply({ kind: 'put', drawing: line('a') });
+    await vi.advanceTimersByTimeAsync(500);
+    s.accept('a');
+    store.apply({ kind: 'put', drawing: line('a', 110) });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(s.batches).toHaveLength(2);
+    expect(s.batches[1]?.upserts).toEqual([stored(line('a', 110), 0)]);
+    expect(store.refused.size).toBe(0);
+    expect(states.at(-1)).toBe('saved');
+  });
+
+  test('keeps a refused new drawing on screen through a conflict', async () => {
+    const s = server([stored(line('a'), 1)]);
+    const store = new DrawingStore(s.api);
+    await store.load();
+    s.refuse('b');
+    store.apply({ kind: 'put', drawing: line('b', 200, 1) });
+    await vi.advanceTimersByTimeAsync(500);
+    s.edit(stored(line('a', 150), 2));
+    store.apply({ kind: 'put', drawing: line('a', 120) });
+    await vi.runAllTimersAsync();
+    expect(store.drawings.map((d) => [d.id, d.anchors[0]?.p])).toEqual([
+      ['a', 120],
+      ['b', 200],
+    ]);
+  });
+
+  test('sends nothing for a new drawing deleted after the server refused it', async () => {
+    const s = server();
+    const store = new DrawingStore(s.api);
+    const states: (SaveState | undefined)[] = [];
+    store.subscribe((_, state) => states.push(state));
+    await store.load();
+    s.refuse('a');
+    store.apply({ kind: 'put', drawing: line('a') });
+    await vi.advanceTimersByTimeAsync(500);
+    store.apply({ kind: 'delete', id: 'a' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(s.batches).toHaveLength(1);
+    expect(store.drawings).toEqual([]);
+    expect(states.at(-1)).toBe('saved');
   });
 });

@@ -11,17 +11,28 @@ export class Conflict extends Error {
   }
 }
 
+/** A batch the server refused as invalid: the field refused, and the change if it said which. */
+export class Invalid extends Error {
+  constructor(
+    readonly field: string,
+    readonly at?: { list: 'upserts' | 'deletes'; index: number },
+  ) {
+    super(`invalid ${field}`);
+  }
+}
+
 export interface DrawingAPI {
   list(): Promise<Stored[]>;
-  /** Resolves to the drawings after the batch, or rejects with a Conflict. */
+  /** Resolves to the drawings after the batch, or rejects with a Conflict or Invalid. */
   batch(upserts: Stored[], deletes: { id: string; version: number }[]): Promise<Stored[]>;
 }
 
-export type SaveState = 'saved' | 'conflict' | 'failed';
+export type SaveState = 'saved' | 'conflict' | 'invalid' | 'failed';
 
 const schema = 1;
 const saveAfterMs = 500;
 const retryAfterMs = 5_000;
+const maxRetryAfterMs = 60_000;
 
 const toDrawing = ({ id, tool, anchors, style, text, z, locked, hidden }: Stored): Drawing => ({
   id,
@@ -41,17 +52,25 @@ const toDrawing = ({ id, tool, anchors, style, text, z, locked, hidden }: Stored
  */
 export class DrawingStore {
   drawings: Drawing[] = [];
+  /** The drawings whose change the server refused as invalid, with the field refused. */
+  readonly refused = new Map<string, string>();
   private readonly versions = new Map<string, number>();
   private pending = new Map<string, Change>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private saving: Promise<void> | undefined;
   private loaded: Promise<void> | undefined;
-  private readonly listeners = new Set<(drawings: Drawing[], state?: SaveState) => void>();
+  private failures = 0;
+  private readonly listeners = new Set<
+    (drawings: Drawing[], state?: SaveState, field?: string) => void
+  >();
 
   constructor(private readonly api: DrawingAPI) {}
 
-  /** Calls f when the drawings change other than by the user, and with how a save went. */
-  subscribe(f: (drawings: Drawing[], state?: SaveState) => void): () => void {
+  /**
+   * Calls f when the drawings change other than by the user, and with how a save went:
+   * 'invalid' while a change is refused, with the field refused.
+   */
+  subscribe(f: (drawings: Drawing[], state?: SaveState, field?: string) => void): () => void {
     this.listeners.add(f);
     return () => this.listeners.delete(f);
   }
@@ -80,7 +99,9 @@ export class DrawingStore {
     } else {
       this.drawings = this.drawings.filter((d) => d.id !== c.id);
     }
-    this.pending.set(c.kind === 'put' ? c.drawing.id : c.id, c);
+    const id = c.kind === 'put' ? c.drawing.id : c.id;
+    this.refused.delete(id);
+    this.pending.set(id, c);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), saveAfterMs);
   }
@@ -92,7 +113,9 @@ export class DrawingStore {
     if (this.pending.size === 0) return;
     const batch = this.pending;
     this.pending = new Map();
-    this.saving = this.send(batch);
+    this.saving = this.send(batch).finally(() => {
+      this.saving = undefined;
+    });
     return this.saving;
   }
 
@@ -107,26 +130,58 @@ export class DrawingStore {
     }
     try {
       if (upserts.length + deletes.length > 0) this.stored(await this.api.batch(upserts, deletes));
+      this.failures = 0;
       this.emit('saved');
     } catch (err) {
+      if (err instanceof Invalid) return this.refuse(batch, err, { upserts, deletes });
       // Edits made since go on top of the refused ones.
       for (const [id, c] of batch) if (!this.pending.has(id)) this.pending.set(id, c);
       if (err instanceof Conflict) {
         this.stored(err.items);
         // What is stored, with the user's edits on top.
-        const mine = new Set(this.pending.keys());
+        const mine = new Set([...this.pending.keys(), ...this.refused.keys()]);
         this.drawings = [
           ...err.items.filter((d) => !mine.has(d.id)).map(toDrawing),
           ...[...this.pending.values()].flatMap((c) => (c.kind === 'put' ? [c.drawing] : [])),
+          ...this.drawings.filter((d) => this.refused.has(d.id) && !this.pending.has(d.id)),
         ].sort((a, b) => a.z - b.z);
         this.emit('conflict');
         this.timer = setTimeout(() => void this.flush(), 0);
       } else {
         this.emit('failed');
-        this.timer = setTimeout(() => void this.flush(), retryAfterMs);
+        const wait = Math.min(retryAfterMs * 2 ** this.failures++, maxRetryAfterMs);
+        this.timer = setTimeout(() => void this.flush(), wait);
       }
-    } finally {
-      this.saving = undefined;
+    }
+  }
+
+  /**
+   * Keeps a refused change back until the user edits or deletes its drawing, as it
+   * would be refused again, and sends the rest of its batch again.
+   */
+  private async refuse(
+    batch: Map<string, Change>,
+    err: Invalid,
+    sent: Record<'upserts' | 'deletes', { id: string }[]>,
+  ): Promise<void> {
+    const id = err.at ? sent[err.at.list][err.at.index]?.id : undefined;
+    if (id === undefined && batch.size > 1) {
+      // The server did not say which, so halve the batch until the change is alone.
+      const changes = [...batch];
+      const half = Math.ceil(changes.length / 2);
+      await this.send(new Map(changes.slice(0, half)));
+      await this.send(new Map(changes.slice(half)));
+      return;
+    }
+    const refused = id ?? (batch.keys().next().value as string);
+    batch.delete(refused);
+    // An edit made since is sent instead.
+    if (!this.pending.has(refused)) this.refused.set(refused, err.field);
+    for (const [k, c] of batch) if (!this.pending.has(k)) this.pending.set(k, c);
+    this.emit('invalid');
+    if (batch.size > 0) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.flush(), 0);
     }
   }
 
@@ -136,6 +191,9 @@ export class DrawingStore {
   }
 
   private emit(state?: SaveState): void {
-    for (const f of this.listeners) f(this.drawings, state);
+    const [field] = this.refused.values();
+    if (state === 'saved' && field !== undefined) state = 'invalid';
+    if (state === 'invalid' && field === undefined) state = 'saved';
+    for (const f of this.listeners) f(this.drawings, state, field);
   }
 }
