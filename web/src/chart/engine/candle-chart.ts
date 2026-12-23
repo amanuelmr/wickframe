@@ -125,6 +125,8 @@ export interface CandleChart {
   redraw(): void;
   /** Off while a drawing has the pointer, so a drag does not also pan or zoom the chart. */
   setPanZoom(enabled: boolean): void;
+  /** The colours and font for overlays, which are repainted when the theme changes. */
+  palette(): { ink: string; series: readonly string[]; background: string; font: string };
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -452,6 +454,7 @@ export function createCandleChart(
     hovered = param.time === undefined ? undefined : (param.time as number) * 1000;
     changed();
   });
+  const overlays = new Set<OverlayPrimitive>();
   // The candles keep most of the height.
   chart.panes()[0]?.setStretchFactor(3);
   const unwatch = watchTheme(() => {
@@ -466,10 +469,10 @@ export function createCandleChart(
       const color = hue(hues.get(key) ?? 0);
       for (const { series } of outputs) series.applyOptions({ color });
     }
+    for (const o of overlays) o.request?.();
     changed();
   });
   const timeScale = chart.timeScale();
-  const overlays = new Set<OverlayPrimitive>();
   return {
     setData: (page, pageGaps) => {
       bars = replaceFrom(bars, page);
@@ -589,6 +592,12 @@ export function createCandleChart(
       for (const o of overlays) o.request?.();
     },
     setPanZoom: (enabled) => chart.applyOptions({ handleScroll: enabled, handleScale: enabled }),
+    palette: () => ({
+      ink: colours.line,
+      series: colours.series,
+      background: colours.chart.layout.background.color,
+      font: colours.chart.layout.fontFamily,
+    }),
     bars: () => bars,
     nearStart: () => {
       const view = timeScale.getVisibleLogicalRange();

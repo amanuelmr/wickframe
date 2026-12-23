@@ -2,15 +2,20 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { ProblemError } from '../../api/fetch';
 import {
+  batchUpdateDrawings,
+  type DrawingConflict,
   type GetCandlesTf,
   getGetCandlesQueryOptions,
   getGetIndicatorSeriesQueryOptions,
   getListSourcesQueryKey,
+  listDrawings,
   useGetInstrument,
   useListIndicators,
   useListSources,
 } from '../../api/generated/wickframe';
+import type { DrawingLayer } from '../../chart/drawings/layer';
 import {
   type Bar,
   type CandleChart,
@@ -20,13 +25,16 @@ import {
   type IndicatorLines,
   type IndicatorPoint,
 } from '../../chart/engine/candle-chart';
-import { decimalsFromTick } from '../../lib/format';
+import { decimalsFromTick, formatPrice } from '../../lib/format';
 import { CandleConnection, type IndicatorSpec, wsURL } from '../../realtime/candles';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { ChartNotice, type Notice } from './ChartNotice';
+import { DrawingToolbar } from './DrawingToolbar';
+import { Conflict, DrawingStore, type SaveState } from './drawing-store';
+import { attachDrawings, type DrawingState } from './drawings';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
-import { type Staleness, staleAfter, staleness } from './staleness';
+import { barLength, type Staleness, staleAfter, staleness } from './staleness';
 
 const staleLabels: Record<Staleness, string> = {
   reconnecting: 'Reconnecting to the server',
@@ -36,6 +44,34 @@ const staleLabels: Record<Staleness, string> = {
 
 // Every chart shares one socket.
 let connection: CandleConnection | undefined;
+
+// One per instrument, so drawings carry over a change of timeframe without a reload.
+const drawingStores = new Map<string, DrawingStore>();
+const drawingStore = (instrument: string) => {
+  let store = drawingStores.get(instrument);
+  if (!store) {
+    store = new DrawingStore({
+      list: async () => (await listDrawings({ instrument })).items,
+      batch: async (upserts, deletes) => {
+        try {
+          return (await batchUpdateDrawings({ instrument, upserts, deletes })).items;
+        } catch (err) {
+          if (err instanceof ProblemError && err.problem.type === 'urn:wickframe:problem:conflict')
+            throw new Conflict((err.problem as unknown as DrawingConflict).items);
+          throw err;
+        }
+      },
+    });
+    drawingStores.set(instrument, store);
+  }
+  return store;
+};
+
+const saveLabels: Record<SaveState, string | null> = {
+  saved: null,
+  conflict: 'A drawing was changed elsewhere; your edits were applied on top',
+  failed: 'Drawings not saved yet; retrying',
+};
 
 const pageSize = 2000;
 // Pan and zoom stay smooth up to this many bars (NFR-PERF-02).
@@ -68,6 +104,13 @@ export function LiveChart({
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
   const tickSize = useGetInstrument(instrument).data?.tickSize;
   const [stale, setStale] = useState<{ why: Staleness; at: number } | null>(null);
+  const [drawing, setDrawing] = useState<DrawingState>({
+    placing: null,
+    selected: undefined,
+    hidden: 0,
+  });
+  const [saved, setSaved] = useState<SaveState>('saved');
+  const layer = useRef<DrawingLayer>(undefined);
   const source = useListSources().data?.items.find(
     (s) => s.slug === instrument.slice(0, instrument.indexOf(':')),
   );
@@ -120,8 +163,24 @@ export function LiveChart({
     }
     const drawn = specs.filter((s) => lines.some((l) => l.key === s.key));
     setNotice(null);
-    const chart = createCandleChart(el.current, lines, shown.current);
+    const chart = createCandleChart(el.current, lines, shown.current, barLength(tf));
     shown.current.chart = chart;
+    const store = drawingStore(instrument);
+    const drawings = attachDrawings(el.current, chart, {
+      onChange: (c) => store.apply(c),
+      onState: setDrawing,
+      steps: () => ({ barMs: barLength(tf), tick: shown.current.tickSize ?? 0.01 }),
+      formatPrice: (p) =>
+        formatPrice(p, shown.current.tickSize ? decimalsFromTick(shown.current.tickSize) : 2),
+    });
+    layer.current = drawings.layer;
+    drawings.layer.load(store.drawings);
+    const unsubscribe = store.subscribe((ds, state) => {
+      // A save that went through changes nothing shown, and may land mid-drag.
+      if (state !== 'saved') drawings.layer.load(ds);
+      if (state) setSaved(state);
+    });
+    store.load().catch(() => setSaved('failed'));
     const show = readoutView(readout.current, named);
     chart.onReadout((r) => {
       const { tickSize, source } = shown.current;
@@ -252,6 +311,10 @@ export function LiveChart({
       },
     });
     return () => {
+      unsubscribe();
+      void store.flush();
+      drawings.destroy();
+      layer.current = undefined;
       clearInterval(ageing);
       setStale(null);
       scroll.pause();
@@ -266,40 +329,56 @@ export function LiveChart({
   useEffect(() => shown.current.chart?.setType(type), [type]);
   useEffect(() => shown.current.chart?.setVolume(volume), [volume]);
   return (
-    <div className="relative h-[70vh] w-full">
-      <div ref={el} className="h-full w-full" />
-      <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-sm">
-        <div ref={readout} className="num flex flex-col gap-0.5 rounded-sm bg-surface/80 px-1" />
-        {older !== 'idle' && (
-          <div
-            role="status"
-            className="rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
-          >
-            {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
-          </div>
-        )}
-        {stale && (
-          <div
-            role="status"
-            className="flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-warning text-xs"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              className="size-3.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
+    <div className="flex flex-col gap-2">
+      <DrawingToolbar layer={layer.current} state={drawing} />
+      <div className="relative h-[70vh] w-full">
+        <div
+          ref={el}
+          // Takes focus on a click, so Delete, Escape and the arrow keys reach the drawings.
+          tabIndex={-1}
+          className="h-full w-full focus-visible:outline-2 focus-visible:outline-accent"
+        />
+        <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-sm">
+          <div ref={readout} className="num flex flex-col gap-0.5 rounded-sm bg-surface/80 px-1" />
+          {older !== 'idle' && (
+            <div
+              role="status"
+              className="rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
             >
-              <path d="M8 1.5 15 14H1Z" strokeLinejoin="round" />
-              <path d="M8 6v4M8 12v.5" strokeLinecap="round" />
-            </svg>
-            {staleLabels[stale.why]} · last update {new Date(stale.at).toISOString().slice(11, 19)}{' '}
-            UTC
-          </div>
-        )}
+              {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
+            </div>
+          )}
+          {saveLabels[saved] && (
+            <div
+              role="status"
+              className="rounded-md border border-border bg-surface px-2 py-1 text-warning text-xs"
+            >
+              {saveLabels[saved]}
+            </div>
+          )}
+          {stale && (
+            <div
+              role="status"
+              className="flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-warning text-xs"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                className="size-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              >
+                <path d="M8 1.5 15 14H1Z" strokeLinejoin="round" />
+                <path d="M8 6v4M8 12v.5" strokeLinecap="round" />
+              </svg>
+              {staleLabels[stale.why]} · last update{' '}
+              {new Date(stale.at).toISOString().slice(11, 19)} UTC
+            </div>
+          )}
+        </div>
+        {notice && <ChartNotice notice={notice} onRetry={() => connection?.retry()} />}
       </div>
-      {notice && <ChartNotice notice={notice} onRetry={() => connection?.retry()} />}
     </div>
   );
 }
