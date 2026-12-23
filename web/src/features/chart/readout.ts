@@ -54,7 +54,7 @@ export function readoutView(
   const lines = indicators.map((ind) => {
     const line = row();
     const label = span(line, '', ind.label);
-    return { ind, label, values: ind.outputs.map(() => value(line, '')) };
+    return { ind, line, label, values: ind.outputs.map(() => value(line, '')) };
   });
   const gap = span(row(), 'text-muted-foreground');
   const write = (target: HTMLElement, text: string) => {
@@ -82,9 +82,14 @@ export function readoutView(
     // Its direction as shown: a change that rounds to zero is flat.
     const shown = diff === undefined ? 0 : Math.round(diff * 10 ** decimals);
     change.className = `inline-block text-right ${shown > 0 ? 'text-up' : shown < 0 ? 'text-down' : 'text-muted-foreground'}`;
-    for (const { ind, label, values } of lines) {
+    for (const { ind, line, label, values } of lines) {
       const r = readout?.indicators.find((i) => i.key === ind.key);
       label.style.color = r?.color ?? '';
+      // One in a pane of its own reads out at the top of that pane.
+      if (r?.top !== undefined) {
+        line.className = 'absolute flex gap-2 rounded-sm bg-surface/80 px-1';
+        line.style.top = `${r.top}px`;
+      }
       for (const [i, output] of ind.outputs.entries()) {
         const x = r?.values[output];
         const target = values[i] as HTMLElement;
