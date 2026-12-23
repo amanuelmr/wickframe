@@ -214,12 +214,9 @@ func registerLayouts(api huma.API, s Services) {
 		if err != nil {
 			return nil, huma.Error404NotFound("no layout " + in.ID)
 		}
-		if in.IfMatch == "" {
-			return nil, huma.NewError(http.StatusPreconditionRequired, "If-Match must name the version the change was made to")
-		}
-		expected, err := strconv.ParseInt(strings.Trim(strings.TrimPrefix(in.IfMatch, "W/"), `"`), 10, 32)
+		expected, err := ifMatchVersion(in.IfMatch)
 		if err != nil {
-			expected = -1
+			return nil, err
 		}
 		p := workspace.LayoutPatch{Name: in.Body.Name, Default: in.Body.Default}
 		if in.Body.Doc != nil {
@@ -231,7 +228,7 @@ func registerLayouts(api huma.API, s Services) {
 		if p.Name != nil {
 			name = *p.Name
 		}
-		l, err := s.Workspace.UpdateLayout(ctx, identity.PersonalOwner, lid, int32(expected), p)
+		l, err := s.Workspace.UpdateLayout(ctx, identity.PersonalOwner, lid, expected, p)
 		if errors.Is(err, workspace.ErrVersionMismatch) {
 			stored, err := s.Workspace.Layout(ctx, identity.PersonalOwner, lid)
 			if err == nil {

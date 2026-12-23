@@ -135,6 +135,27 @@ components:
         - name
         - doc
       type: object
+    CreateWatchlistInputBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: Made by the client, so a retry cannot create it twice.
+          format: uuid
+          type: string
+        name:
+          description: Unique per owner whatever its case.
+          maxLength: 80
+          minLength: 1
+          type: string
+        sections:
+          description: Empty when left out.
+          items:
+            $ref: "#/components/schemas/WatchlistSection"
+          type: array
+      required:
+        - id
+        - name
+      type: object
     Deletion:
       additionalProperties: false
       properties:
@@ -684,6 +705,14 @@ components:
           minLength: 1
           type: string
       type: object
+    PatchWatchlistInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+      type: object
     Point:
       additionalProperties: false
       properties:
@@ -731,6 +760,17 @@ components:
         - type
         - title
         - status
+      type: object
+    PutWatchlistItemsInputBody:
+      additionalProperties: false
+      properties:
+        sections:
+          description: Replaces the watchlist's sections and rows as a whole.
+          items:
+            $ref: "#/components/schemas/WatchlistSection"
+          type: array
+      required:
+        - sections
       type: object
     Reference:
       additionalProperties: false
@@ -794,6 +834,130 @@ components:
       required:
         - from
         - to
+      type: object
+    Watchlist:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        name:
+          type: string
+        sections:
+          description: In order; the first is unnamed.
+          items:
+            $ref: "#/components/schemas/WatchlistSection"
+          type: array
+        updatedAt:
+          format: date-time
+          type: string
+        version:
+          description: The stored version, also sent as the ETag.
+          format: int32
+          type: integer
+      required:
+        - id
+        - name
+        - sections
+        - version
+        - createdAt
+        - updatedAt
+      type: object
+    WatchlistConflict:
+      additionalProperties: false
+      properties:
+        detail:
+          type: string
+        errors:
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type: array
+        status:
+          format: int64
+          type: integer
+        title:
+          type: string
+        type:
+          description: Stable identifier of the problem; clients branch on it, never on title or detail.
+          enum:
+            - about:blank
+            - urn:wickframe:problem:bad-request
+            - urn:wickframe:problem:not-found
+            - urn:wickframe:problem:conflict
+            - urn:wickframe:problem:validation-error
+            - urn:wickframe:problem:internal-error
+            - urn:wickframe:problem:source-error
+          type: string
+        watchlist:
+          $ref: "#/components/schemas/Watchlist"
+      required:
+        - watchlist
+        - type
+        - title
+        - status
+      type: object
+    WatchlistPage:
+      additionalProperties: false
+      properties:
+        items:
+          description: By name.
+          items:
+            $ref: "#/components/schemas/WatchlistSummary"
+          type: array
+        nextPageToken:
+          description: Absent on the last page.
+          type: string
+      required:
+        - items
+      type: object
+    WatchlistSection:
+      additionalProperties: false
+      properties:
+        items:
+          description: Instrument keys, such as binance:BTCUSDT, in order, each once.
+          items:
+            type: string
+          maxItems: 500
+          type: array
+        name:
+          description: Empty for the first section, which holds the rows above the first header; the others are named, uniquely whatever their case.
+          maxLength: 80
+          type: string
+      required:
+        - name
+        - items
+      type: object
+    WatchlistSummary:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        items:
+          description: How many instruments it holds.
+          format: int64
+          type: integer
+        name:
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+        version:
+          format: int32
+          type: integer
+      required:
+        - id
+        - name
+        - items
+        - version
+        - createdAt
+        - updatedAt
       type: object
 info:
   title: Wickframe API
@@ -1505,3 +1669,312 @@ paths:
       summary: List the enabled data sources
       tags:
         - Sources
+  /api/v1/watchlists:
+    get:
+      description: Returns the caller's watchlists by name. The first read gives an owner with none a watchlist of a few instruments of the first source.
+      operationId: listWatchlists
+      parameters:
+        - explode: false
+          in: query
+          name: pageSize
+          schema:
+            default: 50
+            format: int64
+            maximum: 500
+            minimum: 1
+            type: integer
+        - description: The nextPageToken of the previous page.
+          explode: false
+          in: query
+          name: pageToken
+          schema:
+            description: The nextPageToken of the previous page.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchlistPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Watchlists
+      tags:
+        - Watchlists
+    post:
+      operationId: createWatchlist
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWatchlistInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Create a watchlist
+      tags:
+        - Watchlists
+  /api/v1/watchlists/{id}:
+    delete:
+      operationId: deleteWatchlist
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Delete a watchlist
+      tags:
+        - Watchlists
+    get:
+      operationId: getWatchlist
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Watchlist
+      tags:
+        - Watchlists
+    patch:
+      description: "Renames a watchlist, as a JSON Merge Patch. If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the watchlist as stored."
+      operationId: updateWatchlist
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: The ETag of the version the change was made to; required.
+          in: header
+          name: If-Match
+          schema:
+            description: The ETag of the version the change was made to; required.
+            type: string
+      requestBody:
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/PatchWatchlistInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/WatchlistConflict"
+          description: The change was made to a version no longer stored
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "428":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Required
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Rename a watchlist
+      tags:
+        - Watchlists
+  /api/v1/watchlists/{id}/items:
+    put:
+      description: "Replaces a watchlist's sections and their instruments, in order. If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the watchlist as stored."
+      operationId: setWatchlistItems
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: The ETag of the version the change was made to; required.
+          in: header
+          name: If-Match
+          schema:
+            description: The ETag of the version the change was made to; required.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutWatchlistItemsInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/WatchlistConflict"
+          description: The change was made to a version no longer stored
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "428":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Required
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Replace a watchlist's rows
+      tags:
+        - Watchlists

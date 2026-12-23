@@ -36,7 +36,7 @@ Guidelines) adapted to Wickframe.
 | Indicators | `GET /indicators` (the catalogue: each descriptor with its `params` as an ordered list of `{id, title, schema}`, where `schema` is the param's JSON Schema) · `GET /indicators/{id}/series?instrument=&tf=&from=&to=&limit=&params=` (`params` is a JSON object such as `{"length":14}`, defaults where left out; ranges and paging as `/candles`; returns `points` of `{t, values}` with `null` values during warm-up; an invalid param is a 422 whose error `location` is `query.params.<param>`) · `POST /indicators:batchSeries` (planned) |
 | Layouts | `GET /layouts` (by name; the first read makes "Untitled" if the caller has none) · `POST /layouts` (`{id, name, doc, default?, copyDrawingsFrom?}`, with a client-made UUID; 409 for a name used, whatever its case) · `GET/PATCH/DELETE /layouts/{id}` (`PATCH` changes `name`, `doc`, which it replaces as a whole, or makes it the `default`; `DELETE` deletes its drawings too, makes the most recently changed other layout the default if it was, and refuses the last layout with 409). No `PUT` |
 | Drawings | `GET /drawings?layout=&instrument=` (a layout's drawings on an instrument, by `z`, also for a source no longer configured) · `POST /drawings:batchUpdate` (`{layout, instrument, upserts, deletes}`: creates, updates and deletes a layout's drawings on one instrument, all or none, and returns its drawings there; each change names the `version` it was made to, 0 for a new drawing with a client-made UUID; a stale one fails the batch with 409, whose body also holds the drawings as stored in `items`) |
-| Watchlists | `GET/POST /watchlists` · `GET/PATCH/DELETE /watchlists/{id}` · `PUT /watchlists/{id}/items` |
+| Watchlists | `GET /watchlists` (by name, with each one's `items` count; the first read gives an owner with none a "Watchlist" holding BTC and ETH of the first source, or `fake:DEMO`) · `POST /watchlists` (`{id, name, sections?}`, with a client-made UUID; 409 for a name used, whatever its case) · `GET/PATCH/DELETE /watchlists/{id}` (`sections` is `[{name, items: [instrument key]}]`, the first unnamed and holding the rows above the first header; `PATCH` renames) · `PUT /watchlists/{id}/items` (`{sections}`, replacing them as a whole; 422 for an instrument twice in a section, or a section name used twice whatever its case, empty or over 80 characters). A key of a source no longer configured is kept |
 | Alerts | `GET/POST /alerts` · `GET/PUT/PATCH/DELETE /alerts/{id}` · `POST /alerts/{id}:enable` · `POST /alerts/{id}:disable` · `POST /alerts:validate` · `GET /alerts/{id}/events` |
 | Channels | `GET/POST /notification-channels` · `GET/PATCH/DELETE /notification-channels/{id}` · `POST /notification-channels/{id}:test` · `GET /notification-deliveries?status=` · `POST /notification-deliveries/{id}:retry` |
 | Identity | `POST /auth/login` · `POST /auth/logout` · `GET /me` · `GET/POST /me/tokens` · `DELETE /me/tokens/{id}` · `GET/POST /users` (admin) · … |
@@ -110,12 +110,13 @@ domain, resolvable URLs can be introduced in a new API major version.
 
 * Mutable documents carry `version` (integer) and an `ETag: "<version>"`.
   `PUT`/`PATCH` require `If-Match`, `428` without it; a mismatch → `412`, whose
-  body holds the document as stored (a layout's in `layout`), so clients merge
+  body holds the document as stored (a layout's in `layout`, a watchlist's in
+  `watchlist`), so clients merge
   without reading it again.
 * `POST` creating resources will accept an **`Idempotency-Key`** header (UUID): the
   server stores the key with the response for 24 h, per user, and replays the
   stored response on retry, and a different body with the same key → `422`. Not
-  built yet: layouts and drawings take a client-made UUID instead, so a retried
+  built yet: layouts, drawings and watchlists take a client-made UUID instead, so a retried
   create is refused with 409 rather than made twice.
 * `PATCH` uses **JSON Merge Patch** (RFC 7396) with
   `Content-Type: application/merge-patch+json`.
