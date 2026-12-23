@@ -210,6 +210,7 @@ export class DrawingLayer {
   private at(x: number, y: number): Anchor | null {
     const t = this.view.xToTime(x);
     const p = this.view.yToPrice(y);
-    return t === null || p === null ? null : { t, p };
+    // Times are whole ms, as stored.
+    return t === null || p === null ? null : { t: Math.round(t), p };
   }
 }
