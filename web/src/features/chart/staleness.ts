@@ -3,6 +3,13 @@
 /** Why a chart may not show the market as it is now. */
 export type Staleness = 'reconnecting' | 'source' | 'stale';
 
+/** What each reason is called where it is shown. */
+export const staleLabels: Record<Staleness, string> = {
+  reconnecting: 'Reconnecting to the server',
+  source: 'Source reconnecting',
+  stale: 'No new data',
+};
+
 const day = 86_400_000;
 const tfUnits: Record<string, number> = {
   m: 60_000,

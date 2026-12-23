@@ -7,6 +7,7 @@ import {
   type IndicatorValues,
   PROTOCOL,
   Stitcher,
+  type SummaryItem,
   wsURL,
 } from './candles';
 
@@ -254,6 +255,36 @@ describe('CandleConnection', () => {
     history[0]?.resolve(shown([0, 0], [60_000, 0]));
     await vi.runAllTimersAsync();
     expect(got['fake:DEMO/1m']).toEqual([expect.objectContaining(bar(120_000, 'forming'))]);
+  });
+
+  test('a summary subscribes its instruments on the same socket and hears what changed', () => {
+    const items: SummaryItem[][] = [];
+    series('fake:DEMO');
+    const stop = conn.summarise({
+      instruments: ['binance:BTCUSDT', 'kraken:XBT/USD'],
+      onSummary: (i) => items.push(i),
+    });
+    const ws = socket();
+    ws.open();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(ws.sent[1]).toEqual({
+      type: 'subscribe',
+      sub: 'c2',
+      channel: 'summary',
+      instruments: ['binance:BTCUSDT', 'kraken:XBT/USD'],
+    });
+    ws.receive({ type: 'subscribed', sub: 'c2', seq: 0 });
+    const item = { instrument: 'binance:BTCUSDT', t: 60_000, c: 2, o: 1 };
+    ws.receive({ type: 'summary', sub: 'c2', seq: 1, items: [item] });
+    expect(items).toEqual([[item]]);
+    expect(history).toHaveLength(0);
+
+    ws.drop(1006);
+    vi.runOnlyPendingTimers();
+    socket().open();
+    expect(socket().sent.map((m) => m.channel)).toEqual(['candles', 'summary']);
+    stop();
+    expect(socket().sent.at(-1)).toEqual({ type: 'unsubscribe', sub: 'c2' });
   });
 
   test('loads the newest history again after a backfill, holding updates meanwhile', async () => {

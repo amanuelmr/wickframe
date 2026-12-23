@@ -122,6 +122,26 @@ export interface SeriesOptions {
   onSource?(state: 'connected' | 'disconnected'): void;
 }
 
+/** A summary of an instrument: its newest 1m bar's open time and close, and its day's open. */
+export interface SummaryItem {
+  instrument: string;
+  t?: number;
+  c?: number;
+  /** The open of its first 1m bar since 00:00 UTC, null until the server knows it. */
+  o: number | null;
+  state?: 'connected' | 'disconnected';
+}
+
+export interface SummaryOptions {
+  instruments: string[];
+  /** Gets the instruments that changed, at most once a second. */
+  onSummary(items: SummaryItem[]): void;
+  onStatus?(status: 'connected' | 'reconnecting' | 'unreachable'): void;
+  onError?(code: string, message: string): void;
+}
+
+const isSeries = (o: SeriesOptions | SummaryOptions): o is SeriesOptions => 'loadHistory' in o;
+
 /** Unsubscribes a series when called. */
 export interface Series {
   (): void;
@@ -131,7 +151,7 @@ export interface Series {
 
 interface Subscription {
   id: string;
-  opts: SeriesOptions;
+  opts: SeriesOptions | SummaryOptions;
   stitch?: Stitcher | undefined;
   history?: AbortController;
   retry?: ReturnType<typeof setTimeout>;
@@ -176,13 +196,17 @@ export class CandleConnection {
   /** Streams a series until the returned function is called, which unsubscribes it. */
   subscribe(opts: SeriesOptions): Series {
     const sub: Subscription = { id: this.newID(), opts, failures: 0 };
-    this.subs.set(sub.id, sub);
-    if (this.unreachable) opts.onStatus?.('unreachable');
-    else if (!this.ws) this.connect();
-    else if (this.ws.readyState === WebSocket.OPEN) this.sendSubscribe(sub);
+    this.add(sub);
     return Object.assign(() => this.unsubscribe(sub), {
       shown: (bars: { t: number; rev: number }[]) => sub.stitch?.shown(bars),
     });
+  }
+
+  /** Streams summaries of instruments until the returned function is called. */
+  summarise(opts: SummaryOptions): () => void {
+    const sub: Subscription = { id: this.newID(), opts, failures: 0 };
+    this.add(sub);
+    return () => this.unsubscribe(sub);
   }
 
   /** Tries again after the server was found unreachable. */
@@ -201,6 +225,13 @@ export class CandleConnection {
     this.subs.clear();
     this.forgetLeaving();
     this.ws?.close(1000);
+  }
+
+  private add(sub: Subscription): void {
+    this.subs.set(sub.id, sub);
+    if (this.unreachable) sub.opts.onStatus?.('unreachable');
+    else if (!this.ws) this.connect();
+    else if (this.ws.readyState === WebSocket.OPEN) this.sendSubscribe(sub);
   }
 
   private newID(): string {
@@ -265,8 +296,19 @@ export class CandleConnection {
   }
 
   private sendSubscribe(sub: Subscription): void {
-    const { instrument, tf, indicators } = sub.opts;
-    this.send({ type: 'subscribe', sub: sub.id, channel: 'candles', instrument, tf, indicators });
+    const o = sub.opts;
+    this.send(
+      isSeries(o)
+        ? {
+            type: 'subscribe',
+            sub: sub.id,
+            channel: 'candles',
+            instrument: o.instrument,
+            tf: o.tf,
+            indicators: o.indicators,
+          }
+        : { type: 'subscribe', sub: sub.id, channel: 'summary', instruments: o.instruments },
+    );
   }
 
   private receive(data: string): void {
@@ -277,6 +319,7 @@ export class CandleConnection {
       state?: string;
       code?: string;
       message?: string;
+      items?: SummaryItem[];
     } | null;
     try {
       msg = JSON.parse(data);
@@ -291,27 +334,32 @@ export class CandleConnection {
     // Updates may still arrive for a series just unsubscribed.
     const sub = msg?.sub === undefined ? undefined : this.subs.get(msg.sub);
     if (!sub) return;
-    if (msg?.type === 'subscribed') {
+    const opts = sub.opts;
+    if (msg?.type === 'summary' && !isSeries(opts)) {
+      opts.onSummary(msg.items ?? []);
+    } else if (msg?.type === 'subscribed' && !isSeries(opts)) {
+      this.failures = 0;
+    } else if (msg?.type === 'subscribed' && isSeries(opts)) {
       this.failures = 0;
       const stitch = new Stitcher(
-        sub.opts.onCandle,
-        (v, historical) => sub.opts.onIndicator?.(v, historical),
+        opts.onCandle,
+        (v, historical) => opts.onIndicator?.(v, historical),
         () => {
-          if (!sub.opts.indicators?.length) return;
+          if (!opts.indicators?.length) return;
           stitch.reload();
-          this.load(sub, stitch, 0);
+          this.load(sub, opts, stitch, 0);
         },
       );
       sub.stitch = stitch;
-      this.load(sub, stitch, msg.lastClosedT ?? 0);
-    } else if (msg?.type === 'backfilled' && sub.stitch) {
+      this.load(sub, opts, stitch, msg.lastClosedT ?? 0);
+    } else if (msg?.type === 'backfilled' && sub.stitch && isSeries(opts)) {
       // The recovered bars are older than the newest shown, which the chart
       // cannot insert, so the whole history is loaded again, and with it the
       // indicator series the server has replayed over them.
       sub.stitch.reload();
-      this.load(sub, sub.stitch, 0);
-    } else if (msg?.type === 'status') {
-      sub.opts.onSource?.(msg.state === 'disconnected' ? 'disconnected' : 'connected');
+      this.load(sub, opts, sub.stitch, 0);
+    } else if (msg?.type === 'status' && isSeries(opts)) {
+      opts.onSource?.(msg.state === 'disconnected' ? 'disconnected' : 'connected');
     } else if (msg?.type === 'candle') {
       sub.stitch?.live(msg as Candle);
     } else if (msg?.type === 'indicator') {
@@ -326,11 +374,16 @@ export class CandleConnection {
     }
   }
 
-  private load(sub: Subscription, stitch: Stitcher, lastClosedT: number): void {
+  private load(
+    sub: Subscription,
+    opts: SeriesOptions,
+    stitch: Stitcher,
+    lastClosedT: number,
+  ): void {
     sub.history?.abort();
     const history = new AbortController();
     sub.history = history;
-    sub.opts.loadHistory(lastClosedT, history.signal).then(
+    opts.loadHistory(lastClosedT, history.signal).then(
       (bars) => {
         if (history.signal.aborted) return;
         sub.failures = 0;
@@ -369,6 +422,14 @@ export class CandleConnection {
     };
     this.leaving.set(id, waiting);
   }
+}
+
+let shared: CandleConnection | undefined;
+
+/** The page's one connection, opened on first use. */
+export function sharedConnection(): CandleConnection {
+  shared ??= new CandleConnection(wsURL());
+  return shared;
 }
 
 export function wsURL(loc: Location = window.location): string {
