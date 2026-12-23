@@ -46,6 +46,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerLayouts(api, s)
 	registerInstruments(api, s)
 	registerSources(api, s)
+	registerWatchlists(api, s)
 	// Under /api/, a path no operation matches is a problem, not the web app the mux serves at /.
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
