@@ -33,6 +33,49 @@ export function upsert<T extends Timed>(items: T[], u: T): void {
   if (items[i]?.t === u.t) items[i] = u;
 }
 
+/**
+ * The fractional index of any time among the sorted times. Inside them it interpolates
+ * between neighbours, so a time between two (a weekend, a gap) lands between them; before
+ * the first and after the last it extrapolates by intervalMs.
+ */
+export function timeToLogical(
+  times: readonly number[],
+  t: number,
+  intervalMs: number,
+): number | null {
+  const first = times[0];
+  const last = times.at(-1);
+  if (first === undefined || last === undefined) return null;
+  if (t <= first) return (t - first) / intervalMs;
+  if (t >= last) return times.length - 1 + (t - last) / intervalMs;
+  let lo = 0;
+  let hi = times.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((times[mid] as number) <= t) lo = mid;
+    else hi = mid;
+  }
+  const t0 = times[lo] as number;
+  return lo + (t - t0) / ((times[hi] as number) - t0);
+}
+
+/** The inverse of timeToLogical. */
+export function logicalToTime(
+  times: readonly number[],
+  logical: number,
+  intervalMs: number,
+): number | null {
+  const first = times[0];
+  const last = times.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const n = times.length;
+  if (logical <= 0) return first + logical * intervalMs;
+  if (logical >= n - 1) return last + (logical - (n - 1)) * intervalMs;
+  const i = Math.floor(logical);
+  const t0 = times[i] as number;
+  return t0 + (logical - i) * ((times[i + 1] as number) - t0);
+}
+
 /** The index of the item opening at t, or -1. */
 export function indexOfTime(items: readonly Timed[], t: number): number {
   const i = indexAtOrAfter(items, t);

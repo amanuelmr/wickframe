@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'vitest';
-import { prependOlder, replaceFrom, upsert } from './bars';
+import { logicalToTime, prependOlder, replaceFrom, timeToLogical, upsert } from './bars';
 
 const at = (...ts: number[]) => ts.map((t) => ({ t, v: 0 }));
 const times = (items: { t: number }[]) => items.map((i) => i.t);
@@ -45,4 +45,48 @@ describe('upsert', () => {
       { t: 4, v: 0 },
     ]);
   });
+});
+
+const H = 3_600_000;
+const M = 60_000;
+// Friday 22:00 and 23:00, then Monday 00:00 and 01:00 (a weekend after index 1).
+const fri = Date.UTC(2026, 0, 2, 22);
+const mon = Date.UTC(2026, 0, 5, 0);
+const week = [fri, fri + H, mon, mon + H];
+
+describe('timeToLogical', () => {
+  test.each([
+    ['an exact bar time', mon, 2],
+    ['halfway between two bars', fri + H / 2, 0.5],
+    ['inside the weekend', fri + H + (mon - fri - H) / 2, 1.5],
+    ['before the first bar', fri - 3 * H, -3],
+    ['after the last bar, in the future', mon + 11 * H, 13],
+  ])('maps %s', (_, t, want) => {
+    expect(timeToLogical(week, t, H)).toBeCloseTo(want, 9);
+  });
+
+  test('returns null without bars', () => {
+    expect(timeToLogical([], mon, H)).toBeNull();
+    expect(logicalToTime([], 1, H)).toBeNull();
+  });
+
+  test('places a time inside a gap in proportion across the band slot at its start', () => {
+    // Bars at 06:00 and 21:00 with a gap 07:00-21:00, whose band takes the slot at 07:00.
+    const day = Date.UTC(2026, 10, 7);
+    const slots = [day + 6 * H, day + 7 * H, day + 21 * H];
+    expect(timeToLogical(slots, day + 6.5 * H, H)).toBeCloseTo(0.5, 9);
+    expect(timeToLogical(slots, day + 14 * H, H)).toBeCloseTo(1.5, 9);
+  });
+
+  test('places a minute-chart time between the hours of an hourly chart, and on its bar again', () => {
+    const t = mon + 37 * M;
+    const minutes = Array.from({ length: 120 }, (_, i) => mon + i * M);
+    expect(timeToLogical(week, t, H)).toBeCloseTo(2 + 37 / 60, 9);
+    expect(timeToLogical(minutes, t, M)).toBe(37);
+  });
+});
+
+test.each([-3, 0, 0.5, 1.5, 2, 3, 13])('logicalToTime inverts timeToLogical at %d', (logical) => {
+  const t = logicalToTime(week, logical, H) as number;
+  expect(timeToLogical(week, t, H)).toBeCloseTo(logical, 9);
 });
