@@ -51,6 +51,9 @@ type Config struct {
 	Acquire func(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
 	// Indicators computes the indicators listed on a subscription.
 	Indicators *cache.Cache
+	// DayOpen reads the price an instrument's UTC day opened at, false while
+	// it has no closed bar.
+	DayOpen func(ctx context.Context, in marketdata.Instrument, day int64) (float64, bool, error)
 	// Origins are the browser origins allowed to connect, such as
 	// "http://127.0.0.1:7317", compared without case or default ports.
 	// Requests without an Origin header are not from a browser page and are
@@ -59,8 +62,8 @@ type Config struct {
 	Clock   clock.Clock
 }
 
-// Gateway serves the candles channel of the protocol from a hub of candle
-// updates.
+// Gateway serves the candles and summary channels of the protocol from a hub
+// of candle updates.
 type Gateway struct {
 	cfg   Config
 	conns sync.WaitGroup
@@ -130,6 +133,7 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 	writers.Go(func() { keepalive(conn, c) })
 
 	subs := make(map[string]func()) // ends each active subscription
+	held := &heldInstruments{n: map[int32]int{}}
 	tokens := newBucket(g.cfg.Clock, subscribeRate)
 	for {
 		_, data, err := c.Read(conn)
@@ -166,14 +170,25 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			continue
 		}
 		switch {
-		case m.Channel != "candles" || m.Sub == "":
-			reject("invalid_message", "only the candles channel is supported, with a sub id")
+		case m.Channel != "candles" && m.Channel != "summary" || m.Sub == "":
+			reject("invalid_message", "only the candles and summary channels are supported, with a sub id")
 			continue
 		case subs[m.Sub] != nil:
 			reject("invalid_message", "subscription "+m.Sub+" already exists")
 			continue
 		case len(subs) >= maxSubscriptions:
 			reject("rate_limited", "at most 200 subscriptions per connection")
+			continue
+		}
+		if m.Channel == "summary" {
+			end, err := g.subscribeSummary(conn, c, m, held, &writers, reject)
+			if err != nil {
+				_ = c.Close(websocket.StatusInternalError, "could not read the instrument catalogue")
+				return
+			}
+			if end != nil {
+				subs[m.Sub] = end
+			}
 			continue
 		}
 		in, err := g.instrument(conn, m.Instrument)
@@ -423,13 +438,14 @@ func send(ctx context.Context, c *websocket.Conn, msg any) error {
 }
 
 type clientMessage struct {
-	Type       string          `json:"type"`
-	ID         string          `json:"id"`
-	Sub        string          `json:"sub"`
-	Channel    string          `json:"channel"`
-	Instrument string          `json:"instrument"`
-	TF         string          `json:"tf"`
-	Indicators []indicatorSpec `json:"indicators"`
+	Type        string          `json:"type"`
+	ID          string          `json:"id"`
+	Sub         string          `json:"sub"`
+	Channel     string          `json:"channel"`
+	Instrument  string          `json:"instrument"`
+	Instruments []string        `json:"instruments"`
+	TF          string          `json:"tf"`
+	Indicators  []indicatorSpec `json:"indicators"`
 }
 
 type indicatorSpec struct {

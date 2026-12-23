@@ -100,7 +100,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	children = append(children, supervise.Child{Name: "indicators", Run: indicators.Run})
 	gateway := ws.New(ws.Config{
 		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: acquire,
-		Indicators: indicators, Origins: names.origins, Clock: clk,
+		Indicators: indicators, DayOpen: history.DayOpen, Origins: names.origins, Clock: clk,
 	})
 
 	mux := http.NewServeMux()

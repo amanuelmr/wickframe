@@ -207,7 +207,7 @@ func TestInvalidMessagesGetAnErrorAndKeepTheConnection(t *testing.T) {
 		{`{"type":"ping","id":"p"}`, `{"type":"pong","id":"p"}`},
 		{`{"type":"ping"}`, `{"type":"pong"}`},
 		{`{"type":"hello","id":"h"}`, `{"type":"error","id":"h","code":"invalid_message","message":"unknown message type hello"}`},
-		{`{"type":"subscribe","sub":"s","channel":"status"}`, `{"type":"error","sub":"s","code":"invalid_message","message":"only the candles channel is supported, with a sub id"}`},
+		{`{"type":"subscribe","sub":"s","channel":"status"}`, `{"type":"error","sub":"s","code":"invalid_message","message":"only the candles and summary channels are supported, with a sub id"}`},
 		{`{"type":"unsubscribe","sub":"nope"}`, `{"type":"error","sub":"nope","code":"invalid_message","message":"no subscription nope"}`},
 		{`{"type":"subscribe","sub":"s","channel":"candles","instrument":"x:Y","tf":"1m"}`, `{"type":"error","sub":"s","code":"unknown_instrument","message":"unknown instrument x:Y"}`},
 		{`{"type":"subscribe","sub":"s","channel":"candles","instrument":"fake:DEMO","tf":"7m"}`, `{"type":"error","sub":"s","code":"invalid_message","message":"unknown timeframe 7m"}`},
