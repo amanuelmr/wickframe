@@ -51,7 +51,7 @@ func (s *Store) ApplyDrawings(ctx context.Context, owner id.ID, changes []worksp
 		var n int64
 		switch {
 		case c.Delete:
-			n, err = q.DeleteDrawing(ctx, db.DeleteDrawingParams{ID: d.ID[:], OwnerID: owner[:], Expected: int64(c.Version)})
+			n, err = q.DeleteDrawing(ctx, db.DeleteDrawingParams{ID: d.ID[:], OwnerID: owner[:], InstrumentKey: d.Instrument, Expected: int64(c.Version)})
 		default:
 			anchors, style, merr := marshal(d)
 			if merr != nil {

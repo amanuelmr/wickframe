@@ -17,11 +17,13 @@ ON CONFLICT (id) DO NOTHING;
 
 -- name: UpdateDrawing :execrows
 UPDATE drawings
-SET instrument_key = sqlc.arg(instrument_key), tool = sqlc.arg(tool), anchors = sqlc.arg(anchors), style = sqlc.arg(style),
+SET tool = sqlc.arg(tool), anchors = sqlc.arg(anchors), style = sqlc.arg(style),
     text = sqlc.arg(text), v = sqlc.arg(v), z = sqlc.arg(z), locked = sqlc.arg(locked), hidden = sqlc.arg(hidden),
     version = sqlc.arg(version), updated_at = sqlc.arg(updated_at)
-WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND version = sqlc.arg(expected);
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND instrument_key = sqlc.arg(instrument_key)
+    AND version = sqlc.arg(expected);
 
 -- name: DeleteDrawing :execrows
 DELETE FROM drawings
-WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND version = sqlc.arg(expected);
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND instrument_key = sqlc.arg(instrument_key)
+    AND version = sqlc.arg(expected);

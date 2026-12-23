@@ -50,7 +50,7 @@ func (s *Store) ApplyDrawings(ctx context.Context, owner id.ID, changes []worksp
 			var err error
 			switch {
 			case c.Delete:
-				n, err = q.DeleteDrawing(ctx, db.DeleteDrawingParams{ID: uuid(d.ID), OwnerID: uuid(owner), Expected: c.Version})
+				n, err = q.DeleteDrawing(ctx, db.DeleteDrawingParams{ID: uuid(d.ID), OwnerID: uuid(owner), InstrumentKey: d.Instrument, Expected: c.Version})
 			default:
 				anchors, merr := json.Marshal(d.Anchors)
 				if merr != nil {

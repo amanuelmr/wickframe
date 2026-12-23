@@ -118,4 +118,20 @@ func TestDrawings(t *testing.T, newRepo func(t *testing.T) workspace.DrawingRepo
 		}
 		check(t, repo, owner, btc, d)
 	})
+
+	t.Run("does not change or delete a drawing through another instrument", func(t *testing.T) {
+		repo := newRepo(t)
+		d := drawing(btc, 0)
+		if err := apply(t, repo, owner, create(d)); err != nil {
+			t.Fatal(err)
+		}
+		moved := d
+		moved.Instrument = eth
+		for _, c := range []workspace.Change{{Drawing: moved, Version: 1}, {Drawing: moved, Delete: true, Version: 1}} {
+			if err := apply(t, repo, owner, c); !errors.Is(err, workspace.ErrVersionMismatch) {
+				t.Errorf("%+v: err = %v, want ErrVersionMismatch", c, err)
+			}
+		}
+		check(t, repo, owner, btc, d)
+	})
 }
