@@ -6,6 +6,8 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"path"
+	"strings"
 )
 
 // make build copies web/dist here. Without it only .gitkeep is embedded, and
@@ -36,5 +38,14 @@ func handler(fsys fs.FS) http.Handler {
 			_, _ = w.Write([]byte(placeholder))
 		})
 	}
-	return http.FileServerFS(fsys)
+	files := http.FileServerFS(fsys)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The app's own routes, such as /chart/{id}, load the app; a missing asset stays a 404.
+		p := path.Clean(r.URL.Path)
+		if _, err := fs.Stat(fsys, strings.TrimPrefix(p, "/")); err != nil && path.Ext(p) == "" {
+			http.ServeFileFS(w, r, fsys, "index.html")
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
 }
