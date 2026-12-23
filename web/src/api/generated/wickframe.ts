@@ -318,7 +318,7 @@ export const PaneType = {
 export interface Pane {
   /**
      * In the order they were added, which sets their colours.
-     * @maxItems 50
+     * @maxItems 10
      */
   indicators: IndicatorInstance[];
   /**
