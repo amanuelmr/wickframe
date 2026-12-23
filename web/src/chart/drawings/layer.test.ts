@@ -82,6 +82,13 @@ describe('placing', () => {
     expect(l.placing).toBeNull();
   });
 
+  test('anchors times in whole ms, as they are stored', () => {
+    const { l } = layer();
+    l.startPlacing('horizontal_line');
+    l.pointerDown(x(3 * H) + 1 / 3, y(800));
+    expect(l.selection()?.anchors[0]?.t).toBe(3 * H + 120_000);
+  });
+
   test.each(['horizontal_line', 'vertical_line', 'text'] as const)(
     'a %s takes one click',
     (tool) => {
