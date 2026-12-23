@@ -29,8 +29,12 @@ What works today:
 - Twelve indicators, each checked against a reference implementation: SMA, EMA,
   WMA, DEMA, TEMA, HMA, VWMA, RSI, Bollinger Bands, ATR, Keltner Channels and
   Donchian Channels.
+- Drawings: trend lines, rays, horizontal and vertical lines, rectangles, Fibonacci
+  retracements and text labels. They can be moved, restyled, locked, hidden and
+  deleted, and are saved on the server, anchored to time and price, so they stay put
+  across reloads and timeframes.
 
-Not built yet: drawings, alerts, accounts and login.
+Not built yet: other drawing tools, undo, saved layouts, alerts, accounts and login.
 
 ## Why Wickframe?
 

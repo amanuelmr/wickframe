@@ -20,12 +20,17 @@ const durationUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3
  */
 export function staleAfter(tf: string, freshness = 'realtime'): number {
   if (freshness === 'eod') return Number.POSITIVE_INFINITY;
-  const [, n = '', unit = ''] = /^(\d+)(\w)$/.exec(tf) ?? [];
   let delay = 0;
   // A Go duration, such as delayed(15m0s).
   for (const [, v = '', u = ''] of freshness.matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g))
     delay += Number(v) * (durationUnits[u] ?? 0);
-  return 2 * Number(n) * (tfUnits[unit] ?? Number.NaN) + delay;
+  return 2 * barLength(tf) + delay;
+}
+
+/** A bar's length in ms, a month taken as 31 days. */
+export function barLength(tf: string): number {
+  const [, n = '', unit = ''] = /^(\d+)(\w)$/.exec(tf) ?? [];
+  return Number(n) * (tfUnits[unit] ?? Number.NaN);
 }
 
 /**

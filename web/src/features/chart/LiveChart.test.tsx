@@ -60,6 +60,15 @@ vi.mock('../../chart/engine/candle-chart', async () => {
           chart.points = [];
         },
         bars: () => chart.bars,
+        timeToX: () => null,
+        xToTime: () => null,
+        priceToY: () => null,
+        yToPrice: () => null,
+        paneSize: () => ({ width: 0, height: 0 }),
+        addOverlay: () => () => {},
+        redraw() {},
+        setPanZoom() {},
+        palette: () => ({ ink: '#000', series: [], background: '#fff', font: 'sans-serif' }),
         nearStart: () => chart.near,
         onViewChange: (f: () => void) => {
           chart.viewChanged = f;
@@ -171,6 +180,7 @@ function source() {
       const url = new URL(input, 'http://localhost');
       if (url.pathname.startsWith('/api/v1/instruments/')) return json({ tickSize: 0.5 });
       if (url.pathname === '/api/v1/sources') return json({ items: [] });
+      if (url.pathname === '/api/v1/drawings') return json({ items: [] });
       if (url.pathname === '/api/v1/indicators')
         return json({
           indicators: [

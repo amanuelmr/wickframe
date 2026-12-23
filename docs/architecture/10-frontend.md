@@ -146,23 +146,39 @@ flowchart LR
 
 ## 4. Drawing tools subsystem (`chart/drawings`)
 
-* Each tool is a **finite state machine** (idle → placing anchor 1 … → complete
-  → selected → dragging handle), independent of the renderer.
+* The tools are trend line, ray, horizontal and vertical line, rectangle, Fibonacci
+  retracement and text label (FR-CHART-05). One **state machine** works them all
+  (`chart/drawings/layer.ts`), independent of the renderer: idle → placing a tool's
+  anchors (two, or one for the horizontal and vertical lines and text) → selected →
+  dragging the body or a handle. Escape cancels placing; Delete or Backspace deletes
+  the selection; the arrow keys nudge it by one bar or one tick, ten with Shift. A
+  locked drawing can be selected, to unlock or restyle it, but not moved or deleted;
+  a hidden one is neither drawn nor hit until shown again.
 * Geometry is computed in **(time, price)** space and converted to pixels through
-  the engine's coordinate API at render time.
-* **Between bars.** An anchor time is mapped to a fractional bar index, interpolating
-  between neighbouring bars inside the data (so session gaps such as weekends work)
-  and extrapolating by the bar interval before and after it. Lightweight Charts 5.3
+  the engine's coordinate API at render time. Anchor times are whole ms.
+* **Between bars.** An anchor time is mapped to a fractional index among the time
+  scale's slots (the bars, and the slot an unrecoverable gap's band takes),
+  interpolating between neighbouring slots inside the data (so weekends, gaps and a
+  lower timeframe's times land between bars) and extrapolating by the bar interval
+  before and after it. Lightweight Charts 5.3
   converts only whole bar indexes (`logicalToCoordinate` returns 0 for a fractional
   one, and `coordinateToLogical` rounds up), so the engine adapter interpolates
   between the two whole indexes around the position, in both directions. Without
   this, anchors between bars are drawn at the left edge and every click snaps to a
-  bar ([spike](../spikes/drawing-layer.md)).
-* **Snapping ("magnet")** is a deliberate drawing-layer feature: it snaps to the
-  nearest O/H/L/C within a pixel radius when enabled. Anchors are never snapped as a
-  side effect of the library's rounding.
-* Rendering uses Lightweight Charts **series primitives**. Hit-testing uses
-  per-tool distance functions with a tolerance in CSS pixels.
+  bar ([spike](../spikes/drawing-layer.md)). An anchor before the loaded history is
+  placed by extrapolating, and moves to its true place once scroll-back loads it.
+* **Moving.** Dragging a body moves every anchor by the same time and price as the
+  pointer, so a drawing keeps its time span across a gap or a weekend, which bars
+  spaced by index would stretch; dragging a handle moves its anchor to the pointer.
+* Lines are clipped to the pane, so anchors far outside the loaded bars draw only
+  what is on screen.
+* **Snapping ("magnet")** is not built. When it is, it is a deliberate drawing-layer
+  feature: it snaps to the nearest O/H/L/C within a pixel radius when enabled.
+  Anchors are never snapped as a side effect of the library's rounding.
+* Rendering uses a Lightweight Charts **pane primitive**, which survives a change of
+  chart type. Hit-testing uses per-tool distance functions with a tolerance in CSS
+  pixels: 8 for a handle and 6 for a body, 14 and 12 for touch; a handle wins over
+  a body, and the topmost drawing wins.
 * **Pointer handling.** The library pans and zooms on mouse and touch events, not
   pointer events. The drawing layer listens to pointer events in the capture phase.
   When it takes the pointer, it calls `preventDefault()` on `pointerdown` (which
@@ -173,11 +189,18 @@ flowchart LR
 * **Autoscale.** Drawings are excluded from price autoscale, so a drawing can extend
   past the visible price range. Including them later goes through the primitive's
   `autoscaleInfo()`.
-* Commands (`create`, `move`, `restyle`, `delete`) go through an **undo/redo
-  stack**, and are persisted with debounced batch saves
-  (`POST /drawings:batchUpdate`), using optimistic updates with version checks.
-* Serialised format: `{tool, anchors: [{t, p}], style, v: <tool schema version>}`.
-  It is engine-independent (ADR-0005).
+* **Colours** are the chart's ink or one of its six series colours, stored by token
+  name so a drawing follows the theme; check-contrast holds each to 3:1 on the chart
+  background in both themes. A text label is drawn with `fillText`, never as markup,
+  and holds at most 500 characters. A retracement stores its levels in its style
+  (0, 0.236, 0.382, 0.5, 0.618, 0.786 and 1 by default) and labels each with its price.
+* Every change is applied at once and saved with debounced batch saves
+  (`POST /drawings:batchUpdate`, 09 §2), using optimistic updates with version
+  checks. A batch refused with 409 is applied again on top of the drawings as
+  stored, which the 409 returns, and the chart says so; a failed save is retried.
+  Undo and redo are not built yet.
+* Serialised format: `{tool, anchors: [{t, p}], style, text, v: <tool schema
+  version>}`. It is engine-independent (ADR-0005).
 
 ## 5. Routing (initial)
 
