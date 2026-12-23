@@ -310,6 +310,21 @@ test('shows the range it is given once the bars load, and reports where a pan se
   expect(onView).toHaveBeenCalledTimes(2);
 });
 
+test('reports where a pan settles when it was given no range', async () => {
+  chart.view = null;
+  const onView = vi.fn();
+  await scrolledBack({ onView });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  chart.view = { from: time(4600), to: time(5003) };
+  chart.viewChanged();
+  vi.advanceTimersByTime(2_000);
+  expect(onView).not.toHaveBeenCalled();
+  chart.view = { from: time(4200), to: time(4700) };
+  chart.viewChanged();
+  vi.advanceTimersByTime(2_000);
+  expect(onView).toHaveBeenCalledExactlyOnceWith({ from: time(4200), to: time(4700) });
+});
+
 test("takes the price format from the instrument's tick size", async () => {
   await scrolledBack();
   expect(chart.tickSize).toBe(0.5);
