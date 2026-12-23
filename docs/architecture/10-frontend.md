@@ -11,8 +11,10 @@
 
 A client-rendered single-page application (SPA), built by Vite into static
 assets, embedded in the Go binary (`web/dist` via `embed.FS`) and served with
-long-lived cache headers for hashed assets and `no-cache` for `index.html`. There
-is no Node.js process at runtime.
+long-lived cache headers for hashed assets and `no-cache` for `index.html`. A path
+that is not a file and has no extension, such as `/chart/{id}`, loads `index.html`;
+under `/api/` it is a Problem Details 404 instead. There is no Node.js process at
+runtime.
 
 ## 2. Source layout (`web/`)
 

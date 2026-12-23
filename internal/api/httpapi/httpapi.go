@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -45,6 +46,12 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerLayouts(api, s)
 	registerInstruments(api, s)
 	registerSources(api, s)
+	// Under /api/, a path no operation matches is a problem, not the web app the mux serves at /.
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(huma.Error404NotFound("no operation at " + r.URL.Path))
+	})
 	return api
 }
 
