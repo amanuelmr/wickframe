@@ -17,6 +17,7 @@ const chart = vi.hoisted(() => ({
   stale: false,
   made: 0,
   viewChanged: () => {},
+  view: null as { from: number; to: number } | null,
 }));
 
 // The chart engine draws on a canvas, which jsdom lacks, so this one keeps what it
@@ -72,6 +73,10 @@ vi.mock('../../chart/engine/candle-chart', async () => {
         nearStart: () => chart.near,
         onViewChange: (f: () => void) => {
           chart.viewChanged = f;
+        },
+        view: () => chart.view,
+        setView: (r: { from: number; to: number }) => {
+          chart.view = r;
         },
         destroy() {},
       };
@@ -133,7 +138,7 @@ test('the source line comes back when the chart reconnects', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <LiveChart instrument="binance:BTCUSDT" tf="1m" />
+      <LiveChart layout="l1" instrument="binance:BTCUSDT" tf="1m" />
       <SourceAttribution instrument="binance:BTCUSDT" />
     </QueryClientProvider>,
   );
@@ -222,14 +227,20 @@ let client: QueryClient;
 let rendered: ReturnType<typeof render> | undefined;
 
 // The newest page, then one older page, as when the user has scrolled back once.
-async function scrolledBack() {
+async function scrolledBack(props: Partial<Parameters<typeof LiveChart>[0]> = {}) {
   vi.stubGlobal('WebSocket', FakeSocket);
   const src = source();
   const before = FakeSocket.sent.length;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   rendered = render(
     <QueryClientProvider client={client}>
-      <LiveChart instrument="binance:BTCUSDT" tf="1m" indicators={[{ id: 'sma', params: {} }]} />
+      <LiveChart
+        layout="l1"
+        instrument="binance:BTCUSDT"
+        tf="1m"
+        indicators={[{ id: 'sma', params: {} }]}
+        {...props}
+      />
     </QueryClientProvider>,
   );
   await vi.waitFor(() => expect(FakeSocket.last).toBeDefined());
@@ -257,6 +268,7 @@ test('switches the chart type without making the chart again or loading its bars
   rendered?.rerender(
     <QueryClientProvider client={client}>
       <LiveChart
+        layout="l1"
         instrument="binance:BTCUSDT"
         tf="1m"
         type="area"
@@ -268,6 +280,34 @@ test('switches the chart type without making the chart again or loading its bars
   expect(chart.made).toBe(made);
   expect(src.asked).toHaveLength(asked);
   expect(indexes(chart.bars)).toEqual(range(1001, 5000));
+});
+
+test('shows the range it is given once the bars load, and reports where a pan settles', async () => {
+  chart.view = null;
+  const onView = vi.fn();
+  const onLoaded = vi.fn();
+  await scrolledBack({ range: { from: time(4000), to: time(4500) }, onView, onLoaded });
+  expect(chart.view).toEqual({ from: time(4000), to: time(4500) });
+  expect(onLoaded).toHaveBeenCalledOnce();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const pan = (view: { from: number; to: number }) => {
+    chart.view = view;
+    chart.viewChanged();
+  };
+  pan({ from: time(4100), to: time(4600) });
+  vi.advanceTimersByTime(1_000);
+  pan({ from: time(4200), to: time(4700) });
+  vi.advanceTimersByTime(1_999);
+  expect(onView).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(onView).toHaveBeenCalledExactlyOnceWith({ from: time(4200), to: time(4700) });
+  // At the newest bar the chart follows new bars, so no range is kept.
+  pan({ from: time(4600), to: time(5003) });
+  vi.advanceTimersByTime(2_000);
+  expect(onView).toHaveBeenLastCalledWith(undefined);
+  pan({ from: time(4500), to: time(5002) });
+  vi.advanceTimersByTime(2_000);
+  expect(onView).toHaveBeenCalledTimes(2);
 });
 
 test("takes the price format from the instrument's tick size", async () => {

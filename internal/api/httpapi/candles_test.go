@@ -78,7 +78,7 @@ func handler(candles marketdata.CandleRepository, store *sqlite.Store, connector
 		Instruments: store,
 		History:     history,
 		Indicators:  cache.New(indicator.Builtins, candles, history, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), log),
-		Drawings:    workspace.NewService(store, clock.System{}),
+		Workspace:   workspace.NewService(store, clock.System{}),
 		Log:         log,
 	})
 	return mux

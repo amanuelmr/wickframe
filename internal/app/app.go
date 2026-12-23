@@ -104,7 +104,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	})
 
 	mux := http.NewServeMux()
-	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: infos, Drawings: workspace.NewService(store, clk), Log: log})
+	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: infos, Workspace: workspace.NewService(store, clk), Log: log})
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
 

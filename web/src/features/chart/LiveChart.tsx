@@ -45,16 +45,17 @@ const staleLabels: Record<Staleness, string> = {
 // Every chart shares one socket.
 let connection: CandleConnection | undefined;
 
-// One per instrument, so drawings carry over a change of timeframe without a reload.
+// One per layout and instrument, so drawings carry over a change of timeframe without a reload.
 const drawingStores = new Map<string, DrawingStore>();
-const drawingStore = (instrument: string) => {
-  let store = drawingStores.get(instrument);
+const drawingStore = (layout: string, instrument: string) => {
+  const key = `${layout} ${instrument}`;
+  let store = drawingStores.get(key);
   if (!store) {
     store = new DrawingStore({
-      list: async () => (await listDrawings({ instrument })).items,
+      list: async () => (await listDrawings({ layout, instrument })).items,
       batch: async (upserts, deletes) => {
         try {
-          return (await batchUpdateDrawings({ instrument, upserts, deletes })).items;
+          return (await batchUpdateDrawings({ layout, instrument, upserts, deletes })).items;
         } catch (err) {
           if (err instanceof ProblemError && err.problem.type === 'urn:wickframe:problem:conflict')
             throw new Conflict((err.problem as unknown as DrawingConflict).items);
@@ -71,10 +72,17 @@ const drawingStore = (instrument: string) => {
         }
       },
     });
-    drawingStores.set(instrument, store);
+    drawingStores.set(key, store);
   }
   return store;
 };
+
+/** Saves the drawings of a layout that are not saved yet. */
+export async function flushDrawings(layout: string): Promise<void> {
+  await Promise.all(
+    [...drawingStores].filter(([k]) => k.startsWith(`${layout} `)).map(([, s]) => s.flush()),
+  );
+}
 
 const saveLabels: Record<Exclude<SaveState, 'invalid'>, string | null> = {
   saved: null,
@@ -85,6 +93,10 @@ const saveLabels: Record<Exclude<SaveState, 'invalid'>, string | null> = {
 const pageSize = 2000;
 // Pan and zoom stay smooth up to this many bars (NFR-PERF-02).
 const maxBars = 20_000;
+// The view is reported once a pan or zoom settles.
+const viewSettleMs = 2_000;
+
+type TimeRange = { from: number; to: number };
 
 type Page = OlderPage & {
   bars: Bar[];
@@ -93,17 +105,28 @@ type Page = OlderPage & {
 };
 
 export function LiveChart({
+  layout,
   instrument,
   tf,
   type = 'candles',
   volume = true,
   indicators = [],
+  range,
+  onView,
+  onLoaded,
 }: {
+  layout: string;
   instrument: string;
   tf: GetCandlesTf;
   type?: ChartType;
   volume?: boolean;
   indicators?: ChartIndicator[];
+  /** The times to show once the bars load; the newest bars when absent. */
+  range?: TimeRange | undefined;
+  /** Called with the times shown once a pan or zoom settles, or undefined at the newest bar. */
+  onView?: (range: TimeRange | undefined) => void;
+  /** Called once the first bars are shown. */
+  onLoaded?: () => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const readout = useRef<HTMLDivElement>(null);
@@ -133,6 +156,8 @@ export function LiveChart({
     staleAfter: number;
     source?: string | undefined;
   }>({ type, volume, staleAfter: staleAfter(tf, freshness) });
+  const view = useRef({ range, onView, onLoaded });
+  view.current = { range, onView, onLoaded };
   Object.assign(shown.current, {
     tickSize,
     type,
@@ -174,7 +199,7 @@ export function LiveChart({
     setNotice(null);
     const chart = createCandleChart(el.current, lines, shown.current, barLength(tf));
     shown.current.chart = chart;
-    const store = drawingStore(instrument);
+    const store = drawingStore(layout, instrument);
     const drawings = attachDrawings(el.current, chart, {
       onChange: (c) => store.apply(c),
       onState: setDrawing,
@@ -252,7 +277,22 @@ export function LiveChart({
       maxBars,
       pageSize,
     });
-    chart.onViewChange(() => scroll.check());
+    // Unset until the bars load and the range is restored, so that is not reported.
+    let reported: string | undefined;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    chart.onViewChange(() => {
+      scroll.check();
+      if (reported === undefined) return;
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        const v = chart.view();
+        const last = chart.bars().at(-1)?.t;
+        const at = v && last !== undefined && v.to < last ? v : undefined;
+        if (JSON.stringify(at) === reported) return;
+        reported = JSON.stringify(at);
+        view.current.onView?.(at);
+      }, viewSettleMs);
+    });
     let socket: 'connected' | 'reconnecting' = 'connected';
     let source: 'connected' | 'disconnected' = 'connected';
     let updatedAt = Date.now();
@@ -300,6 +340,12 @@ export function LiveChart({
         chart.setData(page.bars, page.gaps);
         for (const [i, s] of drawn.entries()) chart.setIndicator(s.key, pages[i]?.points ?? []);
         scroll.resume(kept ? undefined : { nextTo: page.nextTo, complete: page.historyComplete });
+        if (reported === undefined) {
+          const { range, onLoaded } = view.current;
+          if (range) chart.setView(range);
+          reported = JSON.stringify(range);
+          onLoaded?.();
+        }
         return chart.bars().map((b) => ({ t: b.t, rev: b.rev ?? 0 }));
       },
       onCandle: (c, historical) => {
@@ -325,6 +371,7 @@ export function LiveChart({
     });
     return () => {
       unsubscribe();
+      clearTimeout(settle);
       void store.flush();
       drawings.destroy();
       layer.current = undefined;
@@ -335,7 +382,7 @@ export function LiveChart({
       stop();
       chart.destroy();
     };
-  }, [instrument, tf, listed, catalogue, queryClient]);
+  }, [layout, instrument, tf, listed, catalogue, queryClient]);
   useEffect(() => {
     if (tickSize) shown.current.chart?.setTickSize(tickSize);
   }, [tickSize]);

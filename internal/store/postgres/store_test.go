@@ -7,20 +7,27 @@ package postgres_test
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	_ "github.com/jackc/pgx/v5/stdlib" // the pgx database/sql driver
+	"github.com/pressly/goose/v3"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/store/postgres"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 	"github.com/amanuelmr/wickframe/internal/workspace"
+	"github.com/amanuelmr/wickframe/migrations"
 )
 
 // CI also runs postgres:16-alpine, the oldest supported server.
@@ -96,6 +103,55 @@ func TestContract(t *testing.T) {
 		storetest.TestGaps(t, func(t *testing.T) marketdata.GapRepository { return newStore(t) })
 	})
 	t.Run("drawings", func(t *testing.T) {
-		storetest.TestDrawings(t, func(t *testing.T) workspace.DrawingRepository { return newStore(t) })
+		storetest.TestDrawings(t, func(t *testing.T) workspace.Repository { return newStore(t) })
+	})
+	t.Run("layouts", func(t *testing.T) {
+		storetest.TestLayouts(t, func(t *testing.T) workspace.Repository { return newStore(t) })
+	})
+	t.Run("migration puts drawings saved before layouts in one", func(t *testing.T) {
+		dsn := newDatabase(t)
+		db, err := sql.Open("pgx", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Postgres)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.UpTo(t.Context(), 4); err != nil {
+			t.Fatal(err)
+		}
+		// As #35 wrote them: seven on BTCUSDT and an older one on ETHUSDT.
+		if _, err := db.ExecContext(t.Context(), `
+			INSERT INTO drawings (id, owner_id, instrument_key, tool, anchors, style, text, v, z, locked, hidden, version, updated_at)
+			SELECT gen_random_uuid(), $1, CASE WHEN i = 8 THEN 'binance:ETHUSDT' ELSE 'binance:BTCUSDT' END, 'horizontal_line',
+				'[{"t":1,"p":1}]', '{"color":"ink","width":1,"dash":false}', '', 1, i, false, false, 1, 100 - i
+			FROM generate_series(1, 8) AS i`, identity.PersonalOwner.String()); err != nil {
+			t.Fatal(err)
+		}
+		s, err := postgres.Open(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		for range 2 {
+			if err := s.Migrate(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ls, err := workspace.NewService(s, clock.System{}).Layouts(t.Context(), identity.PersonalOwner, "", 50, func(context.Context) string {
+			t.Error("made a first layout although the migration made one")
+			return "fake:DEMO"
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ls) != 1 || ls[0].Name != "Untitled" || !ls[0].Default || ls[0].Drawings != 8 {
+			t.Fatalf("layouts = %+v, want one default Untitled with all 8 drawings", ls)
+		}
+		if !strings.Contains(string(ls[0].Doc), `"instrument": "binance:BTCUSDT"`) {
+			t.Errorf("doc = %s, want it open on binance:BTCUSDT, where the drawing changed last is", ls[0].Doc)
+		}
 	})
 }

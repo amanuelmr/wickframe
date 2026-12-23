@@ -18,8 +18,8 @@ import (
 var _ workspace.DrawingRepository = (*Store)(nil)
 
 // Drawings implements workspace.DrawingRepository.
-func (s *Store) Drawings(ctx context.Context, owner id.ID, instrument string) ([]workspace.Drawing, error) {
-	rows, err := s.q.ListDrawings(ctx, db.ListDrawingsParams{OwnerID: uuid(owner), InstrumentKey: instrument})
+func (s *Store) Drawings(ctx context.Context, owner, layout id.ID, instrument string) ([]workspace.Drawing, error) {
+	rows, err := s.q.ListDrawings(ctx, db.ListDrawingsParams{OwnerID: uuid(owner), LayoutID: uuid(layout), InstrumentKey: instrument})
 	if err != nil {
 		return nil, fmt.Errorf("drawings %s: %w", instrument, err)
 	}
@@ -41,16 +41,19 @@ func (s *Store) Drawings(ctx context.Context, owner id.ID, instrument string) ([
 }
 
 // ApplyDrawings implements workspace.DrawingRepository.
-func (s *Store) ApplyDrawings(ctx context.Context, owner id.ID, changes []workspace.Change) error {
+func (s *Store) ApplyDrawings(ctx context.Context, owner, layout id.ID, changes []workspace.Change) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		if _, err := q.GetLayout(ctx, db.GetLayoutParams{ID: uuid(layout), OwnerID: uuid(owner)}); err != nil {
+			return fmt.Errorf("layout %s: %w", layout, notFound(err))
+		}
 		for _, c := range changes {
 			d := c.Drawing
 			var n int64
 			var err error
 			switch {
 			case c.Delete:
-				n, err = q.DeleteDrawing(ctx, db.DeleteDrawingParams{ID: uuid(d.ID), OwnerID: uuid(owner), InstrumentKey: d.Instrument, Expected: c.Version})
+				n, err = q.DeleteDrawing(ctx, db.DeleteDrawingParams{ID: uuid(d.ID), OwnerID: uuid(owner), LayoutID: uuid(layout), InstrumentKey: d.Instrument, Expected: c.Version})
 			default:
 				anchors, merr := json.Marshal(d.Anchors)
 				if merr != nil {
@@ -62,7 +65,7 @@ func (s *Store) ApplyDrawings(ctx context.Context, owner id.ID, changes []worksp
 				}
 				if c.Version == 0 {
 					n, err = q.InsertDrawing(ctx, db.InsertDrawingParams{
-						ID: uuid(d.ID), OwnerID: uuid(owner), InstrumentKey: d.Instrument, Tool: string(d.Tool), Anchors: anchors, Style: style,
+						ID: uuid(d.ID), LayoutID: uuid(layout), OwnerID: uuid(owner), InstrumentKey: d.Instrument, Tool: string(d.Tool), Anchors: anchors, Style: style,
 						Text: d.Text, V: d.V, Z: d.Z, Locked: d.Locked, Hidden: d.Hidden,
 						Version: d.Version, UpdatedAt: d.UpdatedAt,
 					})
@@ -70,7 +73,7 @@ func (s *Store) ApplyDrawings(ctx context.Context, owner id.ID, changes []worksp
 					n, err = q.UpdateDrawing(ctx, db.UpdateDrawingParams{
 						InstrumentKey: d.Instrument, Tool: string(d.Tool), Anchors: anchors, Style: style,
 						Text: d.Text, V: d.V, Z: d.Z, Locked: d.Locked, Hidden: d.Hidden,
-						Version: d.Version, UpdatedAt: d.UpdatedAt, ID: uuid(d.ID), OwnerID: uuid(owner), Expected: c.Version,
+						Version: d.Version, UpdatedAt: d.UpdatedAt, ID: uuid(d.ID), OwnerID: uuid(owner), LayoutID: uuid(layout), Expected: c.Version,
 					})
 				}
 			}

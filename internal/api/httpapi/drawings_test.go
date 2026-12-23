@@ -48,6 +48,19 @@ func send(t *testing.T, h http.Handler, method, target, body string) (int, drawi
 	return rec.Code, b
 }
 
+// firstLayout returns the ID of the layout an owner starts with.
+func firstLayout(t *testing.T, h http.Handler) string {
+	t.Helper()
+	rec := request(t, h, http.MethodGet, "/api/v1/layouts", "", nil)
+	var b struct {
+		Items []struct{ ID string } `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil || len(b.Items) != 1 {
+		t.Fatalf("layouts = %d %s", rec.Code, rec.Body)
+	}
+	return b.Items[0].ID
+}
+
 func summarise(b drawingsBody) []string {
 	out := make([]string, 0, len(b.Items))
 	for _, d := range b.Items {
@@ -59,7 +72,8 @@ func summarise(b drawingsBody) []string {
 func TestDrawingsAreChangedInABatchAndListedPerInstrument(t *testing.T) {
 	store := newStore(t)
 	h := handler(store, store, nil)
-	batch := `{"instrument":"binance:BTCUSDT","upserts":[` + trendLine(0) + `,{"id":"` + textID +
+	lay := firstLayout(t, h)
+	batch := `{"layout":"` + lay + `","instrument":"binance:BTCUSDT","upserts":[` + trendLine(0) + `,{"id":"` + textID +
 		`","tool":"text","anchors":[{"t":1767225600000,"p":101}],"style":{"color":"ink","width":1,"dash":false},"text":"<b>buy</b>","v":1,"z":1,"locked":true,"hidden":false,"version":0}]}`
 	code, b := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", batch)
 	if code != http.StatusOK {
@@ -71,16 +85,16 @@ func TestDrawingsAreChangedInABatchAndListedPerInstrument(t *testing.T) {
 	if b.Items[1].Text != "<b>buy</b>" {
 		t.Errorf("text = %q, want it as sent", b.Items[1].Text)
 	}
-	_, b = send(t, h, http.MethodGet, "/api/v1/drawings?instrument=binance:BTCUSDT", "")
+	_, b = send(t, h, http.MethodGet, "/api/v1/drawings?layout="+lay+"&instrument=binance:BTCUSDT", "")
 	if diff := cmp.Diff([]string{"trend_line v1", "text v1"}, summarise(b)); diff != "" {
 		t.Errorf("list (-want +got):\n%s", diff)
 	}
-	if _, b = send(t, h, http.MethodGet, "/api/v1/drawings?instrument=binance:ETHUSDT", ""); len(b.Items) != 0 {
+	if _, b = send(t, h, http.MethodGet, "/api/v1/drawings?layout="+lay+"&instrument=binance:ETHUSDT", ""); len(b.Items) != 0 {
 		t.Errorf("another instrument lists %+v", b.Items)
 	}
 
 	code, b = send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate",
-		`{"instrument":"binance:BTCUSDT","upserts":[`+trendLine(1)+`],"deletes":[{"id":"`+textID+`","version":1}]}`)
+		`{"layout":"`+lay+`","instrument":"binance:BTCUSDT","upserts":[`+trendLine(1)+`],"deletes":[{"id":"`+textID+`","version":1}]}`)
 	if code != http.StatusOK {
 		t.Fatalf("second batchUpdate = %d %+v", code, b)
 	}
@@ -92,14 +106,15 @@ func TestDrawingsAreChangedInABatchAndListedPerInstrument(t *testing.T) {
 func TestDrawingsAStaleChangeIsAConflictThatReturnsTheStoredDrawings(t *testing.T) {
 	store := newStore(t)
 	h := handler(store, store, nil)
-	create := `{"instrument":"binance:BTCUSDT","upserts":[` + trendLine(0) + `]}`
+	lay := firstLayout(t, h)
+	create := `{"layout":"` + lay + `","instrument":"binance:BTCUSDT","upserts":[` + trendLine(0) + `]}`
 	if code, b := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", create); code != http.StatusOK {
 		t.Fatalf("create = %d %+v", code, b)
 	}
 	for name, body := range map[string]string{
 		"create again": create,
-		"stale update": `{"instrument":"binance:BTCUSDT","upserts":[` + trendLine(3) + `]}`,
-		"stale delete": `{"instrument":"binance:BTCUSDT","deletes":[{"id":"` + lineID + `","version":2}]}`,
+		"stale update": `{"layout":"` + lay + `","instrument":"binance:BTCUSDT","upserts":[` + trendLine(3) + `]}`,
+		"stale delete": `{"layout":"` + lay + `","instrument":"binance:BTCUSDT","deletes":[{"id":"` + lineID + `","version":2}]}`,
 	} {
 		code, b := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", body)
 		if code != http.StatusConflict || b.Type != "urn:wickframe:problem:conflict" {
@@ -114,6 +129,7 @@ func TestDrawingsAStaleChangeIsAConflictThatReturnsTheStoredDrawings(t *testing.
 func TestDrawingsRejectAnInvalidDrawing(t *testing.T) {
 	store := newStore(t)
 	h := handler(store, store, nil)
+	lay := firstLayout(t, h)
 	for name, upsert := range map[string]string{
 		"one anchor for a line": strings.Replace(trendLine(0), `,{"t":1767229200000,"p":105.5}`, "", 1),
 		"long text":             strings.Replace(trendLine(0), `"v":1`, `"text":"`+strings.Repeat("é", 501)+`","v":1`, 1),
@@ -121,27 +137,32 @@ func TestDrawingsRejectAnInvalidDrawing(t *testing.T) {
 		"not a UUID":            strings.Replace(trendLine(0), lineID, "42", 1),
 		"newer schema":          strings.Replace(trendLine(0), `"v":1`, `"v":2`, 1),
 	} {
-		code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"instrument":"binance:BTCUSDT","upserts":[`+upsert+`]}`)
+		code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"layout":"`+lay+`","instrument":"binance:BTCUSDT","upserts":[`+upsert+`]}`)
 		if code != http.StatusUnprocessableEntity {
 			t.Errorf("%s = %d, want 422", name, code)
 		}
 	}
-	if code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"instrument":"BTCUSDT","upserts":[`+trendLine(0)+`]}`); code != http.StatusUnprocessableEntity {
+	if code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"layout":"`+lay+`","instrument":"BTCUSDT","upserts":[`+trendLine(0)+`]}`); code != http.StatusUnprocessableEntity {
 		t.Errorf("no source in the instrument key = %d, want 422", code)
+	}
+	unknown := `{"layout":"019b3a00-0000-7000-8000-0000000000ff","instrument":"binance:BTCUSDT","upserts":[` + trendLine(0) + `]}`
+	if code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", unknown); code != http.StatusNotFound {
+		t.Errorf("unknown layout = %d, want 404", code)
 	}
 }
 
 func TestDrawingsOfASourceNoLongerConfiguredStillListAndDelete(t *testing.T) {
 	store := newStore(t)
 	h := handler(store, store, nil)
-	create := `{"instrument":"gone:XYZ","upserts":[` + trendLine(0) + `]}`
+	lay := firstLayout(t, h)
+	create := `{"layout":"` + lay + `","instrument":"gone:XYZ","upserts":[` + trendLine(0) + `]}`
 	if code, b := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", create); code != http.StatusOK {
 		t.Fatalf("create = %d %+v", code, b)
 	}
-	if _, b := send(t, h, http.MethodGet, "/api/v1/drawings?instrument=gone:XYZ", ""); len(b.Items) != 1 {
+	if _, b := send(t, h, http.MethodGet, "/api/v1/drawings?layout="+lay+"&instrument=gone:XYZ", ""); len(b.Items) != 1 {
 		t.Fatalf("list = %+v, want the drawing", b.Items)
 	}
-	code, b := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"instrument":"gone:XYZ","deletes":[{"id":"`+lineID+`","version":1}]}`)
+	code, b := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"layout":"`+lay+`","instrument":"gone:XYZ","deletes":[{"id":"`+lineID+`","version":1}]}`)
 	if code != http.StatusOK || len(b.Items) != 0 {
 		t.Errorf("delete = %d %+v, want 200 and none left", code, b.Items)
 	}

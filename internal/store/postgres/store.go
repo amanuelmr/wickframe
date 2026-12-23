@@ -53,7 +53,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	sqlDB := stdlib.OpenDBFromPool(s.pool)
 	defer func() { _ = sqlDB.Close() }()
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Postgres, goose.WithSessionLocker(locker))
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Postgres, goose.WithSessionLocker(locker),
+		goose.WithGoMigrations(migrations.PostgresGo...))
 	if err != nil {
 		return fmt.Errorf("postgres migrations: %w", err)
 	}

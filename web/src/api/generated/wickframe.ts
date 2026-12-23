@@ -159,6 +159,8 @@ export interface BatchInputBody {
   deletes?: Deletion[];
   /** Instrument key of every drawing changed. */
   instrument: string;
+  /** The layout of every drawing changed. */
+  layout: string;
   /** @maxItems 500 */
   upserts?: Drawing[];
 }
@@ -257,6 +259,103 @@ export interface Descriptor {
 
 export interface Catalogue {
   indicators: Descriptor[];
+}
+
+/**
+ * Parameter values; defaults where left out.
+ */
+export type IndicatorInstanceParams = {[key: string]: unknown};
+
+export interface IndicatorInstance {
+  /**
+     * Indicator id, as in GET /indicators.
+     * @minLength 1
+     */
+  id: string;
+  /** Parameter values; defaults where left out. */
+  params: IndicatorInstanceParams;
+}
+
+export interface TimeRange {
+  /** Unix ms UTC. */
+  from: number;
+  /** Unix ms UTC. */
+  to: number;
+}
+
+export type PaneTf = typeof PaneTf[keyof typeof PaneTf];
+
+
+export const PaneTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+/**
+ * Chart type.
+ */
+export type PaneType = typeof PaneType[keyof typeof PaneType];
+
+
+export const PaneType = {
+  candles: 'candles',
+  bars: 'bars',
+  line: 'line',
+  area: 'area',
+} as const;
+
+export interface Pane {
+  /**
+     * In the order they were added, which sets their colours.
+     * @maxItems 50
+     */
+  indicators: IndicatorInstance[];
+  /**
+     * Instrument key, such as binance:BTCUSDT.
+     * @pattern ^[^:]+:.+$
+     */
+  instrument: string;
+  /** The visible time range; the newest bars when absent. */
+  range?: TimeRange;
+  tf: PaneTf;
+  /** Chart type. */
+  type: PaneType;
+  volume: boolean;
+}
+
+export interface LayoutDoc {
+  /**
+     * The layout's charts; one until grids exist.
+     * @minItems 1
+     * @maxItems 1
+     */
+  panes: Pane[];
+}
+
+export interface CreateLayoutInputBody {
+  /** A layout whose drawings are copied into the new one. */
+  copyDrawingsFrom?: string;
+  default?: boolean;
+  doc: LayoutDoc;
+  /** Made by the client, so a retry cannot create it twice. */
+  id: string;
+  /**
+     * Unique per owner whatever its case.
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
 }
 
 /**
@@ -370,6 +469,67 @@ export interface InstrumentPage {
   nextPageToken?: string;
 }
 
+export interface Layout {
+  createdAt: string;
+  /** Whether it opens on start. */
+  default: boolean;
+  doc: LayoutDoc;
+  /** How many drawings it holds, on every instrument. */
+  drawings: number;
+  id: string;
+  name: string;
+  /** Version of the doc's schema. */
+  schemaVersion: number;
+  updatedAt: string;
+  /** The stored version, also sent as the ETag. */
+  version: number;
+}
+
+/**
+ * Stable identifier of the problem; clients branch on it, never on title or detail.
+ */
+export type LayoutConflictType = typeof LayoutConflictType[keyof typeof LayoutConflictType];
+
+
+export const LayoutConflictType = {
+  'about:blank': 'about:blank',
+  'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
+  'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
+  'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
+  'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
+} as const;
+
+export interface LayoutConflict {
+  detail?: string;
+  errors?: ErrorDetail[];
+  layout: Layout;
+  status: number;
+  title: string;
+  /** Stable identifier of the problem; clients branch on it, never on title or detail. */
+  type: LayoutConflictType;
+}
+
+export interface LayoutPage {
+  /** By name. */
+  items: Layout[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
+}
+
+export interface PatchLayoutInputBody {
+  /** Makes it the default; another layout is made the default to unset it. */
+  default?: true;
+  /** Replaces the document as a whole. */
+  doc?: LayoutDoc;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name?: string;
+}
+
 /**
  * Stable identifier of the problem; clients branch on it, never on title or detail.
  */
@@ -456,6 +616,8 @@ export const GetCandlesTf = {
 } as const;
 
 export type ListDrawingsParams = {
+  /** The layout the drawings are in. */
+  layout: string;
   /** Instrument key, such as binance:BTCUSDT. */
   instrument: string;
 };
@@ -530,6 +692,16 @@ export const SearchInstrumentsKind = {
   fx: 'fx',
   index: 'index',
 } as const;
+
+export type ListLayoutsParams = {
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  pageSize?: number;
+  /** The nextPageToken of the previous page. */
+  pageToken?: string;
+};
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
@@ -707,7 +879,7 @@ export const getListDrawingsUrl = (params: ListDrawingsParams,) => {
 }
 
 /**
- * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
  * @summary Drawings
  */
 export const listDrawings = async (params: ListDrawingsParams, options?: Parameters<typeof apiFetch>[1]): Promise<DrawingList> => {
@@ -755,7 +927,7 @@ export type ListDrawingsQueryError = ErrorType<Problem>
 
 
 /**
- * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -769,7 +941,7 @@ export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -783,7 +955,7 @@ export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -791,7 +963,7 @@ export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the caller's drawings on an instrument, also for a source no longer configured.
+ * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -821,7 +993,7 @@ export const getBatchUpdateDrawingsUrl = () => {
 }
 
 /**
- * Creates, updates and deletes drawings on one instrument, all or none, and returns its drawings. A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.
+ * Creates, updates and deletes the drawings of a layout on one instrument, all or none, and returns its drawings there. A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.
  * @summary Change drawings
  */
 export const batchUpdateDrawings = async (batchInputBody: NonReadonly<BatchInputBody>, options?: Parameters<typeof apiFetch>[1]): Promise<DrawingList> => {
@@ -841,7 +1013,7 @@ export const batchUpdateDrawings = async (batchInputBody: NonReadonly<BatchInput
 
 export const getBatchUpdateDrawingsMutationKey = () => ['batchUpdateDrawings'] as const;
 
-export const getBatchUpdateDrawingsMutationOptions = <TError = ErrorType<DrawingConflict | Problem>,
+export const getBatchUpdateDrawingsMutationOptions = <TError = ErrorType<Problem | DrawingConflict>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof batchUpdateDrawings>>, TError,BatchUpdateDrawingsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof batchUpdateDrawings>>, TError,BatchUpdateDrawingsMutationVariables, TContext> => {
 
@@ -870,14 +1042,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type BatchUpdateDrawingsMutationResult = NonNullable<Awaited<ReturnType<typeof batchUpdateDrawings>>>
     export type BatchUpdateDrawingsMutationBody = NonReadonly<BatchInputBody>
-    export type BatchUpdateDrawingsMutationError = ErrorType<DrawingConflict | Problem>
+    export type BatchUpdateDrawingsMutationError = ErrorType<Problem | DrawingConflict>
     export type BatchUpdateDrawingsMutationVariables = {data: NonReadonly<BatchInputBody>}
 
     /**
- * Creates, updates and deletes drawings on one instrument, all or none, and returns its drawings. A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.
+ * Creates, updates and deletes the drawings of a layout on one instrument, all or none, and returns its drawings there. A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.
  * @summary Change drawings
  */
-export const useBatchUpdateDrawings = <TError = ErrorType<DrawingConflict | Problem>,
+export const useBatchUpdateDrawings = <TError = ErrorType<Problem | DrawingConflict>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof batchUpdateDrawings>>, TError,BatchUpdateDrawingsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof batchUpdateDrawings>>,
@@ -1352,6 +1524,457 @@ export function useGetInstrument<TData = Awaited<ReturnType<typeof getInstrument
 
 
 
+
+export const getListLayoutsUrl = (params?: ListLayoutsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/layouts?${stringifiedParams}` : `/api/v1/layouts`
+}
+
+/**
+ * Returns the caller's layouts by name. An owner always has one: the first read creates "Untitled" if there is none.
+ * @summary Layouts
+ */
+export const listLayouts = async (params?: ListLayoutsParams, options?: Parameters<typeof apiFetch>[1]): Promise<LayoutPage> => {
+
+  return apiFetch<LayoutPage>(getListLayoutsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListLayoutsQueryKey = (params?: ListLayoutsParams,) => {
+    return [
+    `/api/v1/layouts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListLayoutsQueryOptions = <TData = Awaited<ReturnType<typeof listLayouts>>, TError = ErrorType<Problem>>(params?: ListLayoutsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayouts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLayoutsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLayouts>>> = ({ signal }) => listLayouts(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLayouts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListLayoutsQueryResult = NonNullable<Awaited<ReturnType<typeof listLayouts>>>
+export type ListLayoutsQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the caller's layouts by name. An owner always has one: the first read creates "Untitled" if there is none.
+ * @summary Layouts
+ */
+export function useListLayouts<TData = Awaited<ReturnType<typeof listLayouts>>, TError = ErrorType<Problem>>(
+ params: undefined |  ListLayoutsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayouts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLayouts>>,
+          TError,
+          Awaited<ReturnType<typeof listLayouts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's layouts by name. An owner always has one: the first read creates "Untitled" if there is none.
+ * @summary Layouts
+ */
+export function useListLayouts<TData = Awaited<ReturnType<typeof listLayouts>>, TError = ErrorType<Problem>>(
+ params?: ListLayoutsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayouts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLayouts>>,
+          TError,
+          Awaited<ReturnType<typeof listLayouts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's layouts by name. An owner always has one: the first read creates "Untitled" if there is none.
+ * @summary Layouts
+ */
+export function useListLayouts<TData = Awaited<ReturnType<typeof listLayouts>>, TError = ErrorType<Problem>>(
+ params?: ListLayoutsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayouts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's layouts by name. An owner always has one: the first read creates "Untitled" if there is none.
+ * @summary Layouts
+ */
+export function useListLayouts<TData = Awaited<ReturnType<typeof listLayouts>>, TError = ErrorType<Problem>>(
+ params?: ListLayoutsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayouts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListLayoutsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateLayoutUrl = () => {
+
+
+
+
+  return `/api/v1/layouts`
+}
+
+/**
+ * Creates a layout, with copies of another's drawings when copyDrawingsFrom is set.
+ * @summary Create a layout
+ */
+export const createLayout = async (createLayoutInputBody: CreateLayoutInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Layout> => {
+
+  return apiFetch<Layout>(getCreateLayoutUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createLayoutInputBody)
+  }
+);}
+
+
+
+
+
+export const getCreateLayoutMutationKey = () => ['createLayout'] as const;
+
+export const getCreateLayoutMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createLayout>>, TError,CreateLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createLayout>>, TError,CreateLayoutMutationVariables, TContext> => {
+
+const mutationKey = getCreateLayoutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createLayout>>, CreateLayoutMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createLayout(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateLayoutMutationResult = NonNullable<Awaited<ReturnType<typeof createLayout>>>
+    export type CreateLayoutMutationBody = CreateLayoutInputBody
+    export type CreateLayoutMutationError = ErrorType<Problem>
+    export type CreateLayoutMutationVariables = {data: CreateLayoutInputBody}
+
+    /**
+ * Creates a layout, with copies of another's drawings when copyDrawingsFrom is set.
+ * @summary Create a layout
+ */
+export const useCreateLayout = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createLayout>>, TError,CreateLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createLayout>>,
+        TError,
+        CreateLayoutMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateLayoutMutationOptions(options), queryClient);
+    }
+
+export const getDeleteLayoutUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/layouts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409).
+ * @summary Delete a layout
+ */
+export const deleteLayout = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteLayoutUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteLayoutMutationKey = () => ['deleteLayout'] as const;
+
+export const getDeleteLayoutMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteLayout>>, TError,DeleteLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteLayout>>, TError,DeleteLayoutMutationVariables, TContext> => {
+
+const mutationKey = getDeleteLayoutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteLayout>>, DeleteLayoutMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteLayout(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteLayoutMutationResult = NonNullable<Awaited<ReturnType<typeof deleteLayout>>>
+
+    export type DeleteLayoutMutationError = ErrorType<Problem>
+    export type DeleteLayoutMutationVariables = {id: string}
+
+    /**
+ * Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409).
+ * @summary Delete a layout
+ */
+export const useDeleteLayout = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteLayout>>, TError,DeleteLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteLayout>>,
+        TError,
+        DeleteLayoutMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteLayoutMutationOptions(options), queryClient);
+    }
+
+export const getGetLayoutUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/layouts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary Layout
+ */
+export const getLayout = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<Layout> => {
+
+  return apiFetch<Layout>(getGetLayoutUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLayoutQueryKey = (id: string,) => {
+    return [
+    `/api/v1/layouts/${id}`
+    ] as const;
+    }
+
+
+export const getGetLayoutQueryOptions = <TData = Awaited<ReturnType<typeof getLayout>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLayout>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLayoutQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLayout>>> = ({ signal }) => getLayout(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLayout>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLayoutQueryResult = NonNullable<Awaited<ReturnType<typeof getLayout>>>
+export type GetLayoutQueryError = ErrorType<Problem>
+
+
+/** @summary Layout */
+export function useGetLayout<TData = Awaited<ReturnType<typeof getLayout>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLayout>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLayout>>,
+          TError,
+          Awaited<ReturnType<typeof getLayout>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Layout */
+export function useGetLayout<TData = Awaited<ReturnType<typeof getLayout>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLayout>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLayout>>,
+          TError,
+          Awaited<ReturnType<typeof getLayout>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Layout */
+export function useGetLayout<TData = Awaited<ReturnType<typeof getLayout>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLayout>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Layout */
+export function useGetLayout<TData = Awaited<ReturnType<typeof getLayout>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLayout>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLayoutQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateLayoutUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/layouts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Renames a layout, replaces its document or makes it the default, as a JSON Merge Patch. If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the layout as stored.
+ * @summary Change a layout
+ */
+export const updateLayout = async (id: string,
+    patchLayoutInputBody: PatchLayoutInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Layout> => {
+
+  return apiFetch<Layout>(getUpdateLayoutUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/merge-patch+json' }, options?.headers),
+    body: JSON.stringify(patchLayoutInputBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateLayoutMutationKey = () => ['updateLayout'] as const;
+
+export const getUpdateLayoutMutationOptions = <TError = ErrorType<Problem | LayoutConflict>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLayout>>, TError,UpdateLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateLayout>>, TError,UpdateLayoutMutationVariables, TContext> => {
+
+const mutationKey = getUpdateLayoutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateLayout>>, UpdateLayoutMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateLayout(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateLayoutMutationResult = NonNullable<Awaited<ReturnType<typeof updateLayout>>>
+    export type UpdateLayoutMutationBody = PatchLayoutInputBody
+    export type UpdateLayoutMutationError = ErrorType<Problem | LayoutConflict>
+    export type UpdateLayoutMutationVariables = {id: string;data: PatchLayoutInputBody}
+
+    /**
+ * Renames a layout, replaces its document or makes it the default, as a JSON Merge Patch. If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the layout as stored.
+ * @summary Change a layout
+ */
+export const useUpdateLayout = <TError = ErrorType<Problem | LayoutConflict>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLayout>>, TError,UpdateLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateLayout>>,
+        TError,
+        UpdateLayoutMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateLayoutMutationOptions(options), queryClient);
+    }
 
 export const getListSourcesUrl = () => {
 

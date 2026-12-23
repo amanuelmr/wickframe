@@ -139,6 +139,10 @@ export interface CandleChart {
   nearStart(): boolean;
   /** Calls f whenever the user pans or zooms, and when the bars change. */
   onViewChange(f: () => void): void;
+  /** The times at the left and right edges of the view; null without bars. */
+  view(): { from: number; to: number } | null;
+  /** Shows the times from from to to, before the first bar and after the last too. */
+  setView(range: { from: number; to: number }): void;
   /**
    * Calls f with the readout whenever the crosshair moves, the bars or values change, or
    * how they are shown does.
@@ -614,6 +618,19 @@ export function createCandleChart(
       return !view || view.from < nearStartBars;
     },
     onViewChange: (f) => timeScale.subscribeVisibleLogicalRangeChange(f),
+    view: () => {
+      const view = timeScale.getVisibleLogicalRange();
+      if (!view) return null;
+      const from = logicalToTime(slotTimes(), view.from, barMs);
+      const to = logicalToTime(slotTimes(), view.to, barMs);
+      return from === null || to === null ? null : { from: Math.round(from), to: Math.round(to) };
+    },
+    setView: ({ from, to }) => {
+      const a = timeToLogical(slotTimes(), from, barMs);
+      const b = timeToLogical(slotTimes(), to, barMs);
+      if (a !== null && b !== null)
+        timeScale.setVisibleLogicalRange({ from: a as Logical, to: b as Logical });
+    },
     onReadout: (f) => {
       onReadout = f;
       changed();

@@ -101,36 +101,45 @@ type Change struct {
 
 // DrawingRepository stores drawings.
 type DrawingRepository interface {
-	// Drawings returns an owner's drawings on an instrument, by z then ID.
-	Drawings(ctx context.Context, owner id.ID, instrument string) ([]Drawing, error)
-	// ApplyDrawings makes every change or none: it returns
-	// ErrVersionMismatch if one was made to a version not stored.
-	ApplyDrawings(ctx context.Context, owner id.ID, changes []Change) error
+	// Drawings returns the drawings of an owner's layout on an instrument, by
+	// z then ID.
+	Drawings(ctx context.Context, owner, layout id.ID, instrument string) ([]Drawing, error)
+	// ApplyDrawings makes every change to a layout's drawings or none: it
+	// returns ErrNotFound if the layout is not the owner's, or
+	// ErrVersionMismatch if a change was made to a version not stored.
+	ApplyDrawings(ctx context.Context, owner, layout id.ID, changes []Change) error
 }
 
-// Service implements the drawing use cases.
+// Repository stores layouts and their drawings.
+type Repository interface {
+	LayoutRepository
+	DrawingRepository
+}
+
+// Service implements the layout and drawing use cases.
 type Service struct {
-	repo  DrawingRepository
-	clock clock.Clock
+	repo    DrawingRepository
+	layouts LayoutRepository
+	clock   clock.Clock
 }
 
 // NewService returns a Service.
-func NewService(repo DrawingRepository, clk clock.Clock) *Service {
-	return &Service{repo: repo, clock: clk}
+func NewService(repo Repository, clk clock.Clock) *Service {
+	return &Service{repo: repo, layouts: repo, clock: clk}
 }
 
-// Drawings returns an owner's drawings on an instrument.
-func (s *Service) Drawings(ctx context.Context, owner id.ID, instrument string) ([]Drawing, error) {
-	ds, err := s.repo.Drawings(ctx, owner, instrument)
+// Drawings returns the drawings of an owner's layout on an instrument.
+func (s *Service) Drawings(ctx context.Context, owner, layout id.ID, instrument string) ([]Drawing, error) {
+	ds, err := s.repo.Drawings(ctx, owner, layout, instrument)
 	if err != nil {
 		return nil, fmt.Errorf("drawings %s: %w", instrument, err)
 	}
 	return ds, nil
 }
 
-// Apply makes the changes to an owner's drawings on an instrument, all or
-// none, and returns the drawings on it afterwards.
-func (s *Service) Apply(ctx context.Context, owner id.ID, instrument string, changes []Change) ([]Drawing, error) {
+// Apply makes the changes to the drawings of an owner's layout on an
+// instrument, all or none, and returns its drawings on it afterwards.
+func (s *Service) Apply(ctx context.Context, owner, layout id.ID, instrument string, changes []Change) ([]Drawing, error) {
 	if source, symbol, ok := strings.Cut(instrument, ":"); !ok || source == "" || symbol == "" {
 		return nil, &ValidationError{Field: "body.instrument", Message: "must be an instrument key like binance:BTCUSDT"}
 	}
@@ -150,10 +159,10 @@ func (s *Service) Apply(ctx context.Context, owner id.ID, instrument string, cha
 		c.Drawing.Version = c.Version + 1
 		c.Drawing.UpdatedAt = now
 	}
-	if err := s.repo.ApplyDrawings(ctx, owner, changes); err != nil {
+	if err := s.repo.ApplyDrawings(ctx, owner, layout, changes); err != nil {
 		return nil, fmt.Errorf("apply drawings %s: %w", instrument, err)
 	}
-	return s.Drawings(ctx, owner, instrument)
+	return s.Drawings(ctx, owner, layout, instrument)
 }
 
 func validate(d Drawing, at string) error {

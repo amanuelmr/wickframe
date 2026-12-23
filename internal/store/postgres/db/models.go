@@ -73,3 +73,16 @@ type Instrument struct {
 	Status    string
 	UpdatedAt int64
 }
+
+type Layout struct {
+	ID            pgtype.UUID
+	OwnerID       pgtype.UUID
+	Name          string
+	NameKey       string
+	Doc           []byte
+	SchemaVersion int32
+	IsDefault     bool
+	Version       int32
+	CreatedAt     int64
+	UpdatedAt     int64
+}

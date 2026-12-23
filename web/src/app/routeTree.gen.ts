@@ -12,33 +12,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChartLayoutIdRoute = ChartLayoutIdRouteImport.update({
+  id: '/chart/$layoutId',
+  path: '/chart/$layoutId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/chart/$layoutId': typeof ChartLayoutIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/chart/$layoutId': typeof ChartLayoutIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/chart/$layoutId': typeof ChartLayoutIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/chart/$layoutId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/chart/$layoutId'
+  id: '__root__' | '/' | '/chart/$layoutId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChartLayoutIdRoute: typeof ChartLayoutIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -50,11 +60,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chart/$layoutId': {
+      id: '/chart/$layoutId'
+      path: '/chart/$layoutId'
+      fullPath: '/chart/$layoutId'
+      preLoaderRoute: typeof ChartLayoutIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChartLayoutIdRoute: ChartLayoutIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
