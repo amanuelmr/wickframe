@@ -28,3 +28,14 @@ func TestHandler(t *testing.T) {
 		})
 	}
 }
+
+func TestHandlerServesTheAppForItsRoutes(t *testing.T) {
+	h := handler(fstest.MapFS{"index.html": {Data: []byte("<div id=root>")}, "assets/app.js": {Data: []byte("app")}})
+	for target, want := range map[string]int{"/chart/019b3a00-0000-7000-8000-0000000000a1": 200, "/assets/app.js": 200, "/assets/gone.js": 404} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", target, nil))
+		if rec.Code != want || (target[1] == 'c' && !strings.Contains(rec.Body.String(), "<div id=root>")) {
+			t.Errorf("GET %s = %d %q, want %d", target, rec.Code, rec.Body, want)
+		}
+	}
+}
