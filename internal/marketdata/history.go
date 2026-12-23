@@ -141,10 +141,18 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 // coverage reaches and the source otherwise, as Candles does, and reports false
 // while the day has no closed bar.
 func (h *History) DayOpen(ctx context.Context, in Instrument, day int64) (float64, bool, error) {
+	tf, per, windows := TF1m, int64(1), []int64{1, 60, 1440}
+	// Past the source's 1m depth, such as Kraken's 12 hours, the day's first
+	// 1h bar opens with the same trade.
+	if c := h.connectors[in.Source]; c != nil {
+		if oldest, ok := oldestOpen(c.Info(), TF1m, h.clk.Now()); ok && oldest > day {
+			tf, per, windows = TF1h, 60, []int64{60, 1440}
+		}
+	}
 	// A series that trades every minute has the bar in the first minute; a
 	// sparse one is looked for further on.
-	for _, minutes := range []int64{1, 60, 1440} {
-		p, err := h.Candles(ctx, in, TF1m, Range{From: day, To: day + minutes*60_000}, int(minutes))
+	for _, minutes := range windows {
+		p, err := h.Candles(ctx, in, tf, Range{From: day, To: day + minutes*60_000}, int(minutes/per))
 		if err != nil {
 			return 0, false, err
 		}

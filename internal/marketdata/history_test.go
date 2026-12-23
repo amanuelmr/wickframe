@@ -630,6 +630,21 @@ func TestHistoryDayOpenAsksTheSourceOnceAndLooksPastQuietMinutes(t *testing.T) {
 	}
 }
 
+func TestHistoryDayOpenReadsTheDaysFirstHourPastTheSourcesMinuteDepth(t *testing.T) {
+	store, src := newMemStore(), &source{quiet: []int64{0, 1, 2}}
+	c := src.connector()
+	// 100 bars reach back past listT in 1h, but only to minute 901 in 1m.
+	c.depth, c.native = 100, []marketdata.Timeframe{marketdata.TF1m, marketdata.TF1h}
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+	open, ok, err := h.DayOpen(t.Context(), aaa, listT)
+	if err != nil || !ok || open != 1 {
+		t.Fatalf("DayOpen = %v, %v, %v, want the open of the first hour", open, ok, err)
+	}
+	if diff := cmp.Diff([]marketdata.Timeframe{marketdata.TF1h}, src.tfs); diff != "" {
+		t.Errorf("timeframes asked for (-want +got):\n%s", diff)
+	}
+}
+
 func TestHistoryDayOpenIsUnknownBeforeTheDaysFirstBarCloses(t *testing.T) {
 	store, src := newMemStore(), &source{}
 	h := newHistory(store, src)
