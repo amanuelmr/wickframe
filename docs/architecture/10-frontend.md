@@ -200,7 +200,12 @@ flowchart LR
 * Every change is applied at once and saved with debounced batch saves
   (`POST /drawings:batchUpdate`, 09 §2), using optimistic updates with version
   checks. A batch refused with 409 is applied again on top of the drawings as
-  stored, which the 409 returns, and the chart says so; a failed save is retried.
+  stored, which the 409 returns, and the chart says so. A change refused as invalid
+  (422) is kept back and the rest of its batch is sent again; when the error does not
+  locate the change, the batch is halved until it is alone. The refused drawing is
+  marked with a warning sign and the chart names the refused field, until the drawing
+  is edited (and sent again) or deleted; deleting one never stored sends nothing. A
+  failed save is retried after 5 s, doubling to at most a minute.
   Undo and redo are not built yet.
 * Serialised format: `{tool, anchors: [{t, p}], style, text, v: <tool schema
   version>}`. It is engine-independent (ADR-0005).

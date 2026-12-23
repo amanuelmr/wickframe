@@ -16,6 +16,7 @@ import type { DrawingLayer } from './layer';
 export interface Palette {
   ink: string;
   series: readonly string[];
+  warning: string;
   background: string;
   font: string;
 }
@@ -37,7 +38,9 @@ export function drawLayer(
   ctx.font = `12px ${palette.font}`;
   ctx.textBaseline = 'middle';
   for (const d of layer.drawings) {
-    if (!d.hidden) drawOne(ctx, view, d, palette, d.id === layer.selected);
+    if (d.hidden) continue;
+    drawOne(ctx, view, d, palette, d.id === layer.selected);
+    if (layer.unsaved.has(d.id)) drawUnsaved(ctx, view, d, palette);
   }
   const p = layer.placing;
   if (p && p.anchors.length > 0) {
@@ -77,6 +80,26 @@ function drawOne(
     ctx.fill();
     ctx.stroke();
   }
+}
+
+/** Marks a drawing the server refused with a warning sign at its first anchor. */
+function drawUnsaved(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  d: Drawing,
+  palette: Palette,
+): void {
+  const at = handles(view, d).find((h) => h);
+  if (!at) return;
+  ctx.setLineDash([]);
+  ctx.fillStyle = palette.warning;
+  ctx.beginPath();
+  ctx.arc(at.x, at.y - 14, 7, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = palette.background;
+  ctx.textAlign = 'center';
+  ctx.fillText('!', at.x, at.y - 14);
+  ctx.textAlign = 'start';
 }
 
 function drawShape(ctx: CanvasRenderingContext2D, s: Shape): void {

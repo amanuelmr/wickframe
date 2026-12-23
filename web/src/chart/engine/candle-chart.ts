@@ -126,7 +126,13 @@ export interface CandleChart {
   /** Off while a drawing has the pointer, so a drag does not also pan or zoom the chart. */
   setPanZoom(enabled: boolean): void;
   /** The colours and font for overlays, which are repainted when the theme changes. */
-  palette(): { ink: string; series: readonly string[]; background: string; font: string };
+  palette(): {
+    ink: string;
+    series: readonly string[];
+    warning: string;
+    background: string;
+    font: string;
+  };
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -219,6 +225,7 @@ export function chartTheme() {
     line: token('--chart-line', '#16181b'),
     area: token('--chart-area', 'rgb(22 24 27 / 0.12)'),
     gap: token('--chart-gap', '#8c9198'),
+    warning: token('--warning', '#8a6000'),
     volume: {
       up: token('--chart-up-muted', 'rgb(18 148 92 / 0.35)'),
       down: token('--chart-down-muted', 'rgb(214 69 65 / 0.35)'),
@@ -597,6 +604,7 @@ export function createCandleChart(
     palette: () => ({
       ink: colours.line,
       series: colours.series,
+      warning: colours.warning,
       background: colours.chart.layout.background.color,
       font: colours.chart.layout.fontFamily,
     }),

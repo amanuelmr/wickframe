@@ -30,7 +30,7 @@ import { CandleConnection, type IndicatorSpec, wsURL } from '../../realtime/cand
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
-import { Conflict, DrawingStore, type SaveState } from './drawing-store';
+import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
 import { attachDrawings, type DrawingState } from './drawings';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
@@ -58,6 +58,15 @@ const drawingStore = (instrument: string) => {
         } catch (err) {
           if (err instanceof ProblemError && err.problem.type === 'urn:wickframe:problem:conflict')
             throw new Conflict((err.problem as unknown as DrawingConflict).items);
+          if (err instanceof ProblemError && err.problem.status === 422) {
+            const at = err.problem.errors?.[0]?.location ?? '';
+            const m = /^body\.(upserts|deletes)\[(\d+)\]\.?(.*)$/.exec(at);
+            if (!m) throw new Invalid(at || 'drawing');
+            throw new Invalid(m[3] || 'drawing', {
+              list: m[1] as 'upserts' | 'deletes',
+              index: Number(m[2]),
+            });
+          }
           throw err;
         }
       },
@@ -67,7 +76,7 @@ const drawingStore = (instrument: string) => {
   return store;
 };
 
-const saveLabels: Record<SaveState, string | null> = {
+const saveLabels: Record<Exclude<SaveState, 'invalid'>, string | null> = {
   saved: null,
   conflict: 'A drawing was changed elsewhere; your edits were applied on top',
   failed: 'Drawings not saved yet; retrying',
@@ -109,7 +118,7 @@ export function LiveChart({
     selected: undefined,
     hidden: 0,
   });
-  const [saved, setSaved] = useState<SaveState>('saved');
+  const [saved, setSaved] = useState<string | null>(null);
   const layer = useRef<DrawingLayer>(undefined);
   const source = useListSources().data?.items.find(
     (s) => s.slug === instrument.slice(0, instrument.indexOf(':')),
@@ -175,12 +184,16 @@ export function LiveChart({
     });
     layer.current = drawings.layer;
     drawings.layer.load(store.drawings);
-    const unsubscribe = store.subscribe((ds, state) => {
-      // A save that went through changes nothing shown, and may land mid-drag.
-      if (state !== 'saved') drawings.layer.load(ds);
-      if (state) setSaved(state);
+    const unsubscribe = store.subscribe((ds, state, field) => {
+      drawings.layer.unsaved = new Set(store.refused.keys());
+      // Only a conflict or a load changes what is shown, and a save may land mid-drag.
+      if (state === undefined || state === 'conflict') drawings.layer.load(ds);
+      else chart.redraw();
+      if (state === 'invalid')
+        setSaved(`A drawing was not saved: its ${field} was refused. Edit or delete it`);
+      else if (state) setSaved(saveLabels[state]);
     });
-    store.load().catch(() => setSaved('failed'));
+    store.load().catch(() => setSaved(saveLabels.failed));
     const show = readoutView(readout.current, named);
     chart.onReadout((r) => {
       const { tickSize, source } = shown.current;
@@ -348,12 +361,12 @@ export function LiveChart({
               {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
             </div>
           )}
-          {saveLabels[saved] && (
+          {saved && (
             <div
               role="status"
               className="rounded-md border border-border bg-surface px-2 py-1 text-warning text-xs"
             >
-              {saveLabels[saved]}
+              {saved}
             </div>
           )}
           {stale && (
