@@ -51,6 +51,10 @@ const lwc = vi.hoisted(() => {
     },
     panes: () => [{ setStretchFactor() {} }],
     timeScale: () => ({
+      // As in 5.3: 10 px a slot, whole indexes only, 0 for a fractional one, and
+      // a coordinate rounded up to a whole index.
+      logicalToCoordinate: (i: number) => (Number.isInteger(i) ? i * 10 : 0),
+      coordinateToLogical: (x: number) => Math.ceil(x / 10),
       getVisibleLogicalRange: () => state.range,
       setVisibleLogicalRange: (range: { from: number; to: number }) => {
         state.range = { ...range };
@@ -345,5 +349,32 @@ describe('gaps', () => {
     });
     chart.setType('candles');
     expect(shown('Candlestick')[0]?.data[1]).not.toHaveProperty('color');
+  });
+});
+
+describe('time and pixels', () => {
+  const H = 3_600_000;
+  const day = Date.UTC(2026, 10, 7);
+  const bar = (h: number) => ({ t: day + h * H, o: 1, h: 1, l: 1, c: 1, v: 1 });
+
+  it('maps a time between bars, inside a gap and after the newest bar, both ways', () => {
+    const chart = createCandleChart(document.createElement('div'), [], undefined, H);
+    // The gap's band takes the slot at 07:00, between the bars at 06:00 and 21:00.
+    chart.setData([bar(6), bar(21)], [{ from: day + 7 * H, to: day + 21 * H }]);
+    expect(chart.timeToX(day + 6.5 * H)).toBe(5);
+    expect(chart.timeToX(day + 14 * H)).toBe(15);
+    expect(chart.timeToX(day + 23 * H)).toBe(40);
+    expect(chart.timeToX(day + 3 * H)).toBe(-30);
+    expect(chart.xToTime(15)).toBe(day + 14 * H);
+    expect(chart.xToTime(5)).toBe(day + 6.5 * H);
+    expect(chart.xToTime(40)).toBe(day + 23 * H);
+  });
+
+  it('counts a bar appended live', () => {
+    const chart = createCandleChart(document.createElement('div'), [], undefined, H);
+    chart.setData([bar(6), bar(7)]);
+    expect(chart.timeToX(day + 8 * H)).toBe(20);
+    chart.update(bar(9));
+    expect(chart.timeToX(day + 8 * H)).toBe(15);
   });
 });

@@ -7,15 +7,29 @@ import {
   ColorType,
   createChart,
   HistogramSeries,
+  type IPanePrimitive,
+  type IPanePrimitivePaneView,
   type IPriceLine,
+  type IPrimitivePaneRenderer,
   type ISeriesApi,
   LineSeries,
+  type Logical,
+  type PaneAttachedParameter,
   type PriceFormat,
+  type PrimitiveHoveredItem,
   type SeriesType,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { decimalsFromTick, formatPrice } from '../../lib/format';
-import { indexOfTime, prependOlder, replaceFrom, upsert } from '../model/bars';
+import {
+  indexOfTime,
+  logicalToTime,
+  prependOlder,
+  replaceFrom,
+  timeToLogical,
+  upsert,
+} from '../model/bars';
 
 export interface Bar {
   t: number; // open time, Unix ms UTC
@@ -94,6 +108,23 @@ export interface CandleChart {
   setVolume(shown: boolean): void;
   /** Dims the price line while the bars may not be the market as it is now. */
   setStale(stale: boolean): void;
+  /**
+   * The x of a time in CSS pixels of the price pane, between bars, before the first and
+   * after the last too; null without bars.
+   */
+  timeToX(t: number): number | null;
+  /** The time at an x; the inverse of timeToX. */
+  xToTime(x: number): number | null;
+  priceToY(p: number): number | null;
+  yToPrice(y: number): number | null;
+  /** The price pane's size in CSS pixels. */
+  paneSize(): { width: number; height: number };
+  /** Draws over the price pane on every repaint; returns a function that removes it. */
+  addOverlay(overlay: Overlay): () => void;
+  /** Repaints the overlays. */
+  redraw(): void;
+  /** Off while a drawing has the pointer, so a drag does not also pan or zoom the chart. */
+  setPanZoom(enabled: boolean): void;
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
   /** Whether the view reaches within a few bars of the oldest, or there are none. */
@@ -106,6 +137,43 @@ export interface CandleChart {
    */
   onReadout(f: (readout: Readout | undefined) => void): void;
   destroy(): void;
+}
+
+/** Something drawn over the price pane, in CSS pixels. */
+export interface Overlay {
+  draw(ctx: CanvasRenderingContext2D): void;
+  /** The cursor for the pointer at (x, y), or null to keep the chart's. */
+  cursorAt?(x: number, y: number): string | null;
+}
+
+// The library sets the cursor on its own canvases, so it comes from a primitive's hit test.
+class OverlayPrimitive implements IPanePrimitive<Time> {
+  request: (() => void) | undefined;
+  private readonly views: readonly IPanePrimitivePaneView[];
+
+  constructor(private readonly overlay: Overlay) {
+    const renderer: IPrimitivePaneRenderer = {
+      draw: (target) => target.useMediaCoordinateSpace(({ context }) => overlay.draw(context)),
+    };
+    this.views = [{ zOrder: () => 'top', renderer: () => renderer }];
+  }
+
+  attached({ requestUpdate }: PaneAttachedParameter<Time>): void {
+    this.request = requestUpdate;
+  }
+
+  detached(): void {
+    this.request = undefined;
+  }
+
+  paneViews(): readonly IPanePrimitivePaneView[] {
+    return this.views;
+  }
+
+  hitTest(x: number, y: number): PrimitiveHoveredItem | null {
+    const cursorStyle = this.overlay.cursorAt?.(x, y);
+    return cursorStyle ? { externalId: 'overlay', zOrder: 'top', cursorStyle } : null;
+  }
 }
 
 // How close to the oldest bar the view must come for older bars to be wanted.
@@ -187,6 +255,7 @@ export function createCandleChart(
   el: HTMLElement,
   indicators: IndicatorLines[] = [],
   view: { type: ChartType; volume: boolean } = { type: 'candles', volume: true },
+  barMs = 60_000,
 ): CandleChart {
   let colours = chartTheme();
   const chart = createChart(el, {
@@ -334,6 +403,12 @@ export function createCandleChart(
   band.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 } });
   // The time scale's slots: one per bar and one per gap drawn.
   let slots = 0;
+  let gapSlots: number[] = [];
+  let times: number[] | undefined;
+  const slotTimes = () => {
+    times ??= [...bars.map((b) => b.t), ...gapSlots].sort((a, b) => a - b);
+    return times;
+  };
   const drawBars = () => {
     series.setData(broken(bars, toPrice, hidePrice()));
     volume.setData(bars.map(toVolume));
@@ -342,6 +417,8 @@ export function createCandleChart(
     const shownGaps = gaps.filter((g) => first < g.from && g.from < last);
     band.setData(shownGaps.map((g) => ({ time: time(g.from), value: 1 })));
     slots = bars.length + shownGaps.length;
+    gapSlots = shownGaps.map((g) => g.from);
+    times = undefined;
   };
   // The open time under the crosshair, undefined when it is off the chart.
   let hovered: number | undefined;
@@ -392,6 +469,7 @@ export function createCandleChart(
     changed();
   });
   const timeScale = chart.timeScale();
+  const overlays = new Set<OverlayPrimitive>();
   return {
     setData: (page, pageGaps) => {
       bars = replaceFrom(bars, page);
@@ -400,7 +478,9 @@ export function createCandleChart(
       changed();
     },
     update: (b, historical) => {
+      const n = bars.length;
       upsert(bars, b);
+      if (bars.length !== n) times = undefined;
       series.update(toPrice(b), historical);
       volume.update(toVolume(b), historical);
       changed();
@@ -438,6 +518,7 @@ export function createCandleChart(
     clear: () => {
       bars = [];
       gaps = [];
+      times = undefined;
       for (const key of points.keys()) points.set(key, []);
     },
     setTickSize: (tick) => {
@@ -471,6 +552,43 @@ export function createCandleChart(
       stale = next;
       dimPriceLine();
     },
+    timeToX: (t) => {
+      const logical = timeToLogical(slotTimes(), t, barMs);
+      if (logical === null) return null;
+      // logicalToCoordinate gives 0 for a fractional index (5.3), but the mapping is
+      // linear, so interpolate between the whole indexes around it.
+      const i = Math.floor(logical);
+      const x0 = timeScale.logicalToCoordinate(i as Logical);
+      const x1 = timeScale.logicalToCoordinate((i + 1) as Logical);
+      return x0 === null || x1 === null ? null : x0 + (logical - i) * (x1 - x0);
+    },
+    xToTime: (x) => {
+      // coordinateToLogical rounds up to a whole index, which would snap anchors to bars.
+      const i = timeScale.coordinateToLogical(x);
+      if (i === null) return null;
+      const xi = timeScale.logicalToCoordinate(i);
+      const next = timeScale.logicalToCoordinate((i + 1) as Logical);
+      if (xi === null || next === null || next === xi) return null;
+      return logicalToTime(slotTimes(), i + (x - xi) / (next - xi), barMs);
+    },
+    priceToY: (p) => series.priceToCoordinate(p),
+    yToPrice: (y) => series.coordinateToPrice(y),
+    paneSize: () => ({ width: timeScale.width(), height: chart.panes()[0]?.getHeight() ?? 0 }),
+    addOverlay: (overlay) => {
+      const primitive = new OverlayPrimitive(overlay);
+      // On the pane, not the price series, which a change of chart type replaces.
+      const pane = chart.panes()[0];
+      pane?.attachPrimitive(primitive);
+      overlays.add(primitive);
+      return () => {
+        pane?.detachPrimitive(primitive);
+        overlays.delete(primitive);
+      };
+    },
+    redraw: () => {
+      for (const o of overlays) o.request?.();
+    },
+    setPanZoom: (enabled) => chart.applyOptions({ handleScroll: enabled, handleScale: enabled }),
     bars: () => bars,
     nearStart: () => {
       const view = timeScale.getVisibleLogicalRange();
