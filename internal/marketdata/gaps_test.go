@@ -42,7 +42,7 @@ func runGaps(t *testing.T, store *memStore, src *stubConnector) *gapsRig {
 	if err := store.UpsertInstruments(t.Context(), []marketdata.Instrument{aaa}); err != nil {
 		t.Fatal(err)
 	}
-	connectors := map[string]marketdata.Connector{}
+	connectors := marketdata.ConnectorMap{}
 	if src != nil {
 		connectors["src"] = src
 	}

@@ -5,6 +5,8 @@ package marketdata
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -128,3 +130,20 @@ type CandleUpdate struct {
 	// candle the series' stream delivered before it, or 0; set by the core.
 	After int64
 }
+
+// Connectors are the connectors of the running sources, by slug.
+type Connectors interface {
+	// Connector returns the connector of a source, or nil if it is not running.
+	Connector(slug string) Connector
+	// Slugs returns the running sources' slugs, sorted.
+	Slugs() []string
+}
+
+// ConnectorMap is a fixed set of connectors by slug.
+type ConnectorMap map[string]Connector
+
+// Connector implements Connectors.
+func (m ConnectorMap) Connector(slug string) Connector { return m[slug] }
+
+// Slugs implements Connectors.
+func (m ConnectorMap) Slugs() []string { return slices.Sorted(maps.Keys(m)) }

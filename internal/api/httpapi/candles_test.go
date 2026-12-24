@@ -70,7 +70,7 @@ func serve(t *testing.T) http.Handler {
 	return handler(store, store, nil)
 }
 
-func handler(candles marketdata.CandleRepository, store *sqlite.Store, connectors map[string]marketdata.Connector) http.Handler {
+func handler(candles marketdata.CandleRepository, store *sqlite.Store, connectors marketdata.ConnectorMap) http.Handler {
 	mux := http.NewServeMux()
 	history := marketdata.NewHistory(candles, store, clock.System{}, connectors)
 	log := slog.New(slog.DiscardHandler)
@@ -251,7 +251,7 @@ func TestCandlesPageOnThroughShortPagesToTheFirstBar(t *testing.T) {
 	store := newStore(t)
 	now, hour := time.Now().UnixMilli(), time.Hour.Milliseconds()
 	src := rareSource{first: now - now%hour - 1000*hour, now: now}
-	h := handler(store, store, map[string]marketdata.Connector{"src": src})
+	h := handler(store, store, marketdata.ConnectorMap{"src": src})
 	var got []int64
 	short := 0
 	query := "instrument=src:Y&tf=1h&limit=4"
@@ -300,7 +300,7 @@ func TestCandlesErrorsAreProblemDetails(t *testing.T) {
 		{h, "instrument=test:X", 422, "urn:wickframe:problem:validation-error", true},
 		{h, "instrument=test:X&tf=1h&to=soon", 422, "urn:wickframe:problem:validation-error", true},
 		{handler(failingRepo{}, store, nil), "instrument=test:X&tf=1h", 500, "urn:wickframe:problem:internal-error", false},
-		{handler(store, store, map[string]marketdata.Connector{"src": failingSource{}}), "instrument=src:Y&tf=1h", 502, "urn:wickframe:problem:source-error", true},
+		{handler(store, store, marketdata.ConnectorMap{"src": failingSource{}}), "instrument=src:Y&tf=1h", 502, "urn:wickframe:problem:source-error", true},
 	} {
 		rec := get(t, tt.h, tt.query)
 		var p Problem
