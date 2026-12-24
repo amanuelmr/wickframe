@@ -107,7 +107,7 @@ func (s *SourceService) Start(ctx context.Context, seed []string, seedGiven bool
 		s.log.Warn("--sources is ignored, as data sources are stored: it only seeds them on the first start")
 	}
 	for _, src := range all {
-		s.reg.Apply(src)
+		s.reg.Apply(ctx, src)
 	}
 	return nil
 }
@@ -144,7 +144,7 @@ func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, err
 		if err != nil {
 			return Source{}, fmt.Errorf("create source: %w", err)
 		}
-		s.reg.Apply(src)
+		s.reg.Apply(ctx, src)
 		return src, nil
 	}
 }
@@ -176,7 +176,7 @@ func (s *SourceService) Update(ctx context.Context, source id.ID, expected int32
 	if err := s.repo.UpdateSource(ctx, src, expected); err != nil {
 		return Source{}, fmt.Errorf("update source %s: %w", source, err)
 	}
-	s.reg.Apply(src)
+	s.reg.Apply(ctx, src)
 	return src, nil
 }
 
