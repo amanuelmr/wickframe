@@ -192,6 +192,22 @@ def sar(p, bars, t=None):
     return {"sar": talib.SAR(h, l, acceleration=p["acceleration"], maximum=p["maximum"])}
 
 
+def ichimoku(p, bars, t=None):
+    # Not in TA-Lib: the middle of each window's range, taken from the window
+    # directly; every output at the bar it is computed at, unshifted.
+    _, h, l, c, _ = bars
+
+    def mid(n):
+        out = np.full(len(c), np.nan)
+        for i in range(n - 1, len(c)):
+            out[i] = (h[i - n + 1 : i + 1].max() + l[i - n + 1 : i + 1].min()) / 2
+        return out
+
+    conversion, base = mid(p["conversion"]), mid(p["base"])
+    return {"conversion": conversion, "base": base, "spanA": (conversion + base) / 2,
+            "spanB": mid(p["spanB"]), "lagging": c.copy()}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -285,10 +301,15 @@ CASES = {
         {"acceleration": 0.01, "maximum": 0.1},
         {"acceleration": 0.3, "maximum": 0.2},
     ]),
+    "ichimoku": (ichimoku, [
+        {"conversion": 1, "base": 2, "spanB": 3, "displacement": 1},
+        {"conversion": 9, "base": 26, "spanB": 52, "displacement": 26},
+        {"conversion": 100, "base": 20, "spanB": 200, "displacement": 30},
+    ]),
 }
 
 # The indicators TA-Lib does not have, whose reference is their formula above.
-FORMULAS = {"vwma", "hma", "keltner"}
+FORMULAS = {"vwma", "hma", "keltner", "ichimoku"}
 
 
 def read(path):

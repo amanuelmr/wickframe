@@ -116,6 +116,7 @@ This covers FR-IND-01's list plus common extras.
 | Window sums | Compensated (Neumaier) running sums, so a large value that leaves the window leaves no rounding error behind. TA-Lib's plain running sums can drift, so their fixtures are computed per window. |
 | Standard deviation (Bollinger) | **Population** standard deviation (matches TA-Lib and most charting platforms). |
 | VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. |
+| Displaced outputs (Ichimoku) | Computed at their bar; the chart draws the spans `displacement − 1` bars ahead and the lagging line as many behind, counting bars, so a gap does not change the distance. |
 | Source price | `close` by default; `hl2`, `hlc3`, `ohlc4` are available. |
 | Gaps | Indicators run over the bars that exist. They do not insert synthetic bars across gaps, and a period without trades is not a gap. After an unrecoverable gap (03 §2.6) each indicator starts over from a clean state, with no values during its warm-up, as at the start of history, so no value after the gap uses a bar before it. |
 
