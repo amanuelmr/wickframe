@@ -81,8 +81,9 @@ make dev
 Open <http://localhost:5173>. It shows a live chart of `fake:DEMO`, a built-in
 fake market, with symbol search and a timeframe picker. To add Binance spot,
 which needs no account (personal use only, see
-[Binance's terms](https://www.binance.com/en/terms)), pass flags to the server
-with `ARGS`:
+[Binance's terms](https://www.binance.com/en/terms)), add it under Settings →
+Sources, or pass flags to the server with `ARGS` on the first start, before any
+source is stored:
 
 ```bash
 make dev ARGS="--sources fake,binance"
@@ -97,7 +98,7 @@ make dev ARGS="--sources fake,binance"
 |---|---|---|
 | `--addr` | `127.0.0.1:7317` | Address to listen on |
 | `--data-dir` | your user data directory | Where the database is kept |
-| `--sources` | `fake` | Market data sources: `fake`, `binance`, `kraken`, `coinbase` |
+| `--sources` | `fake` | Market data sources to store on the first start: `fake`, `binance`, `kraken`, `coinbase`. After that they are configured in the app |
 | `--public-url` | none | URL browsers use to reach the server; required for any `--addr` other than loopback |
 
 Turning a source on means its terms of use apply to you; `GET /api/v1/sources` links each one.

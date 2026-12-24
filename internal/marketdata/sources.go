@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package marketdata
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+	"github.com/amanuelmr/wickframe/internal/platform/secret"
+)
+
+// ErrInvalidSource is returned for a source that cannot be stored as given.
+var ErrInvalidSource = errors.New("invalid source")
+
+var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// SourceInput is a source as a user configures it.
+type SourceInput struct {
+	Connector string
+	Name      string
+	Slug      string
+	Settings  map[string]string
+	// Secrets are the secret settings to set: on an update, one left out
+	// keeps its value and one set to "" is removed.
+	Secrets map[string]string
+	Enabled bool
+}
+
+// SourceService configures data sources, which reg runs.
+type SourceService struct {
+	repo  SourceRepository
+	keys  *secret.Keyring
+	types map[string]ConnectorType
+	reg   *Registry
+	clk   clock.Clock
+	log   *slog.Logger
+}
+
+// NewSourceService returns a SourceService for the connector types.
+func NewSourceService(repo SourceRepository, keys *secret.Keyring, types []ConnectorType, reg *Registry, clk clock.Clock, log *slog.Logger) *SourceService {
+	byID := make(map[string]ConnectorType, len(types))
+	for _, t := range types {
+		byID[t.ID] = t
+	}
+	return &SourceService{repo: repo, keys: keys, types: byID, reg: reg, clk: clk, log: log}
+}
+
+// Types returns the connector types, by ID.
+func (s *SourceService) Types() []ConnectorType {
+	return slices.SortedFunc(maps.Values(s.types), func(a, b ConnectorType) int { return strings.Compare(a.ID, b.ID) })
+}
+
+// Sources returns every source, by slug.
+func (s *SourceService) Sources(ctx context.Context) ([]Source, error) {
+	all, err := s.repo.Sources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sources: %w", err)
+	}
+	return all, nil
+}
+
+// Source returns a source, or ErrNotFound.
+func (s *SourceService) Source(ctx context.Context, source id.ID) (Source, error) {
+	src, err := s.repo.Source(ctx, source)
+	if err != nil {
+		return Source{}, fmt.Errorf("source %s: %w", source, err)
+	}
+	return src, nil
+}
+
+// Status returns how a source is doing.
+func (s *SourceService) Status(slug string) SourceStatus { return s.reg.Status(slug) }
+
+// Start runs the stored sources. With none stored, it first stores one per
+// connector type in seed, named after it; a seed given when sources are
+// stored only gets a warning, as the stored ones are the configuration.
+func (s *SourceService) Start(ctx context.Context, seed []string, seedGiven bool) error {
+	all, err := s.Sources(ctx)
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		for _, connector := range seed {
+			if _, ok := s.types[connector]; !ok {
+				return fmt.Errorf("unknown source %q", connector)
+			}
+		}
+		for _, connector := range seed {
+			if _, err := s.Create(ctx, SourceInput{Connector: connector, Slug: connector, Enabled: true}); err != nil {
+				return fmt.Errorf("seed source %s: %w", connector, err)
+			}
+		}
+		s.log.Info("stored the first data sources", "sources", seed)
+		return nil
+	}
+	if seedGiven {
+		s.log.Warn("--sources is ignored, as data sources are stored: it only seeds them on the first start")
+	}
+	for _, src := range all {
+		s.reg.Apply(src)
+	}
+	return nil
+}
+
+// Create stores and applies a new source. Without a slug it gets its
+// connector's ID, followed by -2, -3 and so on if that is taken.
+func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, error) {
+	t, ok := s.types[in.Connector]
+	if !ok {
+		return Source{}, fmt.Errorf("%w: unknown connector %q", ErrInvalidSource, in.Connector)
+	}
+	now := s.clk.Now()
+	src := Source{ID: id.New(now), Connector: in.Connector, Name: in.Name, Enabled: in.Enabled, Version: 1, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}
+	if src.Name == "" {
+		src.Name = t.Name
+	}
+	if err := s.fill(&src, t, in, nil); err != nil {
+		return Source{}, err
+	}
+	for n := 1; ; n++ {
+		src.Slug = in.Slug
+		if src.Slug == "" {
+			src.Slug = t.ID
+			if n > 1 {
+				src.Slug += "-" + strconv.Itoa(n)
+			}
+		} else if !slugPattern.MatchString(src.Slug) {
+			return Source{}, fmt.Errorf("%w: slug %q must be a lowercase letter then up to 31 lowercase letters, digits or hyphens", ErrInvalidSource, src.Slug)
+		}
+		err := s.repo.CreateSource(ctx, src)
+		if in.Slug == "" && (errors.Is(err, ErrSlugTaken) || errors.Is(err, ErrSlugConnector)) {
+			continue
+		}
+		if err != nil {
+			return Source{}, fmt.Errorf("create source: %w", err)
+		}
+		s.reg.Apply(src)
+		return src, nil
+	}
+}
+
+// Update stores and applies a source as in, at the expected version. Its
+// connector and slug cannot change.
+func (s *SourceService) Update(ctx context.Context, source id.ID, expected int32, in SourceInput) (Source, error) {
+	src, err := s.Source(ctx, source)
+	if err != nil {
+		return Source{}, err
+	}
+	if src.Version != expected {
+		return Source{}, ErrVersionMismatch
+	}
+	if in.Connector != src.Connector || in.Slug != src.Slug {
+		return Source{}, fmt.Errorf("%w: a source's connector and slug cannot change", ErrInvalidSource)
+	}
+	t, ok := s.types[src.Connector]
+	if !ok {
+		return Source{}, fmt.Errorf("%w: connector %q is not available", ErrInvalidSource, src.Connector)
+	}
+	// Credentials that no longer open, as after a key change, are replaced
+	// by the ones given.
+	old, _ := s.secrets(src)
+	src.Name, src.Enabled, src.Version, src.UpdatedAt = in.Name, in.Enabled, expected+1, s.clk.Now().UnixMilli()
+	if err := s.fill(&src, t, in, old); err != nil {
+		return Source{}, err
+	}
+	if err := s.repo.UpdateSource(ctx, src, expected); err != nil {
+		return Source{}, fmt.Errorf("update source %s: %w", source, err)
+	}
+	s.reg.Apply(src)
+	return src, nil
+}
+
+// fill sets a source's settings and sealed credentials from in, over the old
+// secrets, after checking them against its type.
+func (s *SourceService) fill(src *Source, t ConnectorType, in SourceInput, old map[string]string) error {
+	if strings.TrimSpace(src.Name) == "" || len(src.Name) > 64 {
+		return fmt.Errorf("%w: a name of 1 to 64 characters is required", ErrInvalidSource)
+	}
+	secrets := maps.Clone(old)
+	if secrets == nil {
+		secrets = map[string]string{}
+	}
+	for k, v := range in.Secrets {
+		if v == "" {
+			delete(secrets, k)
+		} else {
+			secrets[k] = v
+		}
+	}
+	settings := in.Settings
+	if settings == nil {
+		settings = map[string]string{}
+	}
+	if err := t.Check(settings, secrets); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSource, err)
+	}
+	src.Settings, _ = json.Marshal(settings)
+	src.Credentials = ""
+	if len(secrets) > 0 {
+		plain, _ := json.Marshal(secrets)
+		src.Credentials = s.keys.Seal(plain, CredentialsBinding(src.ID))
+	}
+	return nil
+}
+
+// Delete deletes a source and stops it. Its instruments and candles stay.
+func (s *SourceService) Delete(ctx context.Context, src Source) error {
+	if err := s.repo.DeleteSource(ctx, src.ID); err != nil {
+		return fmt.Errorf("delete source %s: %w", src.ID, err)
+	}
+	s.reg.Remove(src.Slug)
+	return nil
+}
+
+// Hints returns the last 4 characters of each of a source's secrets that is
+// long enough for them not to give it away, and "" for the others.
+func (s *SourceService) Hints(src Source) map[string]string {
+	secrets, _ := s.secrets(src)
+	out := make(map[string]string, len(secrets))
+	for k, v := range secrets {
+		if len(v) >= 12 {
+			out[k] = v[len(v)-4:]
+		} else {
+			out[k] = ""
+		}
+	}
+	return out
+}
+
+// Build returns the connector of a source, or why it cannot run.
+func (s *SourceService) Build(src Source) (Connector, error) {
+	t, ok := s.types[src.Connector]
+	if !ok {
+		return nil, fmt.Errorf("connector %q is not available", src.Connector)
+	}
+	var settings map[string]string
+	if err := json.Unmarshal(src.Settings, &settings); err != nil {
+		return nil, fmt.Errorf("settings: %w", err)
+	}
+	secrets, err := s.secrets(src)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.Check(settings, secrets); err != nil {
+		return nil, fmt.Errorf("settings: %w", err)
+	}
+	return t.New(settings, secrets)
+}
+
+func (s *SourceService) secrets(src Source) (map[string]string, error) {
+	out := map[string]string{}
+	if src.Credentials == "" {
+		return out, nil
+	}
+	plain, err := s.keys.Open(src.Credentials, CredentialsBinding(src.ID))
+	if err != nil {
+		return nil, fmt.Errorf("the credentials cannot be opened, as when the secret key changed: %w", err)
+	}
+	if err := json.Unmarshal(plain, &out); err != nil {
+		return nil, fmt.Errorf("credentials: %w", err)
+	}
+	return out, nil
+}

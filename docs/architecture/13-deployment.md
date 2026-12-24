@@ -77,6 +77,22 @@ features: {}                # feature flags, all default off
 The full, generated reference lives in the user documentation (`wickframe config
 docs` emits Markdown from the schema).
 
+### 2.3 Data sources and the secret key
+
+Data sources are stored in the database (`data_sources`) and configured in the app
+or through `/api/v1/sources`; enabling, disabling or changing one needs no restart.
+`--sources` (default `fake`) only seeds them: on a start with no data sources
+stored, one is stored per listed connector, with the connector's ID as its slug.
+On any later start the stored sources are the configuration, and a `--sources`
+given on the command line is ignored with a warning.
+
+Their credentials are encrypted with the master key (11-security §5), read from
+`WICKFRAME_SECRET_KEY` (base64) or the file named by `WICKFRAME_SECRET_KEY_FILE`.
+With neither, personal mode generates one at `<data dir>/secret.key` (mode 0600) on
+the first start and logs once that it should be backed up: without it, stored
+credentials cannot be read, and those sources start in error until their
+credentials are entered again.
+
 ## 3. Container image
 
 * Base: `gcr.io/distroless/static-debian13:nonroot` (UID 65532). No shell.

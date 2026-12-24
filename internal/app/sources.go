@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"time"
@@ -25,18 +24,16 @@ var DefaultSources = []string{"fake"}
 // up to an hour of jitter, so installations do not all ask at once.
 const catalogueRefresh = 24 * time.Hour
 
-func newConnector(slug string, clk clock.Clock, limiters *marketdata.HostLimiters) (marketdata.Connector, error) {
-	switch slug {
-	case "fake":
-		return fake.New(fake.Demo(), clk), nil
-	case "binance":
-		return binance.New(binance.Options{Clock: clk, Limiters: limiters}), nil
-	case "kraken":
-		return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}), nil
-	case "coinbase":
-		return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}), nil
+func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []marketdata.ConnectorType {
+	plain := func(id, name string, c func() marketdata.Connector) marketdata.ConnectorType {
+		return marketdata.ConnectorType{ID: id, Name: name, New: func(_, _ map[string]string) (marketdata.Connector, error) { return c(), nil }}
 	}
-	return nil, fmt.Errorf("unknown source %q: the sources are fake, binance, kraken and coinbase", slug)
+	return []marketdata.ConnectorType{
+		plain("fake", "Fake market", func() marketdata.Connector { return fake.New(fake.Demo(), clk) }),
+		plain("binance", "Binance", func() marketdata.Connector { return binance.New(binance.Options{Clock: clk, Limiters: limiters}) }),
+		plain("kraken", "Kraken", func() marketdata.Connector { return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}) }),
+		plain("coinbase", "Coinbase", func() marketdata.Connector { return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}) }),
+	}
 }
 
 // syncCatalogue syncs a source's catalogue and logs the outcome. A failure
