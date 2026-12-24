@@ -329,12 +329,17 @@ func (c Config) validate(o Origins) error {
 	if c.Mode != ModePersonal && c.Mode != ModeServer {
 		errs = append(errs, bad("mode", c.Mode, "want personal or server"))
 	}
-	if _, _, err := net.SplitHostPort(c.Server.Listen); err != nil {
-		errs = append(errs, bad("server.listen", c.Server.Listen, "want host:port"))
-	}
-	if a := c.Server.Admin.Listen; a != "" {
-		if _, _, err := net.SplitHostPort(a); err != nil {
-			errs = append(errs, bad("server.admin.listen", a, "want host:port"))
+	for _, name := range []string{"server.listen", "server.admin.listen"} {
+		a := o.values[name].(string) //nolint:forcetypeassert // checked by layer.check
+		if name == "server.admin.listen" && a == "" {
+			continue
+		}
+		host, _, err := net.SplitHostPort(a)
+		if ip := net.ParseIP(host); err == nil && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			err = errors.New("not loopback")
+		}
+		if err != nil {
+			errs = append(errs, bad(name, a, "want a loopback host:port, such as 127.0.0.1:7317 or localhost:7317: until Wickframe has sign-in it listens only on loopback"))
 		}
 	}
 	if u := c.Server.PublicURL; u != "" {

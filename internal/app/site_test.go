@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,9 +20,10 @@ import (
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/secret"
 )
 
-var loopback = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7317}
+var loopbackAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7317}
 
 func TestSiteNames(t *testing.T) {
 	for _, tt := range []struct {
@@ -46,7 +48,7 @@ func TestSiteNames(t *testing.T) {
 			},
 		}},
 	} {
-		got, err := newSite(tt.publicURL, loopback)
+		got, err := newSite(tt.publicURL, loopbackAddr)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
@@ -55,23 +57,8 @@ func TestSiteNames(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"charts.example.com", "ftp://charts.example.com", "https://"} {
-		if _, err := newSite(bad, loopback); err == nil {
+		if _, err := newSite(bad, loopbackAddr); err == nil {
 			t.Errorf("newSite(%q) succeeded, want an error", bad)
-		}
-	}
-}
-
-func TestSiteNeedsAPublicURLOffLoopback(t *testing.T) {
-	for _, addr := range []net.Addr{
-		&net.TCPAddr{IP: net.IPv4(192, 168, 1, 20), Port: 7317},
-		&net.TCPAddr{IP: net.IPv4zero, Port: 7317},
-	} {
-		_, err := newSite("", addr)
-		if err == nil || !strings.Contains(err.Error(), "--public-url") {
-			t.Errorf("newSite on %s = %v, want an error naming --public-url", addr, err)
-		}
-		if _, err := newSite("https://charts.example.com", addr); err != nil {
-			t.Errorf("newSite on %s with a public URL: %v", addr, err)
 		}
 	}
 }
@@ -105,7 +92,7 @@ func TestARebindingRequestIsRefusedBeforeTheSourceIsAsked(t *testing.T) {
 	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Log: slog.New(slog.DiscardHandler)})
 	upgraded := false
 	mux.HandleFunc("GET /api/v1/ws", func(http.ResponseWriter, *http.Request) { upgraded = true })
-	names, err := newSite("", loopback)
+	names, err := newSite("", loopbackAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +131,30 @@ func TestARebindingRequestIsRefusedBeforeTheSourceIsAsked(t *testing.T) {
 	}
 }
 
-func TestRunRefusesANonLoopbackAddressWithoutAPublicURL(t *testing.T) {
+func TestLoopbackAcceptsOnlyLoopbackAddresses(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "localhost:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	for _, c := range []struct {
+		addr net.Addr
+		ok   bool
+	}{
+		{&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7317}, true},
+		{&net.TCPAddr{IP: net.IPv6loopback, Port: 7317}, true},
+		{ln.Addr(), true},
+		{&net.TCPAddr{IP: net.IPv4zero, Port: 7317}, false},
+		{&net.TCPAddr{IP: net.IPv6unspecified, Port: 7317}, false},
+		{&net.TCPAddr{IP: net.IPv4(192, 168, 1, 20), Port: 7317}, false},
+	} {
+		if err := loopback("server.listen", c.addr); (err == nil) != c.ok {
+			t.Errorf("loopback(%s) = %v, want accepted: %v", c.addr, err, c.ok)
+		}
+	}
+}
+
+func TestRunRefusesANonLoopbackAddressEvenWithAPublicURL(t *testing.T) {
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
@@ -154,11 +164,25 @@ func TestRunRefusesANonLoopbackAddressWithoutAPublicURL(t *testing.T) {
 	// A server that starts instead of refusing fails here rather than hanging.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	err = Run(ctx, ln, options(t, dataDir, nil), slog.New(slog.DiscardHandler))
-	if err == nil || !strings.Contains(err.Error(), "set server.publicURL") {
-		t.Fatalf("Run = %v, want an error naming server.publicURL", err)
+	err = Run(ctx, ln, options(t, dataDir, map[string]any{"server.publicURL": "https://charts.example.com"}), slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "which is not loopback") {
+		t.Fatalf("Run = %v, want a refusal to listen off loopback", err)
 	}
 	if entries, _ := os.ReadDir(dataDir); len(entries) != 0 {
 		t.Errorf("Run created %d files before refusing to start, want none", len(entries))
+	}
+}
+
+func TestRunInServerModeRefusesToStartWithoutASecretKey(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err = Run(ctx, ln, options(t, t.TempDir(), map[string]any{"mode": "server"}), slog.New(slog.DiscardHandler))
+	if !errors.Is(err, secret.ErrNoKey) {
+		t.Fatalf("Run in server mode without a key = %v, want ErrNoKey", err)
 	}
 }

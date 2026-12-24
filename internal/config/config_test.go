@@ -100,9 +100,20 @@ func TestLoadNamesAnUnknownKeyAndWhereItCameFrom(t *testing.T) {
 		"type":     {"", []string{"WICKFRAME_DATABASE_MIGRATE=maybe"}, "database.migrate maybe (from WICKFRAME_DATABASE_MIGRATE): want true or false"},
 		"invalid":  {"", []string{"WICKFRAME_MODE=team"}, `mode "team" (from WICKFRAME_MODE): want personal or server`},
 		"postgres": {"", []string{"WICKFRAME_DATABASE_DRIVER=postgres"}, "database.postgres.dsn (from default): required with database.driver postgres"},
+		"any":      {"", []string{"WICKFRAME_SERVER_LISTEN=0.0.0.0:7317"}, `server.listen "0.0.0.0:7317" (from WICKFRAME_SERVER_LISTEN): want a loopback host:port`},
+		"lan":      {"", []string{"WICKFRAME_SERVER_ADMIN_LISTEN=192.168.1.20:7318"}, `server.admin.listen "192.168.1.20:7318" (from WICKFRAME_SERVER_ADMIN_LISTEN): want a loopback`},
+		"no host":  {"", []string{"WICKFRAME_SERVER_LISTEN=:7317"}, "want a loopback"},
 	} {
 		if _, _, err := config.Load(c.file, c.environ, nil); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Load = %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}
+
+func TestLoadAcceptsLoopbackListenAddresses(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:7317", "[::1]:7317", "localhost:7317"} {
+		if _, _, err := config.Load("", []string{"WICKFRAME_SERVER_LISTEN=" + addr}, nil); err != nil {
+			t.Errorf("server.listen %s: %v, want accepted", addr, err)
 		}
 	}
 }
