@@ -262,20 +262,32 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 	return items, nil
 }
 
-const recordFailure = `-- name: RecordFailure :exec
-UPDATE password_credentials SET failures = $1, locked_until = $2
-WHERE user_id = $3
+const lock = `-- name: Lock :exec
+UPDATE password_credentials SET locked_until = GREATEST(locked_until, $1)
+WHERE user_id = $2
 `
 
-type RecordFailureParams struct {
-	Failures    int32
-	LockedUntil int64
-	UserID      pgtype.UUID
+type LockParams struct {
+	Until  int64
+	UserID pgtype.UUID
 }
 
-func (q *Queries) RecordFailure(ctx context.Context, arg RecordFailureParams) error {
-	_, err := q.db.Exec(ctx, recordFailure, arg.Failures, arg.LockedUntil, arg.UserID)
+func (q *Queries) Lock(ctx context.Context, arg LockParams) error {
+	_, err := q.db.Exec(ctx, lock, arg.Until, arg.UserID)
 	return err
+}
+
+const recordFailure = `-- name: RecordFailure :one
+UPDATE password_credentials SET failures = failures + 1
+WHERE user_id = $1
+RETURNING failures
+`
+
+func (q *Queries) RecordFailure(ctx context.Context, userID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, recordFailure, userID)
+	var failures int32
+	err := row.Scan(&failures)
+	return failures, err
 }
 
 const setPassword = `-- name: SetPassword :exec

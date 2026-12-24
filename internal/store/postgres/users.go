@@ -120,9 +120,18 @@ func (s *Store) SetPassword(ctx context.Context, user id.ID, hash string, at int
 }
 
 // RecordFailure implements identity.Repository.
-func (s *Store) RecordFailure(ctx context.Context, user id.ID, failures int32, lockedUntil int64) error {
-	if err := s.q.RecordFailure(ctx, db.RecordFailureParams{Failures: failures, LockedUntil: lockedUntil, UserID: uuid(user)}); err != nil {
-		return fmt.Errorf("record failure %s: %w", user, err)
+func (s *Store) RecordFailure(ctx context.Context, user id.ID) (int32, error) {
+	n, err := s.q.RecordFailure(ctx, uuid(user))
+	if err != nil {
+		return 0, fmt.Errorf("record failure %s: %w", user, err)
+	}
+	return n, nil
+}
+
+// Lock implements identity.Repository.
+func (s *Store) Lock(ctx context.Context, user id.ID, until int64) error {
+	if err := s.q.Lock(ctx, db.LockParams{Until: until, UserID: uuid(user)}); err != nil {
+		return fmt.Errorf("lock %s: %w", user, err)
 	}
 	return nil
 }

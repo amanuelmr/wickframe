@@ -133,11 +133,20 @@ func (m *memRepo) SetPassword(_ context.Context, user id.ID, hash string, _ int6
 	return nil
 }
 
-func (m *memRepo) RecordFailure(_ context.Context, user id.ID, failures int32, lockedUntil int64) error {
+func (m *memRepo) RecordFailure(_ context.Context, user id.ID) (int32, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.passwords[user]
-	p.Failures, p.LockedUntil = failures, lockedUntil
+	p.Failures++
+	m.passwords[user] = p
+	return p.Failures, nil
+}
+
+func (m *memRepo) Lock(_ context.Context, user id.ID, until int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.passwords[user]
+	p.LockedUntil = max(p.LockedUntil, until)
 	m.passwords[user] = p
 	return nil
 }
