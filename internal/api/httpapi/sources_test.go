@@ -27,8 +27,8 @@ import (
 )
 
 // apiSource is a connector whose test answer is set by its settings' mode:
-// "" lists BTCUSD with a recent bar, "down" fails to list, "slow" waits for
-// the request to end.
+// "" lists BTCUSD with a recent bar, "down" fails to list, "slow" lists but
+// waits for the request to end for a bar.
 type apiSource struct {
 	marketdata.Connector
 	info marketdata.ConnectorInfo
@@ -37,13 +37,9 @@ type apiSource struct {
 
 func (c apiSource) Info() marketdata.ConnectorInfo { return c.info }
 
-func (c apiSource) Instruments(ctx context.Context) ([]marketdata.Instrument, error) {
-	switch c.mode {
-	case "down":
+func (c apiSource) Instruments(context.Context) ([]marketdata.Instrument, error) {
+	if c.mode == "down" {
 		return nil, errors.New("503 Service Unavailable")
-	case "slow":
-		<-ctx.Done()
-		return nil, ctx.Err()
 	}
 	return []marketdata.Instrument{
 		{Symbol: "ETHBTC", Base: "ETH", Status: marketdata.StatusActive},
@@ -52,7 +48,11 @@ func (c apiSource) Instruments(ctx context.Context) ([]marketdata.Instrument, er
 	}, nil
 }
 
-func (c apiSource) History(_ context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+func (c apiSource) History(ctx context.Context, req marketdata.HistoryRequest) ([]marketdata.Candle, error) {
+	if c.mode == "slow" {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	t := req.To - req.To%60_000 - 60_000
 	return []marketdata.Candle{{T: t, O: 1, H: 1, L: 1, C: 1}}, nil
 }
@@ -84,8 +84,10 @@ func newSources(t *testing.T, store *sqlite.Store, log *slog.Logger, seed ...str
 		t.Fatal(err)
 	}
 	var svc *marketdata.SourceService
+	// The registry syncs catalogues into a store of its own, so the instruments
+	// a test stores stay as it stored them.
 	reg := marketdata.NewRegistry(func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
-		store, nil, bus.New[marketdata.StreamState](), clock.System{}, log)
+		newStore(t), nil, bus.New[marketdata.StreamState](), clock.System{}, log)
 	svc = marketdata.NewSourceService(store, keys, apiTypes, reg, clock.System{}, log)
 	if err := svc.Start(t.Context(), seed, false); err != nil {
 		t.Fatal(err)

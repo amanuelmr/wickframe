@@ -79,9 +79,13 @@ func NewRegistry(build func(Source) (Connector, error), repo InstrumentRepositor
 	}
 }
 
+// catalogueTimeout bounds the catalogue sync that Apply waits for.
+const catalogueTimeout = 30 * time.Second
+
 // Apply stops the source's running connector, if any, and starts it again if
-// it is enabled. A source that cannot start is kept with its error.
-func (r *Registry) Apply(s Source) {
+// it is enabled. A source that cannot start is kept with its error. It syncs the source's catalogue before
+// the source runs, so its instruments can be subscribed to once it returns.
+func (r *Registry) Apply(ctx context.Context, s Source) {
 	r.apply.Lock()
 	defer r.apply.Unlock()
 	r.stop(s.Slug)
@@ -100,6 +104,15 @@ func (r *Registry) Apply(s Source) {
 	}
 	c = Derive(c, r.clk)
 	rs := &runningSource{c: c, streams: NewStreams(c, r.sink, r.statuses, r.clk, r.log)}
+	sctx, cancel := context.WithTimeout(ctx, catalogueTimeout)
+	diff, err := SyncCatalogue(sctx, r.repo, s.Slug, c)
+	cancel()
+	if err != nil {
+		r.log.Error("could not sync the instrument catalogue", "source", s.Slug, logx.KeyErr, err)
+	} else {
+		r.log.Info("synced the instrument catalogue", "source", s.Slug, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
+	}
+	rs.syncErr = err
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.running[s.Slug] = rs
@@ -109,7 +122,7 @@ func (r *Registry) Apply(s Source) {
 		}
 	}
 	if r.ctx != nil {
-		r.start(r.ctx, s.Slug, rs)
+		r.start(r.ctx, rs) //nolint:contextcheck // a source runs as long as Run, not as long as its caller
 	}
 }
 
@@ -141,23 +154,11 @@ func (r *Registry) stop(slug string) {
 
 // start runs a source under Run's ctx: it syncs the catalogue, then streams.
 // It is called with r.mu held.
-func (r *Registry) start(runCtx context.Context, slug string, rs *runningSource) {
+func (r *Registry) start(runCtx context.Context, rs *runningSource) {
 	ctx, cancel := context.WithCancel(runCtx)
 	rs.cancel, rs.done = cancel, make(chan struct{})
 	r.wg.Go(func() {
 		defer close(rs.done)
-		diff, err := SyncCatalogue(ctx, r.repo, slug, rs.c)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			r.log.Error("could not sync the instrument catalogue", "source", slug, logx.KeyErr, err)
-		} else {
-			r.log.Info("synced the instrument catalogue", "source", slug, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
-		}
-		r.mu.Lock()
-		rs.syncErr = err
-		r.mu.Unlock()
 		_ = rs.streams.Run(ctx)
 	})
 }
@@ -181,8 +182,8 @@ func (r *Registry) publish(slug string, state StreamState) {
 func (r *Registry) Run(ctx context.Context) error {
 	r.mu.Lock()
 	r.ctx = ctx
-	for slug, rs := range r.running {
-		r.start(ctx, slug, rs)
+	for _, rs := range r.running {
+		r.start(ctx, rs)
 	}
 	r.mu.Unlock()
 	<-ctx.Done()
