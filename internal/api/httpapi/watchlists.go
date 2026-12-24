@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -296,10 +295,11 @@ func fromSections(in []watchlistSection) []workspace.Section {
 // to its first instrument.
 func firstItems(s Services) func(context.Context) []string {
 	return func(ctx context.Context) []string {
-		if _, ok := s.Sources["fake"]; ok {
+		running := s.Sources.Running()
+		if slices.Contains(running, "fake") {
 			return []string{"fake:DEMO"}
 		}
-		for _, slug := range slices.Sorted(maps.Keys(s.Sources)) {
+		for _, slug := range running {
 			var keys []string
 			for _, text := range []string{"BTC", "ETH", ""} {
 				ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Text: text, Limit: 1})

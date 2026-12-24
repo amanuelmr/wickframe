@@ -25,14 +25,14 @@ var DefaultSources = []string{"fake"}
 const catalogueRefresh = 24 * time.Hour
 
 func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []marketdata.ConnectorType {
-	plain := func(id, name string, c func() marketdata.Connector) marketdata.ConnectorType {
-		return marketdata.ConnectorType{ID: id, Name: name, New: func(_, _ map[string]string) (marketdata.Connector, error) { return c(), nil }}
+	plain := func(c func() marketdata.Connector) marketdata.ConnectorType {
+		return marketdata.ConnectorType{Info: c().Info(), New: func(_, _ map[string]string) (marketdata.Connector, error) { return c(), nil }}
 	}
 	return []marketdata.ConnectorType{
-		plain("fake", "Fake market", func() marketdata.Connector { return fake.New(fake.Demo(), clk) }),
-		plain("binance", "Binance", func() marketdata.Connector { return binance.New(binance.Options{Clock: clk, Limiters: limiters}) }),
-		plain("kraken", "Kraken", func() marketdata.Connector { return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}) }),
-		plain("coinbase", "Coinbase", func() marketdata.Connector { return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}) }),
+		plain(func() marketdata.Connector { return fake.New(fake.Demo(), clk) }),
+		plain(func() marketdata.Connector { return binance.New(binance.Options{Clock: clk, Limiters: limiters}) }),
+		plain(func() marketdata.Connector { return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}) }),
+		plain(func() marketdata.Connector { return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}) }),
 	}
 }
 

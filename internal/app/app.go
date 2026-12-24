@@ -99,10 +99,6 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err := service.Start(ctx, opts.Sources, opts.SourcesGiven); err != nil {
 		return err
 	}
-	infos := make(map[string]marketdata.ConnectorInfo)
-	for _, slug := range sources.Slugs() {
-		infos[slug] = sources.Connector(slug).Info()
-	}
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
 	gateway := ws.New(ws.Config{
 		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: sources.Acquire,
@@ -110,7 +106,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	})
 
 	mux := http.NewServeMux()
-	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: infos, Workspace: workspace.NewService(store, clk), Log: log})
+	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk), Log: log})
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
 

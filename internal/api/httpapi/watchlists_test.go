@@ -43,12 +43,12 @@ func rows(b watchlistBody) []string {
 
 func TestWatchlistsAnOwnerStartsWithBTCAndETHOfTheFirstSource(t *testing.T) {
 	for name, tc := range map[string]struct {
-		sources map[string]marketdata.ConnectorInfo
+		sources []string
 		want    []string
 	}{
-		"fake on":       {map[string]marketdata.ConnectorInfo{"binance": {}, "fake": {}}, []string{": fake:DEMO"}},
-		"binance only":  {map[string]marketdata.ConnectorInfo{"binance": {}}, []string{": binance:BTCUSDT binance:ETHUSDT"}},
-		"no BTC or ETH": {map[string]marketdata.ConnectorInfo{"kraken": {}}, []string{": kraken:SOL/USD"}},
+		"fake on":       {[]string{"binance", "fake"}, []string{": fake:DEMO"}},
+		"binance only":  {[]string{"binance"}, []string{": binance:BTCUSDT binance:ETHUSDT"}},
+		"no BTC or ETH": {[]string{"kraken"}, []string{": kraken:SOL/USD"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := newStore(t)
@@ -61,7 +61,7 @@ func TestWatchlistsAnOwnerStartsWithBTCAndETHOfTheFirstSource(t *testing.T) {
 				t.Fatal(err)
 			}
 			mux := http.NewServeMux()
-			New(mux, Services{Instruments: store, Sources: tc.sources, Workspace: workspace.NewService(store, clock.System{}), Log: slog.New(slog.DiscardHandler)})
+			New(mux, Services{Instruments: store, Sources: newSources(t, store, slog.New(slog.DiscardHandler), tc.sources...), Workspace: workspace.NewService(store, clock.System{}), Log: slog.New(slog.DiscardHandler)})
 			var id string
 			for range 2 {
 				b := decode[struct {

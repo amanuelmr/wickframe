@@ -21,7 +21,7 @@ import (
 
 // keyed is a connector type with a required secret API key and a setting.
 var keyed = marketdata.ConnectorType{
-	ID: "keyed", Name: "Keyed",
+	Info:     marketdata.ConnectorInfo{ID: "keyed", Name: "Keyed"},
 	Settings: []marketdata.Setting{{ID: "region", Title: "Region"}, {ID: "apiKey", Title: "API key", Secret: true, Required: true}},
 	New: func(_, _ map[string]string) (marketdata.Connector, error) {
 		return &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}}}, nil
@@ -94,7 +94,7 @@ func TestSourceServiceStartsEachSourceItCanAndKeepsTheErrorOfEachItCannot(t *tes
 
 func TestSourceServiceSeedsOnlyAnEmptyStore(t *testing.T) {
 	s := newServices(t)
-	keyless := marketdata.ConnectorType{ID: "stub", Name: "Stub", New: keyed.New}
+	keyless := marketdata.ConnectorType{Info: marketdata.ConnectorInfo{ID: "stub", Name: "Stub"}, New: keyed.New}
 	var svc *marketdata.SourceService
 	reg := marketdata.NewRegistry(func(src marketdata.Source) (marketdata.Connector, error) { return svc.Build(src) },
 		newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.NewTextHandler(s.logs, nil)))

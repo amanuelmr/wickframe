@@ -59,8 +59,7 @@ func CredentialsBinding(source id.ID) secret.Binding {
 
 // ConnectorType is a kind of connector a source can use.
 type ConnectorType struct {
-	ID       string // as a source's Connector names it
-	Name     string
+	Info     ConnectorInfo // its ID is what a source's Connector holds
 	Settings []Setting
 	// New returns a connector with the settings and secrets, which Check has
 	// passed.
@@ -113,7 +112,7 @@ func (t ConnectorType) Check(settings, secrets map[string]string) error {
 	for _, m := range []map[string]string{settings, secrets} {
 		for id := range m {
 			if !known[id] {
-				return fmt.Errorf("%s has no setting %s", t.Name, id)
+				return fmt.Errorf("%s has no setting %s", t.Info.Name, id)
 			}
 		}
 	}

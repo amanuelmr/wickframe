@@ -50,14 +50,14 @@ type SourceService struct {
 func NewSourceService(repo SourceRepository, keys *secret.Keyring, types []ConnectorType, reg *Registry, clk clock.Clock, log *slog.Logger) *SourceService {
 	byID := make(map[string]ConnectorType, len(types))
 	for _, t := range types {
-		byID[t.ID] = t
+		byID[t.Info.ID] = t
 	}
 	return &SourceService{repo: repo, keys: keys, types: byID, reg: reg, clk: clk, log: log}
 }
 
 // Types returns the connector types, by ID.
 func (s *SourceService) Types() []ConnectorType {
-	return slices.SortedFunc(maps.Values(s.types), func(a, b ConnectorType) int { return strings.Compare(a.ID, b.ID) })
+	return slices.SortedFunc(maps.Values(s.types), func(a, b ConnectorType) int { return strings.Compare(a.Info.ID, b.Info.ID) })
 }
 
 // Sources returns every source, by slug.
@@ -122,7 +122,7 @@ func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, err
 	now := s.clk.Now()
 	src := Source{ID: id.New(now), Connector: in.Connector, Name: in.Name, Enabled: in.Enabled, Version: 1, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}
 	if src.Name == "" {
-		src.Name = t.Name
+		src.Name = t.Info.Name
 	}
 	if err := s.fill(&src, t, in, nil); err != nil {
 		return Source{}, err
@@ -130,7 +130,7 @@ func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, err
 	for n := 1; ; n++ {
 		src.Slug = in.Slug
 		if src.Slug == "" {
-			src.Slug = t.ID
+			src.Slug = t.Info.ID
 			if n > 1 {
 				src.Slug += "-" + strconv.Itoa(n)
 			}
@@ -270,4 +270,67 @@ func (s *SourceService) secrets(src Source) (map[string]string, error) {
 		return nil, fmt.Errorf("credentials: %w", err)
 	}
 	return out, nil
+}
+
+// Type returns a connector type by ID.
+func (s *SourceService) Type(connector string) (ConnectorType, bool) {
+	t, ok := s.types[connector]
+	return t, ok
+}
+
+// Running returns the slugs of the running sources, sorted.
+func (s *SourceService) Running() []string { return s.reg.Slugs() }
+
+// TestResult is what testing a source found.
+type TestResult struct {
+	Instruments int    // active ones
+	Symbol      string // the instrument whose newest bar was read
+	CandleT     int64  // that bar's open time
+}
+
+// TestError is the step at which testing a source failed: connector,
+// instruments or candle.
+type TestError struct {
+	Step string
+	Err  error
+}
+
+func (e *TestError) Error() string { return e.Step + ": " + e.Err.Error() }
+func (e *TestError) Unwrap() error { return e.Err }
+
+// Test checks that a source works with a connector of its own: it lists the
+// active instruments, then reads the newest closed 1m bar of the last two
+// hours of one, a BTC one if there is one.
+func (s *SourceService) Test(ctx context.Context, src Source) (TestResult, error) {
+	c, err := s.Build(src)
+	if err != nil {
+		return TestResult{}, &TestError{"connector", err}
+	}
+	all, err := c.Instruments(ctx)
+	if err != nil {
+		return TestResult{}, &TestError{"instruments", err}
+	}
+	var res TestResult
+	for _, in := range all {
+		if in.Status != StatusActive {
+			continue
+		}
+		res.Instruments++
+		if res.Symbol == "" || strings.Contains(in.Symbol, "BTC") && !strings.Contains(res.Symbol, "BTC") {
+			res.Symbol = in.Symbol
+		}
+	}
+	if res.Instruments == 0 {
+		return TestResult{}, &TestError{"instruments", errors.New("the source lists no active instrument")}
+	}
+	now := s.clk.Now().UnixMilli()
+	bars, err := Derive(c, s.clk).History(ctx, HistoryRequest{Symbol: res.Symbol, TF: TF1m, From: now - 2*3_600_000, To: now})
+	if err == nil && len(bars) == 0 {
+		err = fmt.Errorf("no 1m bar of %s in the last two hours", res.Symbol)
+	}
+	if err != nil {
+		return TestResult{}, &TestError{"candle", err}
+	}
+	res.CandleT = bars[len(bars)-1].T
+	return res, nil
 }

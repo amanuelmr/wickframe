@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -25,7 +26,7 @@ type Services struct {
 	Instruments marketdata.InstrumentRepository
 	History     *marketdata.History
 	Indicators  *cache.Cache
-	Sources     map[string]marketdata.ConnectorInfo // the enabled sources by slug
+	Sources     *marketdata.SourceService
 	Workspace   *workspace.Service
 	Log         *slog.Logger
 }
@@ -39,7 +40,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	config.SchemasPath = ""
 	// The default hook adds a $schema field to every response body.
 	config.CreateHooks = nil
-	api := humago.New(mux, config)
+	api := humago.New(verbMux{mux}, config)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)
@@ -80,6 +81,31 @@ var problemTypes = map[int]string{
 	http.StatusUnprocessableEntity: "urn:wickframe:problem:validation-error",
 	http.StatusInternalServerError: "urn:wickframe:problem:internal-error",
 	http.StatusBadGateway:          "urn:wickframe:problem:source-error",
+	http.StatusGatewayTimeout:      "urn:wickframe:problem:source-error",
+}
+
+// verbMux routes a custom method, a path ending in {param}:verb as in
+// POST /api/v1/sources/{id}:test, which ServeMux patterns cannot express: the
+// pattern without the verb serves it when the segment ends in :verb.
+type verbMux struct{ *http.ServeMux }
+
+func (m verbMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	i := strings.LastIndex(pattern, "}:")
+	if i < 0 {
+		m.ServeMux.HandleFunc(pattern, h)
+		return
+	}
+	base, verb := pattern[:i+1], pattern[i+1:]
+	param := base[strings.LastIndex(base, "{")+1 : len(base)-1]
+	m.ServeMux.HandleFunc(base, func(w http.ResponseWriter, r *http.Request) {
+		v, ok := strings.CutSuffix(r.PathValue(param), verb)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		r.SetPathValue(param, v)
+		h(w, r)
+	})
 }
 
 func init() {

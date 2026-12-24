@@ -82,11 +82,11 @@ func layoutNames(t *testing.T, h http.Handler) []string {
 
 func TestLayoutsAnOwnerStartsWithOneOpenOnAConfiguredSource(t *testing.T) {
 	for name, tc := range map[string]struct {
-		sources map[string]marketdata.ConnectorInfo
+		sources []string
 		want    string
 	}{
-		"fake on":      {map[string]marketdata.ConnectorInfo{"binance": {}, "fake": {}}, "fake:DEMO"},
-		"binance only": {map[string]marketdata.ConnectorInfo{"binance": {}}, "binance:BTCUSDT"},
+		"fake on":      {[]string{"binance", "fake"}, "fake:DEMO"},
+		"binance only": {[]string{"binance"}, "binance:BTCUSDT"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := newStore(t)
@@ -97,7 +97,7 @@ func TestLayoutsAnOwnerStartsWithOneOpenOnAConfiguredSource(t *testing.T) {
 				t.Fatal(err)
 			}
 			mux := http.NewServeMux()
-			New(mux, Services{Instruments: store, Sources: tc.sources, Workspace: workspace.NewService(store, clock.System{}), Log: slog.New(slog.DiscardHandler)})
+			New(mux, Services{Instruments: store, Sources: newSources(t, store, slog.New(slog.DiscardHandler), tc.sources...), Workspace: workspace.NewService(store, clock.System{}), Log: slog.New(slog.DiscardHandler)})
 			for range 2 {
 				b := decode[struct{ Items []layoutBody }](t, request(t, mux, http.MethodGet, "/api/v1/layouts", "", nil))
 				if len(b.Items) != 1 || b.Items[0].Name != "Untitled" || !b.Items[0].Default ||
