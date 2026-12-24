@@ -129,6 +129,7 @@ test('the source line comes back when the chart reconnects', async () => {
             name: 'Binance',
             termsURL: 'https://www.binance.com/en/terms',
             freshness: 'realtime',
+            status: { state: 'connected' },
           },
         ],
       };

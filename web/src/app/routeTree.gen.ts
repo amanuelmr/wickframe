@@ -14,6 +14,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as WatchlistsRouteImport } from './routes/watchlists'
 import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
+import { Route as SettingsSourcesRouteImport } from './routes/settings/sources'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -30,35 +31,45 @@ const ChartLayoutIdRoute = ChartLayoutIdRouteImport.update({
   path: '/chart/$layoutId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsSourcesRoute = SettingsSourcesRouteImport.update({
+  id: '/settings/sources',
+  path: '/settings/sources',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
+  '/settings/sources': typeof SettingsSourcesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
+  '/settings/sources': typeof SettingsSourcesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
+  '/settings/sources': typeof SettingsSourcesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/watchlists' | '/chart/$layoutId'
+  fullPaths: '/' | '/watchlists' | '/chart/$layoutId' | '/settings/sources'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/watchlists' | '/chart/$layoutId'
-  id: '__root__' | '/' | '/watchlists' | '/chart/$layoutId'
+  to: '/' | '/watchlists' | '/chart/$layoutId' | '/settings/sources'
+  id:
+    '__root__' | '/' | '/watchlists' | '/chart/$layoutId' | '/settings/sources'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   WatchlistsRoute: typeof WatchlistsRoute
   ChartLayoutIdRoute: typeof ChartLayoutIdRoute
+  SettingsSourcesRoute: typeof SettingsSourcesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -84,6 +95,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChartLayoutIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/sources': {
+      id: '/settings/sources'
+      path: '/settings/sources'
+      fullPath: '/settings/sources'
+      preLoaderRoute: typeof SettingsSourcesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -91,6 +109,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   WatchlistsRoute: WatchlistsRoute,
   ChartLayoutIdRoute: ChartLayoutIdRoute,
+  SettingsSourcesRoute: SettingsSourcesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
