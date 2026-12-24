@@ -46,6 +46,7 @@ func builtins() *Registry {
 	r.register(sarDescriptor, newSAR)
 	r.register(ichimokuDescriptor, newIchimoku)
 	r.register(volumeDescriptor, newVolume)
+	r.register(obvDescriptor, newOBV)
 	r.register(mfiDescriptor, newMFI)
 	r.register(vwapDescriptor, newVWAP)
 	return r

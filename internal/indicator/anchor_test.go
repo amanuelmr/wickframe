@@ -67,3 +67,27 @@ func TestVWAP_FRIND01_StartsOverEachSession(t *testing.T) {
 		}
 	}
 }
+
+func TestOBV_FRIND01_StartsOverEachWeekFromZero(t *testing.T) {
+	t.Parallel()
+	ind, err := indicator.Builtins.New("obv", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		at                  string
+		close, volume, want float64
+	}{
+		{"2026-12-20T12:00:00Z", 10, 5, 0},
+		{"2026-12-20T13:00:00Z", 11, 3, 3},
+		{"2026-12-21T00:00:00Z", 12, 7, 0}, // Monday
+		{"2026-12-21T01:00:00Z", 11, 2, -2},
+		{"2026-12-21T02:00:00Z", 11, 9, -2},
+		{"2026-12-21T03:00:00Z", 12, 4, 2},
+	} {
+		got := ind.Close(marketdata.Candle{T: ms(c.at), C: c.close, V: c.volume})[0]
+		if got != c.want {
+			t.Errorf("%s: %v, want %v", c.at, got, c.want)
+		}
+	}
+}

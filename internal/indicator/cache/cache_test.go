@@ -681,3 +681,34 @@ func TestAnAnchoredRangeIsReplayedFromTheStartOfItsPeriod(t *testing.T) {
 		t.Error("the bars from the session's start were not loaded from the source, or older ones were")
 	}
 }
+
+func TestLoadingAnOlderPageChangesNoValueShown(t *testing.T) {
+	all := walk(7, 6000) // from 2026-01-01 00:00, a minute apart
+	r := newRig(t, all, nil)
+	params := map[string]any{"anchor": "session"}
+	series := func(from, to int) []indicator.Output {
+		t.Helper()
+		_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "obv", params, marketdata.Range{From: all[from].T, To: all[to].T}, 6000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return outs
+	}
+	expect := func(what string, from int, got, want []indicator.Output) {
+		t.Helper()
+		for i := range got {
+			if !same(got[i], want[from+i]) {
+				t.Fatalf("bar %d: %v %s, %v from bar 0", from+i, got[i][0], what, want[from+i][0])
+			}
+		}
+	}
+	want := series(0, 5999)
+	// A page, then the page below it, reaching back into the day before.
+	expect("shown", 5500, series(5500, 5999), want)
+	expect("on the older page", 4000, series(4000, 5500), want)
+	// And from a live series, whose newest RingSize bars start in the middle
+	// of 1 January.
+	r.acquire("obv", params)
+	expect("live", 5500, series(5500, 5999), want)
+	expect("live, in the day its bars start in", 1100, series(1100, 1400), want)
+}
