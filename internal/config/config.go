@@ -37,9 +37,6 @@ type Config struct {
 type Server struct {
 	Listen    string `koanf:"listen"`
 	PublicURL string `koanf:"publicURL"`
-	// AllowRemote lifts the loopback rule for Listen, for a container whose
-	// port is published on the host's loopback (11-security T1).
-	AllowRemote bool `koanf:"allowRemote"`
 	// ShutdownDelay is how long /readyz answers 503 on shutdown before the
 	// listener closes, so a load balancer stops sending requests first.
 	ShutdownDelay string `koanf:"shutdownDelay"`
@@ -109,9 +106,8 @@ type key struct {
 
 var keys = []key{
 	{name: "mode", def: ModePersonal, doc: "`personal` or `server`; server mode requires a secret key."},
-	{name: "server.listen", def: "127.0.0.1:7317", flag: "addr", doc: "The address to listen on; a loopback address until sign-in exists, unless `server.allowRemote` is set."},
+	{name: "server.listen", def: "127.0.0.1:7317", flag: "addr", doc: "The address to listen on; a loopback address in personal mode, which has no sign-in."},
 	{name: "server.publicURL", def: "", flag: "public-url", doc: "The URL browsers use, such as behind a reverse proxy; the only `Host` answered and `Origin` allowed."},
-	{name: "server.allowRemote", def: false, doc: "Lets `server.listen` be any address, for a container whose port is published on the host's loopback; warns at every start."},
 	{name: "server.shutdownDelay", def: "0s", doc: "Up to `15s`: on SIGTERM, `/readyz` answers 503 this long before the listener closes, so a load balancer stops first."},
 	{name: "server.admin.listen", def: "", doc: "A second address, such as `127.0.0.1:7318`, that then serves `/metrics` instead of the main listener."},
 	{name: "dataDir", def: "", flag: "data-dir", doc: "The data directory; by default `$XDG_DATA_HOME/wickframe`, `~/Library/Application Support/Wickframe` or `%LocalAppData%\\Wickframe`."},
@@ -368,7 +364,7 @@ func (c Config) validate(o Origins) error {
 			continue
 		}
 		host, _, err := net.SplitHostPort(a)
-		if name == "server.listen" && c.Server.AllowRemote {
+		if name == "server.listen" && c.Mode == ModeServer {
 			if err != nil {
 				errs = append(errs, bad(name, a, "want a host:port, such as 0.0.0.0:7317"))
 			}
@@ -378,7 +374,11 @@ func (c Config) validate(o Origins) error {
 			err = errors.New("not loopback")
 		}
 		if err != nil {
-			errs = append(errs, bad(name, a, "want a loopback host:port, such as 127.0.0.1:7317 or localhost:7317: until Wickframe has sign-in it listens only on loopback"))
+			why := "personal mode has no sign-in, so it listens only on loopback; server mode listens anywhere"
+			if name == "server.admin.listen" {
+				why = "it has no sign-in, so it listens only on loopback"
+			}
+			errs = append(errs, bad(name, a, "want a loopback host:port, such as 127.0.0.1:7317 or localhost:7317: "+why))
 		}
 	}
 	if u := c.Server.PublicURL; u != "" {

@@ -29,26 +29,33 @@ tar xzf "wickframe_${VERSION}_${OS}_${ARCH}.tar.gz" && ./wickframe serve
 ## Docker
 
 ```bash
+# The key that seals data source credentials: keep it, and back it up.
+mkdir -p wickframe && openssl rand -base64 32 >wickframe/secret.key
+chmod 700 wickframe && chmod 644 wickframe/secret.key   # readable by the container's user
 docker run -d --name wickframe --restart unless-stopped \
   -p 127.0.0.1:7317:7317 -v wickframe-data:/data \
-  -e WICKFRAME_SERVER_ALLOW_REMOTE=true \
+  -v "$PWD/wickframe/secret.key:/run/secrets/wickframe.key:ro" \
+  -e WICKFRAME_SECURITY_SECRET_KEY_FILE=/run/secrets/wickframe.key \
   --read-only --tmpfs /tmp --stop-timeout 40 \
-  ghcr.io/amanuelmr/wickframe:0.1
+  ghcr.io/amanuelmr/wickframe:0.2
 docker inspect -f '{{.State.Health.Status}}' wickframe   # healthy
+docker logs wickframe 2>&1 | grep 'setup token'          # for the first start, below
 
-cosign verify ghcr.io/amanuelmr/wickframe:0.1 \
+cosign verify ghcr.io/amanuelmr/wickframe:0.2 \
   --certificate-identity-regexp '^https://github.com/amanuelmr/wickframe/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/amanuelmr/wickframe:0.1 --repo amanuelmr/wickframe
+gh attestation verify oci://ghcr.io/amanuelmr/wickframe:0.2 --repo amanuelmr/wickframe
 ```
 
-Wickframe has no sign-in yet, so it refuses to listen anywhere but loopback. In a
-container that rule cannot hold, as a published port reaches the container only
-off its loopback; `WICKFRAME_SERVER_ALLOW_REMOTE=true` lifts it, with a warning at
-every start. Publish the port on the host's loopback only, as above, and put a
-reverse proxy that authenticates in front to reach it from elsewhere
-([security](../architecture/11-security.md) T1). Back up the `wickframe-data`
-volume: it holds the database and the key that seals data source credentials.
+The image runs in server mode, which requires sign-in, as a published port
+reaches the container only off its loopback, where personal mode refuses to
+listen ([security](../architecture/11-security.md) T1). Server mode also requires
+the secret key above. The session cookie is `Secure`, so a browser keeps it only
+over https or on a loopback address such as `127.0.0.1`: publish the port on the
+host's loopback, as above, and to reach Wickframe from elsewhere, put a reverse
+proxy that terminates TLS in front and set `WICKFRAME_SERVER_PUBLIC_URL` to its URL
+([deployment §4.1](../architecture/13-deployment.md#41-reverse-proxy)). Back up the
+`wickframe-data` volume and the key.
 
 ## Docker Compose
 
@@ -57,10 +64,12 @@ and Wickframe alone with SQLite:
 
 ```bash
 cd deploy/compose
-./init-secrets.sh && docker compose up -d               # with PostgreSQL
+./init-secrets.sh                                       # the secret key, and PostgreSQL's
+docker compose up -d                                    # with PostgreSQL
 docker compose -f docker-compose.sqlite.yml up -d       # or with SQLite
 docker compose ps                                       # wickframe is healthy
 curl -fsS http://127.0.0.1:7317/readyz                  # {"status":"ready"}
+docker compose logs wickframe | grep 'setup token'      # for the first start, below
 ```
 
 Pin the image by digest in production: see
@@ -71,10 +80,19 @@ Pin the image by digest in production: see
 Wickframe needs no configuration file. On the first start it creates its data
 directory, the database in it, and the sources named by `--sources` (default
 `binance`); after that, sources are managed in the app ([data sources](data-sources.md)).
-In personal mode, with no secret key configured, it also generates
-`secret.key` in the data directory and logs once that it should be backed up:
-it seals the credentials of data sources, which cannot be read without it.
 Every setting is in the [configuration reference](configuration.md).
+
+- **Personal mode** (the binary's default) has no accounts and listens only on
+  loopback. With no secret key configured, it generates `secret.key` in the data
+  directory and logs once that it should be backed up: it seals the credentials
+  of data sources, which cannot be read without it.
+- **Server mode** (`WICKFRAME_MODE=server`, the image's default) requires
+  sign-in. There is no default password: until an
+  admin exists, the server logs a one-time setup token at every start. Open
+  `/setup`, for example <http://127.0.0.1:7317/setup>, and enter the token with
+  the admin's username and a password of 12 to 128 characters. The admin takes
+  over everything made in personal mode on the same database, and adds other
+  users and admins under **Settings → Users**.
 
 ## Upgrading
 
@@ -89,6 +107,20 @@ Until it lands, back up by hand:
   `wickframe-data` volume). It holds the database and `secret.key`.
 - **PostgreSQL:** `pg_dump --format=custom` the database, and keep a copy of the
   secret key file (`secrets/wickframe.key` with the Compose file).
+
+### From v0.1
+
+- `server.allowRemote` (`WICKFRAME_SERVER_ALLOW_REMOTE`) is gone, and setting it
+  stops the server with an unknown-key error: remove it. A container now runs in
+  server mode, which listens off loopback because it requires sign-in.
+- The image, and both Compose files, now run in server mode, which requires a
+  secret key. With Compose, run `./init-secrets.sh` again: it keeps existing
+  secrets and adds the key. With `docker run`, supply a key as above. A v0.1
+  container in personal mode kept its key in the volume, at `/data/secret.key`:
+  to keep the data source credentials it sealed, use that file as the key, for
+  example `docker cp wickframe:/data/secret.key wickframe/secret.key`.
+- Then sign in: the first start logs a setup token for the first admin, who
+  keeps the layouts, drawings and watchlists made in v0.1.
 
 ## Rolling back
 

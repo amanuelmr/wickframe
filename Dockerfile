@@ -15,9 +15,10 @@ COPY ${TARGETPLATFORM}/wickframe /wickframe
 # distroless has no shell to mkdir with, and a volume directory the image does
 # not create is owned by root: copy the base's empty home, owned by nonroot.
 COPY --from=home --chown=65532:65532 /home/nonroot /data
-# Off loopback only with server.allowRemote, which the image leaves to the
-# operator (11-security T1).
-ENV WICKFRAME_DATA_DIR=/data WICKFRAME_SERVER_LISTEN=0.0.0.0:7317
+# Server mode, which requires sign-in, listens off loopback, as a published
+# port needs; it also requires a secret key, which the operator supplies
+# (11-security T1 and §5).
+ENV WICKFRAME_MODE=server WICKFRAME_DATA_DIR=/data WICKFRAME_SERVER_LISTEN=0.0.0.0:7317
 VOLUME /data
 EXPOSE 7317
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/wickframe", "healthcheck"]

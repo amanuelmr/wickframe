@@ -19,7 +19,6 @@ func TestEnvNamesSplitEachWordOfAKey(t *testing.T) {
 		"server.listen":            "WICKFRAME_SERVER_LISTEN",
 		"server.publicURL":         "WICKFRAME_SERVER_PUBLIC_URL",
 		"server.admin.listen":      "WICKFRAME_SERVER_ADMIN_LISTEN",
-		"server.allowRemote":       "WICKFRAME_SERVER_ALLOW_REMOTE",
 		"server.shutdownDelay":     "WICKFRAME_SERVER_SHUTDOWN_DELAY",
 		"dataDir":                  "WICKFRAME_DATA_DIR",
 		"database.driver":          "WICKFRAME_DATABASE_DRIVER",
@@ -54,7 +53,7 @@ func valueFor(key string) string {
 		return "https://charts.example.com"
 	case "database.driver":
 		return "sqlite"
-	case "database.migrate", "server.allowRemote":
+	case "database.migrate":
 		return "false"
 	case "auth.session.idleTimeout", "auth.session.lifetime":
 		return "720h"
@@ -166,18 +165,26 @@ func TestAnEmptyListOfSourcesIsAccepted(t *testing.T) {
 	}
 }
 
-func TestAllowRemoteLiftsTheLoopbackRuleForTheMainListenerOnly(t *testing.T) {
-	c, _, err := config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_LISTEN=0.0.0.0:7317"}, nil)
-	if err != nil || !c.Server.AllowRemote || c.Server.Listen != "0.0.0.0:7317" {
-		t.Errorf("allowRemote with 0.0.0.0:7317 = %+v, %v; want accepted", c.Server, err)
+func TestOnlyServerModeListensOffLoopback(t *testing.T) {
+	_, _, err := config.Load("", []string{"WICKFRAME_SERVER_LISTEN=0.0.0.0:7317"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "personal mode has no sign-in") {
+		t.Errorf("personal mode on 0.0.0.0:7317 = %v, want refused", err)
 	}
-	_, _, err = config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_ADMIN_LISTEN=0.0.0.0:7318"}, nil)
+	c, _, err := config.Load("", []string{"WICKFRAME_MODE=server", "WICKFRAME_SERVER_LISTEN=0.0.0.0:7317"}, nil)
+	if err != nil || c.Server.Listen != "0.0.0.0:7317" {
+		t.Errorf("server mode on 0.0.0.0:7317 = %+v, %v; want accepted", c.Server, err)
+	}
+	_, _, err = config.Load("", []string{"WICKFRAME_MODE=server", "WICKFRAME_SERVER_ADMIN_LISTEN=0.0.0.0:7318"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "server.admin.listen") {
-		t.Errorf("allowRemote with admin on 0.0.0.0 = %v, want server.admin.listen refused", err)
+		t.Errorf("server mode with admin on 0.0.0.0 = %v, want server.admin.listen refused", err)
 	}
-	_, _, err = config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_LISTEN=7317"}, nil)
+	_, _, err = config.Load("", []string{"WICKFRAME_MODE=server", "WICKFRAME_SERVER_LISTEN=7317"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "want a host:port") {
-		t.Errorf("allowRemote with listen 7317 = %v, want a host:port", err)
+		t.Errorf("server mode with listen 7317 = %v, want a host:port", err)
+	}
+	_, _, err = config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "WICKFRAME_SERVER_ALLOW_REMOTE") {
+		t.Errorf("the removed server.allowRemote = %v, want an unknown key", err)
 	}
 }
 

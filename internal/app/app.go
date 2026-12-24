@@ -53,12 +53,10 @@ type Options struct {
 // data from the enabled sources. Closed candles of streamed series are stored
 // in the configured database.
 func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
-	if !opts.Server.AllowRemote {
+	if opts.Mode != config.ModeServer {
 		if err := loopback("server.listen", ln.Addr()); err != nil {
 			return err
 		}
-	} else {
-		log.Warn("server.allowRemote is on: Wickframe has no sign-in yet, so anyone who reaches this address can use it; publish the port only on the host's loopback (127.0.0.1:7317:7317) or behind a proxy that authenticates", "listen", ln.Addr().String())
 	}
 	names, err := newSite(opts.Server.PublicURL, ln.Addr())
 	if err != nil {

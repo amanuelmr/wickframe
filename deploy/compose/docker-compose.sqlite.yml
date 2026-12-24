@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Wickframe on its own, with SQLite and a generated secret key in its volume
-# (13-deployment §4). `docker compose -f docker-compose.sqlite.yml up -d`, then
-# open http://127.0.0.1:7317 on this host. Back up the volume: the key in it
-# seals data source credentials.
+# Wickframe in server mode on its own, with SQLite (13-deployment §4). Run
+# ./init-secrets.sh once, then `docker compose -f docker-compose.sqlite.yml up -d`,
+# open http://127.0.0.1:7317/setup on this host and enter the setup token from
+# `docker compose -f docker-compose.sqlite.yml logs wickframe`. Back up the
+# volume and secrets/wickframe.key, which seals data source credentials.
 name: wickframe
 services:
   wickframe:
     image: ${WICKFRAME_IMAGE:-ghcr.io/amanuelmr/wickframe:latest} # pin a digest in production
     restart: unless-stopped
     environment:
-      # There is no sign-in yet: the port below is published on this host's
-      # loopback only (11-security T1).
-      WICKFRAME_SERVER_ALLOW_REMOTE: "true"
+      WICKFRAME_SECURITY_SECRET_KEY_FILE: /run/secrets/wf_key
       WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s
       WICKFRAME_SOURCES: ${WICKFRAME_SOURCES:-binance}
+    secrets: [wf_key]
     volumes: [wickframe-data:/data]
     ports: ["127.0.0.1:7317:7317"]
     healthcheck:
@@ -26,5 +26,7 @@ services:
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+secrets:
+  wf_key: { file: ./secrets/wickframe.key }
 volumes:
   wickframe-data: {}

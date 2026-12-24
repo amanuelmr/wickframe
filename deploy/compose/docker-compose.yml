@@ -1,18 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Wickframe in server mode with PostgreSQL 18 (13-deployment §4). Run
-# ./init-secrets.sh once, then `docker compose up -d`, and open
-# http://127.0.0.1:7317 on this host.
+# ./init-secrets.sh once, then `docker compose up -d`, open
+# http://127.0.0.1:7317/setup on this host and enter the setup token from
+# `docker compose logs wickframe`.
 name: wickframe
 services:
   wickframe:
     image: ${WICKFRAME_IMAGE:-ghcr.io/amanuelmr/wickframe:latest} # pin a digest in production
     restart: unless-stopped
     environment:
-      WICKFRAME_MODE: server
-      # There is no sign-in yet: the port below is published on this host's
-      # loopback only (11-security T1). Put a reverse proxy that authenticates
-      # in front to reach it from elsewhere, and set its URL:
-      WICKFRAME_SERVER_ALLOW_REMOTE: "true"
+      # Reached from elsewhere through a reverse proxy that terminates TLS,
+      # set its URL; the session cookie needs https, or a loopback address:
       # WICKFRAME_SERVER_PUBLIC_URL: https://charts.example.com
       WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s
       WICKFRAME_DATABASE_DRIVER: postgres
