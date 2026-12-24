@@ -35,14 +35,14 @@ func TestScenarioPlaysExactlyForASeed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sec := time.Second
 		f := New(Scenario{Seed: 7, Price: 100, Steps: []Step{
-			{Tick, sec},
-			{Tick, sec},
-			{Close, sec},
-			{Tick, sec},
-			{Disconnect, 0},
-			{Tick, 5 * sec},
-			{Close, sec},
-			{Correct, sec},
+			{Kind: Tick, Wait: sec},
+			{Kind: Tick, Wait: sec},
+			{Kind: Close, Wait: sec},
+			{Kind: Tick, Wait: sec},
+			{Kind: Disconnect, Wait: 0},
+			{Kind: Tick, Wait: 5 * sec},
+			{Kind: Close, Wait: sec},
+			{Kind: Correct, Wait: sec},
 		}}, clock.NewFake(time.Date(2026, 1, 1, 0, 0, 30, 0, time.UTC)))
 		r := &recorder{start: time.Now()}
 		subs := []marketdata.StreamSub{btc}
@@ -70,6 +70,34 @@ func TestScenarioPlaysExactlyForASeed(t *testing.T) {
 		}
 		if diff := cmp.Diff(want, r.events); diff != "" {
 			t.Errorf("updates (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestAMissedBarIsInHistoryButNeverSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := New(Scenario{Price: 100, Steps: []Step{
+			{Kind: Close, Price: 99},
+			{Kind: Miss, Price: 101},
+			{Kind: Tick, Price: 102},
+			{Kind: Close},
+		}}, clock.NewFake(time.UnixMilli(0)))
+		r := &recorder{start: time.Now()}
+		if err := f.Stream(t.Context(), []marketdata.StreamSub{btc}, nil, r); err != nil {
+			t.Fatal(err)
+		}
+		var sent []float64
+		for _, e := range r.events {
+			if e.U.Closed {
+				sent = append(sent, float64(e.U.T), e.U.C)
+			}
+		}
+		if want := []float64{0, 99, 120_000, 102}; !cmp.Equal(sent, want) {
+			t.Errorf("closed bars sent (t, close) = %v, want %v: the bar at 60000 missed", sent, want)
+		}
+		h, err := f.History(t.Context(), marketdata.HistoryRequest{Symbol: btc.Symbol, TF: btc.TF, From: 0, To: 1 << 62})
+		if err != nil || len(h) != 3 || h[1].T != 60_000 || h[1].C != 101 || h[1].H != 101 || h[1].L != 99 {
+			t.Errorf("History = %+v, %v, want the missed bar at 60000 closing at 101", h, err)
 		}
 	})
 }

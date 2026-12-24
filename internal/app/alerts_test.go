@@ -9,9 +9,22 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/amanuelmr/wickframe/internal/alert"
+	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+	"github.com/amanuelmr/wickframe/internal/platform/secret"
 )
 
 func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *testing.T) {
@@ -76,4 +89,91 @@ func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *test
 	if a.Status != "paused" {
 		t.Errorf("status after a once alert fired = %q, want paused", a.Status)
 	}
+}
+
+func TestAnOutagesBarsAreBackfilledAndFireLateInOrder_QS3(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clk := clock.System{} // the bubble's time, which starts on a minute
+		log := slog.New(slog.DiscardHandler)
+		conn := fake.New(fake.Scenario{Price: 99, Steps: []fake.Step{
+			{Kind: fake.Close, Wait: time.Minute, Price: 99},
+			{Kind: fake.Disconnect},
+			{Kind: fake.Miss, Wait: time.Minute, Price: 99.5},
+			{Kind: fake.Miss, Wait: time.Minute, Price: 101},
+			{Kind: fake.Close, Wait: time.Minute, Price: 102},
+			{Kind: fake.Tick, Wait: time.Hour},
+		}}, clk)
+		store := openStore(t, t.TempDir())
+		defer func() { _ = store.Close() }()
+		keys, err := secret.NewKeyring(make([]byte, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		var running sync.WaitGroup
+		defer func() { cancel(); running.Wait() }()
+		hub, backfills := bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap]()
+		pub := &publisher{hub: hub, log: log}
+		var service *marketdata.SourceService
+		sources := marketdata.NewRegistry(ctx, func(s marketdata.Source) (marketdata.Connector, error) { return service.Build(s) }, store, pub, bus.New[marketdata.StreamState](), clk, log)
+		service = marketdata.NewSourceService(store, keys, []marketdata.ConnectorType{{
+			Info: conn.Info(), New: func(_, _ map[string]string) (marketdata.Connector, error) { return conn, nil },
+		}}, sources, clk, log)
+		pub.gaps = marketdata.NewGaps(store, marketdata.NewHistory(store, store, clk, sources), hub, backfills, clk, log)
+		if err := service.Start(ctx, []string{"fake"}, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := marketdata.SyncCatalogue(ctx, store, "fake", conn); err != nil {
+			t.Fatal(err)
+		}
+		engine := alert.NewEngine(alert.EngineConfig{
+			Repo: store, Market: alertMarket{store, sources}, Candles: hub, Gaps: backfills,
+			Metrics: newAlertMetrics(prometheus.NewRegistry()), Clock: clk, Log: log,
+		})
+		for _, run := range []func(context.Context) error{marketdata.NewPersister(store, hub).Run, pub.gaps.Run, sources.Run, engine.Run} {
+			running.Go(func() { _ = run(ctx) })
+		}
+
+		svc := alert.NewService(store, clk, engine.Changed)
+		owner := id.New(clk.Now())
+		add := func(op alert.Op) alert.Alert {
+			a, err := svc.Create(t.Context(), owner, alert.Alert{
+				Name: string(op), Instrument: "fake:DEMO", TF: marketdata.TF1m, Policy: alert.OncePerBarClose,
+				Condition: alert.Condition{Op: op, A: alert.Operand{Kind: alert.Price}, B: &alert.Operand{Kind: alert.Value, Value: 100}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		}
+		cross, above := add(alert.CrossesAbove), add(alert.GreaterThan)
+		fired := func(a alert.Alert) []string {
+			es, err := svc.Events(t.Context(), owner, a.ID, id.Nil, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			for _, e := range slices.Backward(es) {
+				s := time.UnixMilli(e.BarT).UTC().Format("15:04")
+				if e.Late {
+					s += " late"
+				}
+				out = append(out, s)
+			}
+			return out
+		}
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+
+		if got := fired(cross); !slices.Equal(got, []string{"00:02 late"}) {
+			t.Errorf("crossing 100 fired on %q, want 00:02, missed in the outage, late", got)
+		}
+		if got := fired(above); !slices.Equal(got, []string{"00:02 late", "00:03"}) {
+			t.Errorf("closing above 100 fired on %q, want 00:02 late, then 00:03 live", got)
+		}
+		if due, err := store.Due(t.Context(), clk.Now().UnixMilli(), 10); err != nil || len(due) != 3 {
+			t.Errorf("outbox = %d rows, %v; want one for each of the 3 firings", len(due), err)
+		}
+	})
 }
