@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
@@ -33,6 +34,7 @@ type Services struct {
 	Indicators  *cache.Cache
 	Sources     *marketdata.SourceService
 	Workspace   *workspace.Service
+	Alerts      *alert.Service
 	Identity    *identity.Service
 	Audit       *audit.Service
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
@@ -53,12 +55,13 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	config.SchemasPath = ""
 	// The default hook adds a $schema field to every response body.
 	config.CreateHooks = nil
-	api := humago.New(verbMux{mux}, config)
+	api := humago.New(verbMux{mux, map[string]map[string]func(http.ResponseWriter, *http.Request){}}, config)
 	api.UseMiddleware(s.authorize(api))
 	registerAuth(api, s)
 	registerTokens(api, s)
 	registerAudit(api, s)
 	registerArchive(api, s)
+	registerAlerts(api, s)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)
@@ -105,10 +108,13 @@ var problemTypes = map[int]string{
 	http.StatusGatewayTimeout:      "urn:wickframe:problem:source-error",
 }
 
-// verbMux routes a custom method, a path ending in {param}:verb as in
+// verbMux routes custom methods, paths ending in {param}:verb as in
 // POST /api/v1/sources/{id}:test, which ServeMux patterns cannot express: the
-// pattern without the verb serves it when the segment ends in :verb.
-type verbMux struct{ *http.ServeMux }
+// pattern without the verb serves each of its verbs, by the segment's end.
+type verbMux struct {
+	*http.ServeMux
+	verbs map[string]map[string]func(http.ResponseWriter, *http.Request) // by pattern without the verb
+}
 
 func (m verbMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
 	i := strings.LastIndex(pattern, "}:")
@@ -117,15 +123,22 @@ func (m verbMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Re
 		return
 	}
 	base, verb := pattern[:i+1], pattern[i+1:]
+	if verbs, ok := m.verbs[base]; ok {
+		verbs[verb] = h
+		return
+	}
+	verbs := map[string]func(http.ResponseWriter, *http.Request){verb: h}
+	m.verbs[base] = verbs
 	param := base[strings.LastIndex(base, "{")+1 : len(base)-1]
 	m.ServeMux.HandleFunc(base, func(w http.ResponseWriter, r *http.Request) {
-		v, ok := strings.CutSuffix(r.PathValue(param), verb)
-		if !ok {
-			http.NotFound(w, r)
-			return
+		for verb, h := range verbs {
+			if v, ok := strings.CutSuffix(r.PathValue(param), verb); ok {
+				r.SetPathValue(param, v)
+				h(w, r)
+				return
+			}
 		}
-		r.SetPathValue(param, v)
-		h(w, r)
+		http.NotFound(w, r)
 	})
 }
 

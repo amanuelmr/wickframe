@@ -29,6 +29,12 @@ import (
 
 const adminPassword = "admin password 1"
 
+// demoAlert is an alert on the fake market's price.
+var demoAlert = map[string]any{
+	"name": "over 1", "instrument": "fake:DEMO", "tf": "1m", "policy": "once",
+	"condition": map[string]any{"op": "greater_than", "a": map[string]any{"kind": "price"}, "b": map[string]any{"kind": "value", "value": 1}},
+}
+
 // server is Wickframe in server mode, run by startServer.
 type server struct {
 	base  string // http://127.0.0.1:port
@@ -272,6 +278,10 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		}
 		admin.must(http.StatusOK, http.MethodGet, "/api/v1/watchlists", nil, &watchlists)
 		wid := watchlists.Items[0].ID
+		var al struct {
+			ID string `json:"id"`
+		}
+		admin.must(http.StatusCreated, http.MethodPost, "/api/v1/alerts", demoAlert, &al)
 		const did = "019b4a6e-0000-7000-8000-0000000000d1"
 		admin.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", map[string]any{
 			"layout": lid, "instrument": "fake:DEMO",
@@ -294,6 +304,12 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			{http.MethodPatch, "/api/v1/watchlists/" + wid, map[string]string{"name": "mine"}},
 			{http.MethodPut, "/api/v1/watchlists/" + wid + "/items", map[string]any{"sections": []any{map[string]any{"name": "", "items": []string{}}}}},
 			{http.MethodDelete, "/api/v1/watchlists/" + wid, nil},
+			{http.MethodGet, "/api/v1/alerts/" + al.ID, nil},
+			{http.MethodPut, "/api/v1/alerts/" + al.ID, demoAlert},
+			{http.MethodPost, "/api/v1/alerts/" + al.ID + ":pause", nil},
+			{http.MethodPost, "/api/v1/alerts/" + al.ID + ":resume", nil},
+			{http.MethodGet, "/api/v1/alerts/" + al.ID + "/events", nil},
+			{http.MethodDelete, "/api/v1/alerts/" + al.ID, nil},
 		} {
 			if code, body := ann.do(r.method, r.path, r.body, "If-Match", `"1"`); code != http.StatusNotFound {
 				t.Errorf("ann: %s %s = %d %s, want 404", r.method, r.path, code, body)
@@ -303,6 +319,13 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			Items []struct {
 				ID string `json:"id"`
 			} `json:"items"`
+		}
+		var annAlerts struct {
+			Items []map[string]any `json:"items"`
+		}
+		ann.must(http.StatusOK, http.MethodGet, "/api/v1/alerts", nil, &annAlerts)
+		if len(annAlerts.Items) != 0 {
+			t.Errorf("ann's alerts = %+v, want none", annAlerts.Items)
 		}
 		ann.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, &annLayouts)
 		if len(annLayouts.Items) != 1 || annLayouts.Items[0].ID == lid {
@@ -421,6 +444,7 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			"sections": []any{map[string]any{"name": "", "items": []string{"fake:DEMO"}}, map[string]any{"name": "Crypto", "items": []string{"binance:BTCUSDT"}}},
 		}, nil)
 
+		root.must(http.StatusCreated, http.MethodPost, "/api/v1/alerts", demoAlert, nil)
 		code, exported := root.do(http.MethodGet, "/api/v1/export", nil)
 		if code != http.StatusOK {
 			t.Fatalf("GET /api/v1/export = %d %s", code, exported)
@@ -429,16 +453,17 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		if err := json.Unmarshal([]byte(exported), &archive); err != nil {
 			t.Fatal(err)
 		}
-		if archive["format"] != "wickframe-export" || archive["version"] != float64(1) {
+		if archive["format"] != "wickframe-export" || archive["version"] != float64(2) {
 			t.Errorf("archive format %v, version %v", archive["format"], archive["version"])
 		}
 		var counts struct {
 			Layouts    int `json:"layouts"`
 			Watchlists int `json:"watchlists"`
+			Alerts     int `json:"alerts"`
 		}
 		ann.must(http.StatusOK, http.MethodPost, "/api/v1/import", archive, &counts)
-		if counts.Layouts != 1 || counts.Watchlists != 1 {
-			t.Errorf("imported %+v, want the one layout and one watchlist", counts)
+		if counts.Layouts != 1 || counts.Watchlists != 1 || counts.Alerts != 1 {
+			t.Errorf("imported %+v, want the one layout, watchlist and alert", counts)
 		}
 		var again map[string]any
 		ann.must(http.StatusOK, http.MethodGet, "/api/v1/export", nil, &again)
@@ -463,11 +488,11 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			t.Errorf("root's layouts after importing their own export = %+v, want Swing and Swing (2)", got)
 		}
 
-		archive["version"] = 2
+		archive["version"] = 3
 		if code, body := ann.do(http.MethodPost, "/api/v1/import", archive); code != http.StatusUnprocessableEntity || !strings.Contains(body, "newer") {
 			t.Errorf("a newer archive = %d %s, want 422", code, body)
 		}
-		archive["version"], archive["format"] = 1, "something-else"
+		archive["version"], archive["format"] = 2, "something-else"
 		if code, _ := ann.do(http.MethodPost, "/api/v1/import", archive); code != http.StatusUnprocessableEntity {
 			t.Errorf("another format = %d, want 422", code)
 		}
@@ -540,9 +565,10 @@ func TestEveryRouteEnforcesItsTokenScope(t *testing.T) {
 	}
 	all := token("read", "write", "alerts", "admin")
 	without := map[identity.Scope]*client{
-		identity.ScopeRead:  token("write", "alerts", "admin"),
-		identity.ScopeWrite: token("read", "alerts", "admin"),
-		identity.ScopeAdmin: token("read", "write", "alerts"),
+		identity.ScopeRead:   token("write", "alerts", "admin"),
+		identity.ScopeWrite:  token("read", "alerts", "admin"),
+		identity.ScopeAdmin:  token("read", "write", "alerts"),
+		identity.ScopeAlerts: token("read", "write", "admin"),
 	}
 	params := regexp.MustCompile(`\{[A-Za-z]+\}`)
 	n := 0
@@ -559,6 +585,9 @@ func TestEveryRouteEnforcesItsTokenScope(t *testing.T) {
 			n++
 			if reads := op.Method == http.MethodGet; reads && need == identity.ScopeWrite || !reads && need == identity.ScopeRead {
 				t.Errorf("%s %s needs the %s scope", op.Method, path, need)
+			}
+			if alerts := strings.HasPrefix(path, "/api/v1/alerts"); alerts != (need == identity.ScopeAlerts) {
+				t.Errorf("%s %s needs the %s scope, want alerts exactly for the alerts operations", op.Method, path, need)
 			}
 			if session, _ := op.Metadata["session"].(bool); session {
 				if code, body := all.do(op.Method, url, map[string]any{}); code != http.StatusForbidden {

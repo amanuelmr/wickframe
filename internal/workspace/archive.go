@@ -12,9 +12,10 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
-// ArchiveVersion is the version of the export archive's format (FR-USER-08).
-// An archive of a newer version is refused.
-const ArchiveVersion int32 = 1
+// ArchiveVersion is the version of the export archive's format (FR-USER-08):
+// 2 holds alerts, which 1 left empty. An archive of a newer version is
+// refused.
+const ArchiveVersion int32 = 2
 
 // archivePage is how many layouts or watchlists Export reads at once.
 const archivePage = 100

@@ -1,5 +1,279 @@
 components:
   schemas:
+    AlertBody:
+      additionalProperties: false
+      properties:
+        condition:
+          $ref: "#/components/schemas/AlertCondition"
+        createdAt:
+          format: date-time
+          type: string
+        expiresAt:
+          description: When the alert stops; never when absent.
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        instrument:
+          description: Instrument key, such as binance:BTCUSDT.
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        policy:
+          description: once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
+          enum:
+            - once
+            - once_per_bar
+            - once_per_bar_close
+            - every_time
+          type: string
+        rearmSeconds:
+          description: "every_time only: at least 10."
+          format: int64
+          type: integer
+        status:
+          description: paused also when a once alert has fired.
+          enum:
+            - active
+            - paused
+            - expired
+          type: string
+        tf:
+          enum:
+            - 1m
+            - 3m
+            - 5m
+            - 15m
+            - 30m
+            - 1h
+            - 2h
+            - 4h
+            - 6h
+            - 12h
+            - 1D
+            - 1W
+            - 1M
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+        version:
+          description: The stored version, also sent as the ETag.
+          format: int32
+          type: integer
+      required:
+        - id
+        - status
+        - version
+        - createdAt
+        - updatedAt
+        - name
+        - instrument
+        - tf
+        - condition
+        - policy
+      type: object
+    AlertCondition:
+      additionalProperties: false
+      properties:
+        a:
+          $ref: "#/components/schemas/AlertOperand"
+          description: The subject; the price for a move.
+        b:
+          $ref: "#/components/schemas/AlertOperand"
+          description: What a compares with or crosses; a channel's lower bound.
+        bars:
+          description: How many closed bars back a move is measured from, 1 to 1000.
+          format: int64
+          type: integer
+        op:
+          enum:
+            - crosses_above
+            - crosses_below
+            - crosses
+            - greater_than
+            - less_than
+            - enters_channel
+            - exits_channel
+            - moves_up_pct
+            - moves_down_pct
+          type: string
+        percent:
+          description: A move's size, in percent.
+          format: double
+          type: number
+        upper:
+          $ref: "#/components/schemas/AlertOperand"
+          description: A channel's upper bound.
+      required:
+        - op
+        - a
+      type: object
+    AlertEvent:
+      additionalProperties: false
+      properties:
+        barT:
+          description: The bar it fired on, Unix ms UTC.
+          format: int64
+          type: integer
+        firedAt:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        late:
+          description: On a bar recovered after an outage or a restart.
+          type: boolean
+        values:
+          $ref: "#/components/schemas/AlertEventValues"
+      required:
+        - id
+        - barT
+        - firedAt
+        - values
+        - late
+      type: object
+    AlertEventPage:
+      additionalProperties: false
+      properties:
+        items:
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/AlertEvent"
+          type: array
+        nextPageToken:
+          description: Absent on the last page.
+          type: string
+      required:
+        - items
+      type: object
+    AlertEventValues:
+      additionalProperties: false
+      properties:
+        a:
+          description: Null when not available, such as an indicator warming up.
+          format: double
+          type:
+            - number
+            - "null"
+        b:
+          format: double
+          type:
+            - number
+            - "null"
+        ref:
+          description: A move's close, bars back.
+          format: double
+          type:
+            - number
+            - "null"
+        upper:
+          format: double
+          type:
+            - number
+            - "null"
+      required:
+        - a
+        - b
+        - upper
+        - ref
+      type: object
+    AlertOperand:
+      additionalProperties: false
+      properties:
+        indicator:
+          description: An indicator's ID, from GET /indicators.
+          type: string
+        kind:
+          description: "price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant."
+          enum:
+            - price
+            - indicator
+            - value
+          type: string
+        output:
+          description: An indicator's output ID.
+          type: string
+        params:
+          additionalProperties: {}
+          description: An indicator's parameters; defaults where left out.
+          type: object
+        value:
+          description: A value's number.
+          format: double
+          type: number
+      required:
+        - kind
+      type: object
+    AlertPage:
+      additionalProperties: false
+      properties:
+        items:
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/AlertBody"
+          type: array
+        nextPageToken:
+          description: Absent on the last page.
+          type: string
+      required:
+        - items
+      type: object
+    AlertSettings:
+      additionalProperties: false
+      properties:
+        condition:
+          $ref: "#/components/schemas/AlertCondition"
+        expiresAt:
+          description: When the alert stops; never when absent.
+          format: date-time
+          type: string
+        instrument:
+          description: Instrument key, such as binance:BTCUSDT.
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        policy:
+          description: once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
+          enum:
+            - once
+            - once_per_bar
+            - once_per_bar_close
+            - every_time
+          type: string
+        rearmSeconds:
+          description: "every_time only: at least 10."
+          format: int64
+          type: integer
+        tf:
+          enum:
+            - 1m
+            - 3m
+            - 5m
+            - 15m
+            - 30m
+            - 1h
+            - 2h
+            - 4h
+            - 6h
+            - 12h
+            - 1D
+            - 1W
+            - 1M
+          type: string
+      required:
+        - name
+        - instrument
+        - tf
+        - condition
+        - policy
+      type: object
     Anchor:
       additionalProperties: false
       properties:
@@ -19,11 +293,9 @@ components:
       additionalProperties: false
       properties:
         alerts:
-          description: Empty until alerts exist.
+          description: Since version 2.
           items:
-            additionalProperties: {}
-            type: object
-          maxItems: 0
+            $ref: "#/components/schemas/ArchivedAlert"
           type: array
         exportedAt:
           description: When it was exported; an import ignores it.
@@ -58,6 +330,61 @@ components:
         - watchlists
         - alerts
         - settings
+      type: object
+    ArchivedAlert:
+      additionalProperties: false
+      properties:
+        condition:
+          $ref: "#/components/schemas/AlertCondition"
+        enabled:
+          description: false when it was paused, or a once alert that had fired; it imports so.
+          type: boolean
+        expiresAt:
+          description: When the alert stops; never when absent.
+          format: date-time
+          type: string
+        instrument:
+          description: Instrument key, such as binance:BTCUSDT.
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        policy:
+          description: once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
+          enum:
+            - once
+            - once_per_bar
+            - once_per_bar_close
+            - every_time
+          type: string
+        rearmSeconds:
+          description: "every_time only: at least 10."
+          format: int64
+          type: integer
+        tf:
+          enum:
+            - 1m
+            - 3m
+            - 5m
+            - 15m
+            - 30m
+            - 1h
+            - 2h
+            - 4h
+            - 6h
+            - 12h
+            - 1D
+            - 1W
+            - 1M
+          type: string
+      required:
+        - enabled
+        - name
+        - instrument
+        - tf
+        - condition
+        - policy
       type: object
     ArchivedDrawing:
       additionalProperties: false
@@ -730,6 +1057,10 @@ components:
     ImportOutputBody:
       additionalProperties: false
       properties:
+        alerts:
+          description: How many alerts were added.
+          format: int64
+          type: integer
         layouts:
           description: How many layouts were added.
           format: int64
@@ -741,6 +1072,7 @@ components:
       required:
         - layouts
         - watchlists
+        - alerts
       type: object
     IndicatorInstance:
       additionalProperties: false
@@ -1643,6 +1975,376 @@ info:
   version: "1"
 openapi: 3.1.0
 paths:
+  /api/v1/alerts:
+    get:
+      operationId: listAlerts
+      parameters:
+        - explode: false
+          in: query
+          name: pageSize
+          schema:
+            default: 50
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: From the previous page's nextPageToken.
+          explode: false
+          in: query
+          name: pageToken
+          schema:
+            description: From the previous page's nextPageToken.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: List your alerts
+      tags:
+        - Alerts
+    post:
+      description: Creates an enabled alert, which the server evaluates on every update of its instrument's timeframe, whether or not a browser is open.
+      operationId: createAlert
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertSettings"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertBody"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Create an alert
+      tags:
+        - Alerts
+  /api/v1/alerts/{id}:
+    delete:
+      description: Deletes an alert with its history.
+      operationId: deleteAlert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Delete an alert
+      tags:
+        - Alerts
+    get:
+      operationId: getAlert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertBody"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: An alert
+      tags:
+        - Alerts
+    put:
+      description: "Replaces an alert's settings. Changing what it evaluates starts its evaluation over. If-Match must name the stored version: without it the answer is 428, and for another version 412."
+      operationId: updateAlert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: The stored version; required.
+          in: header
+          name: If-Match
+          schema:
+            description: The stored version; required.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertSettings"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertBody"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Failed
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "428":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Required
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Change an alert
+      tags:
+        - Alerts
+  /api/v1/alerts/{id}/events:
+    get:
+      description: Returns an alert's firings, newest first.
+      operationId: listAlertEvents
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - explode: false
+          in: query
+          name: pageSize
+          schema:
+            default: 50
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: From the previous page's nextPageToken.
+          explode: false
+          in: query
+          name: pageToken
+          schema:
+            description: From the previous page's nextPageToken.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertEventPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: An alert's history
+      tags:
+        - Alerts
+  /api/v1/alerts/{id}:pause:
+    post:
+      operationId: pauseAlert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertBody"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Pause an alert
+      tags:
+        - Alerts
+  /api/v1/alerts/{id}:resume:
+    post:
+      operationId: resumeAlert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertBody"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Resume an alert, starting its evaluation over
+      tags:
+        - Alerts
   /api/v1/audit:
     get:
       description: "Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret."
@@ -1908,7 +2610,7 @@ paths:
         - Drawings
   /api/v1/export:
     get:
-      description: Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+      description: Returns the caller's layouts with their drawings, watchlists and alerts, as a versioned JSON archive that import takes back, into any account.
       operationId: exportData
       responses:
         "200":
@@ -1932,7 +2634,7 @@ paths:
         - Archive
   /api/v1/import:
     post:
-      description: Adds an export archive's layouts, with their drawings, and watchlists to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
+      description: Adds an export archive's layouts, with their drawings, watchlists and alerts to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
       operationId: importData
       requestBody:
         content:

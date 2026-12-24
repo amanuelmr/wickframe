@@ -18,6 +18,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/audit"
@@ -27,6 +28,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/platform/password"
@@ -161,6 +163,10 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return err
 	}
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
+	engine := alert.NewEngine(alert.EngineConfig{
+		Repo: store, Market: alertMarket{store, sources}, Indicators: alertIndicators{indicators}, Candles: hub, Gaps: backfills,
+		Metrics: newAlertMetrics(metrics), Clock: clk, Log: log,
+	})
 	gateway := ws.New(ws.Config{
 		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: sources.Acquire,
 		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk, Metrics: metrics,
@@ -172,7 +178,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	}
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
-		Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
+		Alerts: alert.NewService(store, clk, engine.Changed), Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
@@ -204,6 +210,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "gaps", Run: gaps.Run},
 		{Name: "sources", Run: sources.Run},
 		{Name: "indicators", Run: indicators.Run},
+		{Name: "alerts", Run: engine.Run},
+		{Name: "notifications", Run: notify.NewDispatcher(store, notify.AppSender{}, clk, log).Run},
 		{Name: "catalogue", Run: func(ctx context.Context) error {
 			return refreshCatalogues(ctx, store, sources, log)
 		}},
@@ -268,6 +276,8 @@ type store interface {
 	workspace.Repository
 	identity.Repository
 	audit.Repository
+	alert.Repository
+	notify.Outbox
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error
 	SchemaVersions(ctx context.Context) (current, newest int64, err error)
