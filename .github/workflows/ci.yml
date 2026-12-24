@@ -110,7 +110,7 @@ jobs:
         run: |
           go=$(sed -n 's/^toolchain go//p' go.mod)
           docker run --rm --cpus=2 --memory=4g -v "$PWD:/src" -w /src "golang:$go" \
-            go test -count=1 -v -run 'TestContract/history_reads|NFRPERF' ./internal/store/sqlite/ ./internal/api/ws/
+            go test -count=1 -v -run 'TestContract/history_reads|NFRPERF' ./internal/store/sqlite/ ./internal/api/ws/ ./internal/app/
 
   web:
     timeout-minutes: 10
