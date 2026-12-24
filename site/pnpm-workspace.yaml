@@ -3,3 +3,19 @@
 # esbuild works from its platform package; its postinstall only verifies the binary.
 allowBuilds:
   esbuild: false
+
+# Dev-server advisories in the vite 5 and esbuild that VitePress 1.x requires;
+# the fixes need vite 6.4.6. CI and Pages run only `vitepress build`, which
+# starts no server. Drop these with the move to VitePress 2.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-4w7w-66w2-5vf9
+    - GHSA-587h-7wmj-h5pm
+    - GHSA-67mh-4wv8-2f99
+    - GHSA-698v-4r3x-3vcv
+    - GHSA-9jrq-w75r-8gcw
+    - GHSA-fx2h-pf6j-xcff
+    - GHSA-p4f5-76q4-ffq7
+    - GHSA-r825-w8mm-5pxw
+    - GHSA-rq7h-c2jc-7f22
+    - GHSA-v6wh-96g9-6wx3
