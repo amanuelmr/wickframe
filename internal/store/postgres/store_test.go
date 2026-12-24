@@ -130,6 +130,9 @@ func TestContract(t *testing.T) {
 	t.Run("alerts", func(t *testing.T) {
 		storetest.TestAlerts(t, func(t *testing.T) alert.Repository { return newStore(t) })
 	})
+	t.Run("outbox", func(t *testing.T) {
+		storetest.TestOutbox(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
+	})
 	t.Run("audit", func(t *testing.T) {
 		storetest.TestAudit(t, func(t *testing.T) audit.Repository { return newStore(t) })
 	})
