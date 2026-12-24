@@ -78,3 +78,5 @@ release:
   # gets only its own tag (dockers_v2 drops the empty ones).
   prerelease: auto
   make_latest: "{{ not .Prerelease }}"
+  extra_files:
+    - glob: api/openapi.yaml
