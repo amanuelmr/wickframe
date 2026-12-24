@@ -39,8 +39,10 @@ Types are logical: `uuid` = UUIDv7 (SQLite `BLOB(16)`, PostgreSQL `uuid`); `ms` 
 the row's index. A per-row `PATCH`, if it comes, can move to fractional indexes with a
 migration.
 
-Until accounts exist, `owner_id` is a fixed UUID for the single implicit owner of
-personal mode (03 §5); the users table will seed that row.
+`owner_id` is a user's ID. In personal mode it is a fixed UUID for the single
+implicit owner (03 §5), whose `users` row the migration seeds; in server mode,
+first-run setup makes that row the first admin, who keeps what was made in
+personal mode.
 
 A layout's `doc` is `{panes: [{instrument, tf, type, volume, indicators: [{id,
 params}], range?: {from, to}}]}` with one pane until grids exist; `range` is the
@@ -66,8 +68,8 @@ Theme and colours are preferences, not part of a layout.
 
 | Table | Columns | Keys |
 |---|---|---|
-| `users` | `id`, `username text`, `display_name`, `role text`, `status text`, timestamps | PK; UNIQUE lower(`username`) |
-| `password_credentials` | `user_id`, `hash text` (PHC string with Argon2id params), `updated_at` | PK `user_id` |
+| `users` | `id`, `username text`, `username_key text` (the username lower-cased; usernames are ASCII), `role text`, `status text` (`active`, or `setup` for the personal owner until first-run setup claims it), `epoch` (raised to end every session of the user), `version`, timestamps | PK; UNIQUE `username_key` |
+| `password_credentials` | `user_id`, `hash text` (PHC string with Argon2id params), `failures`, `locked_until` (the lockout), `updated_at` | PK `user_id` |
 | `webauthn_credentials`, `totp_secrets`, `oidc_links` | per [ADR-0014](../adr/0014-authentication.md) | |
 | `sessions` | the scs store schema (`token`, `data`, `expiry`) | PK `token`; index `expiry` |
 | `api_tokens` | `id`, `user_id`, `name`, `hash bytea`, `scopes text`, `expires_at`, `last_used_at`, `created_at`, `revoked_at` | PK; UNIQUE `hash` |

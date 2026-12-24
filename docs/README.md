@@ -41,7 +41,7 @@
 | [08 Storage](architecture/08-storage.md) | Schema, candle storage, migrations, backup |
 | [09 API](architecture/09-api.md) | REST conventions, errors, pagination, versioning |
 | [10 Frontend](architecture/10-frontend.md) | SPA structure, state, drawings, performance, a11y |
-| [11 Security](architecture/11-security.md) | Assets, trust boundaries, STRIDE, secrets, hardening |
+| [11 Security](architecture/11-security.md) | Assets, trust boundaries, STRIDE, secrets, hardening; the [ASVS L2 checklist](security/asvs-l2.md) |
 | [12 Observability](architecture/12-observability.md) | Logs, metrics, SLOs, tracing, health |
 | [13 Deployment](architecture/13-deployment.md) | Distribution, configuration, container, upgrades |
 | [14 Quality](architecture/14-quality.md) | Quality scenarios, test pyramid, gates |

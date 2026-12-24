@@ -43,14 +43,18 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 - Watchlists beside the chart (W): instruments from any source in named sections,
   each with its last price and change since 00:00 UTC. Drag or Alt+Up/Down to
   reorder; click a row to chart it.
+- Server mode for several users: sign-in with Argon2id passwords, admins and
+  members, a first admin made with a one-time setup token, and each user's
+  layouts, drawings and watchlists kept private. Personal mode keeps working with
+  no accounts, on loopback only.
 - Signed archives on [GitHub Releases](https://github.com/amanuelmr/wickframe/releases),
   a signed container image and Docker Compose files ([install guide](docs/guide/install.md)).
 - The performance budgets are measured and checked in CI: first paint of 5,000
   bars with 3 indicators within 1 s, and pan and zoom over 20,000 bars at 55 fps
   or more ([performance](docs/perf.md)).
 
-Not built yet (milestone M2): alerts, sign-in and multi-user server mode, backup
-and restore, and US stocks.
+Not built yet (milestone M2): alerts, API tokens, an audit log, export and import,
+backup and restore, and US stocks.
 
 ## Why Wickframe?
 

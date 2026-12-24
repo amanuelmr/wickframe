@@ -126,7 +126,7 @@ default.
 
 ## 8. ASVS 5.0 Level 2 tracking (server mode)
 
-A checklist (`docs/security/asvs-l2.md`, created in M2) maps each in-scope ASVS
+A [checklist](../security/asvs-l2.md), started in M2, maps each in-scope ASVS
 requirement to its implementation and test, with chapters prioritised in this
 order: authentication, session management, access control, validation and
 encoding, cryptography at rest, error handling and logging, data protection,
