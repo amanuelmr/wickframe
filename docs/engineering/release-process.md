@@ -29,12 +29,14 @@ always listed under "Breaking changes" in the notes.
    image gets only its exact tag, `ghcr.io/amanuelmr/wickframe:0.1.0-rc.1`, and
    never `latest` or `0.1`, so the install guide's and Compose files' image tags
    never pull an rc. A failed rc is fixed on `main` and followed by `-rc.2`.
-3. **Validation:** once the workflow has finished,
-   `scripts/verify-release.sh vX.Y.Z-rc.N` checks what users can check, and
-   more:
+3. **Validation:** the release workflow's last job, `verify`, runs
+   `scripts/verify-release.sh` on the tag, so a release that fails it leaves the
+   run red. Running the workflow by hand with a `tag` verifies a published
+   release again without rebuilding it, and the script also runs locally. It
+   checks what users can check, and more:
    * the cosign signature of `checksums.txt` and the linux/amd64 archive's
      checksum and build provenance (`gh attestation verify`);
-   * an SPDX SBOM next to every archive;
+   * an SPDX SBOM next to every archive, and `openapi.yaml`;
    * the image's cosign signature, its build provenance and its attached SBOM;
    * for an rc, that the release is a pre-release, is not the latest release,
      and that the image's `latest` tag is not the rc.
@@ -43,10 +45,10 @@ always listed under "Breaking changes" in the notes.
    manual exploratory checklist (new features, onboarding on each operating
    system via the binaries and the container).
 4. **Final:** signed tag `vX.Y.Z` on the **same commit** as the validated rc
-   (`git tag -s vX.Y.Z -m vX.Y.Z vX.Y.Z-rc.N^{}`), then
-   `scripts/verify-release.sh vX.Y.Z`. The release workflow builds again from
-   that commit, rather than copying the rc's files, so the final release has its
-   own signatures and provenance for its own tag. It:
+   (`git tag -s vX.Y.Z -m vX.Y.Z vX.Y.Z-rc.N^{}`). The release workflow builds
+   again from that commit, rather than copying the rc's files, so the final
+   release has its own signatures and provenance for its own tag, and verifies
+   it as in step 3. It:
    1. Builds the web UI (`pnpm build`) and embeds it.
    2. Runs `goreleaser release`: binaries for 5 targets, archives, `checksums.txt`,
       SBOMs (Syft, SPDX JSON), and a multi-arch image on distroless.
