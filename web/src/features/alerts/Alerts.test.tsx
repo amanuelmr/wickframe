@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { AlertForm } from './AlertForm';
+import { AlertsScreen } from './AlertsScreen';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>,
+}));
+
+let requests: { method: string; url: string; body: unknown }[];
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const rsi = {
+  id: 'rsi',
+  name: 'Relative Strength Index',
+  shortName: 'RSI',
+  category: 'momentum',
+  pane: 'separate',
+  levels: [30, 70],
+  params: [{ id: 'length', schema: { default: 14 } }],
+  outputs: [{ id: 'rsi', kind: 'line' }],
+};
+
+const alert = {
+  id: 'a1',
+  name: 'RSI over 70',
+  instrument: 'fake:DEMO',
+  tf: '1m',
+  policy: 'once_per_bar_close',
+  status: 'active',
+  version: 1,
+  createdAt: '',
+  updatedAt: '',
+  condition: {
+    op: 'crosses_above',
+    a: { kind: 'indicator', indicator: 'rsi', params: { length: 14 }, output: 'rsi' },
+    b: { kind: 'value', value: 70 },
+  },
+};
+
+beforeEach(() => {
+  requests = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body && JSON.parse(String(init.body)) });
+      if (url.startsWith('/api/v1/indicators')) return json({ indicators: [rsi] });
+      if (url.includes('/events'))
+        return json({
+          items: [
+            {
+              id: 'e1',
+              barT: 120_000,
+              firedAt: '1970-01-01T00:03:00Z',
+              late: true,
+              values: { a: 71.5, b: 70, upper: null, ref: null },
+            },
+          ],
+        });
+      if (method === 'POST')
+        return json({ ...alert, status: 'paused' }, url.endsWith('alerts') ? 201 : 200);
+      return json({ items: [alert] });
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const wrap = (node: ReactNode) =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      {node}
+    </QueryClientProvider>,
+  );
+
+test('an alert on an indicator of the chart sends that output against the value', async () => {
+  const onDone = vi.fn();
+  wrap(
+    <AlertForm
+      symbol="fake:DEMO"
+      tf="1m"
+      indicators={[{ id: 'rsi', params: { length: 14 } }]}
+      onDone={onDone}
+    />,
+  );
+  await screen.findAllByRole('option', { name: 'RSI 14' });
+  fireEvent.change(screen.getByLabelText('When'), { target: { value: '1' } });
+  expect((screen.getByLabelText('When') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
+    'RSI 14',
+  );
+  fireEvent.change(screen.getByLabelText('Value'), { target: { value: '70' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+    name: 'fake:DEMO 1m',
+    instrument: 'fake:DEMO',
+    tf: '1m',
+    policy: 'once_per_bar_close',
+    condition: {
+      op: 'crosses_above',
+      a: { kind: 'indicator', indicator: 'rsi', params: { length: 14 }, output: 'rsi' },
+      b: { kind: 'value', value: 70 },
+    },
+  });
+});
+
+test('a move is on the price, by a percentage within a number of bars, re-arming as chosen', async () => {
+  wrap(<AlertForm symbol="fake:DEMO" tf="5m" indicators={[]} onDone={() => undefined} />);
+  fireEvent.change(await screen.findByLabelText('Condition'), {
+    target: { value: 'moves_up_pct' },
+  });
+  expect(screen.queryByLabelText('When')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Percent'), { target: { value: '2.5' } });
+  fireEvent.change(screen.getByLabelText('Within bars'), { target: { value: '12' } });
+  fireEvent.change(screen.getByLabelText('Fires'), { target: { value: 'every_time' } });
+  fireEvent.change(screen.getByLabelText('Re-arm after seconds'), { target: { value: '300' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+  await waitFor(() => expect(requests.some((r) => r.method === 'POST')).toBe(true));
+  expect(requests.find((r) => r.method === 'POST')?.body).toMatchObject({
+    tf: '5m',
+    policy: 'every_time',
+    rearmSeconds: 300,
+    condition: { op: 'moves_up_pct', a: { kind: 'price' }, percent: 2.5, bars: 12 },
+  });
+});
+
+test('the list reads each condition, pauses an alert and shows its late firings', async () => {
+  wrap(<AlertsScreen />);
+  expect(await screen.findByText('RSI 14 crosses above 70')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Pause RSI over 70' }));
+  await waitFor(() =>
+    expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/alerts/a1:pause')).toBe(
+      true,
+    ),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'History of RSI over 70' }));
+  const row = (await screen.findByText('1970-01-01 00:02 UTC')).closest('tr') as HTMLElement;
+  expect(within(row).getByText('71.5')).toBeTruthy();
+  expect(within(row).getByText('Late')).toBeTruthy();
+});

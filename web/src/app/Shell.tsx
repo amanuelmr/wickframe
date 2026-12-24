@@ -13,6 +13,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <Logo className="h-5 w-auto" />
         </h1>
         <nav aria-label="Settings" className="flex items-center gap-3">
+          <Link to="/alerts" className="text-sm underline">
+            Alerts
+          </Link>
           <Link to="/settings/sources" className="text-sm underline">
             Data sources
           </Link>
