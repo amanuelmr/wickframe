@@ -49,6 +49,9 @@ its period and on none before it. The series cache computes a range from the
 start of the period its first bar is in, rather than a fixed number of bars
 before it (06 §4).
 
+Where the source keeps no bars back to the start of a period, as Kraken's 720
+bars on a short chart, the period's values start from its first available bar.
+
 ## Outputs
 
 | Output | Kind |

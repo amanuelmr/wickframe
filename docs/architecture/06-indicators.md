@@ -147,8 +147,8 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
   ring always starts at a snapshot. A new series loads its newest bars
   cache-first, plus `warmUp + settle` bars before them. Ring bars within
   `warmUp + settle` bars of the first one loaded, or for an anchored indicator
-  in the anchor period it is in, are not served from the ring; REST computes
-  them by replay instead.
+  in the anchor period it is in unless the source keeps no older bar, are not
+  served from the ring; REST computes them by replay instead.
 * **Snapshots:** every 1,000 closed bars the cache stores an in-memory snapshot of
   the indicator state.
 * **Corrections and backfills:** a closed bar older than the newest one (a `rev`

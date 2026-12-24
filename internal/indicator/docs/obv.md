@@ -42,6 +42,9 @@ period and OBV is 0 on every bar.
 
 0 bars after the start of the anchor period, as for [VWAP](vwap.md).
 
+Where the source keeps no bars back to the start of a period, as Kraken's 720
+bars on a short chart, the period's values start from its first available bar.
+
 ## Outputs
 
 | Output | Kind |

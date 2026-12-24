@@ -340,7 +340,7 @@ type series struct {
 	fresh   indicator.State // ind's state before any bar
 	ring    []entry
 	base    int   // closed bars before ring[0], counted from the first loaded
-	first   int64 // the open time of the first loaded bar
+	first   int64 // the open time of the first loaded bar, or MinInt64 if the source keeps none older
 	snaps   []snapshot
 	pos     int64 // open time of the newest bar processed, closed or forming
 }
@@ -473,7 +473,8 @@ func (s *series) load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
-	page, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, RingSize+s.d.WarmUp(s.p)+s.d.Settle(s.p))
+	limit := RingSize + s.d.WarmUp(s.p) + s.d.Settle(s.p)
+	page, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, limit)
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
@@ -487,6 +488,10 @@ func (s *series) load(ctx context.Context) error {
 	}
 	if len(bars) > 0 {
 		s.first, s.pos = bars[0].T, bars[len(bars)-1].T
+		// The source keeps no older bar, so every computation starts here.
+		if page.Complete && len(bars) < limit {
+			s.first = math.MinInt64
+		}
 	}
 	s.ready = true
 	s.notify()
@@ -667,7 +672,8 @@ func (s *series) value(u marketdata.CandleUpdate) (out indicator.Output, ok, don
 // outputs returns the ring's outputs for bars, once the series is ready, or
 // false if the ring lacks one of them or holds it within WarmUp plus Settle
 // bars of the first one loaded, or for an anchored indicator in the period
-// the first one loaded is in, where its output still depends on that start.
+// the first one loaded is in, unless the source keeps no older bar, where its
+// output still depends on that start.
 func (s *series) outputs(ctx context.Context, bars []marketdata.Candle) ([]indicator.Output, bool, error) {
 	if err := s.waitReady(ctx); err != nil {
 		return nil, false, err
