@@ -55,8 +55,8 @@ func TestSettle(t *testing.T) {
 	for _, tt := range []struct {
 		id     string
 		params map[string]any
-		// The smoothing factor, and how many smoothings are chained; 0 for a
-		// finite window.
+		// The smoothing factor, and how many equal smoothings are chained; 0
+		// for a finite window or parts that differ.
 		alpha float64
 		chain int
 		want  int
@@ -75,6 +75,8 @@ func TestSettle(t *testing.T) {
 		{"keltner", map[string]any{"length": 20}, 2.0 / 21, 1, 277}, // the EMA settles last
 		{"keltner", map[string]any{"length": 2, "atrLength": 14}, 1.0 / 14, 1, 373},
 		{"donchian", map[string]any{"length": 20}, 0, 0, 0},
+		// The slow EMA settles at 25 + 360, the signal 124 after, less the warm-up of 33.
+		{"macd", map[string]any{}, 0, 0, 476},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(tt.params)
@@ -83,7 +85,7 @@ func TestSettle(t *testing.T) {
 			t.Errorf("%s %v: settle %d, want %d", tt.id, tt.params, n, tt.want)
 		}
 		// Each smoothing in the chain settles in the least m with (1−α)^m < 1e-12.
-		if m := n / max(tt.chain, 1); m > 0 && (math.Pow(1-tt.alpha, float64(m)) >= 1e-12 || math.Pow(1-tt.alpha, float64(m-1)) < 1e-12) {
+		if m := n / max(tt.chain, 1); m > 0 && tt.chain > 0 && (math.Pow(1-tt.alpha, float64(m)) >= 1e-12 || math.Pow(1-tt.alpha, float64(m-1)) < 1e-12) {
 			t.Errorf("%s %v: settle %d is not %d times the least m with (1−α)^m < 1e-12", tt.id, tt.params, n, tt.chain)
 		}
 	}
