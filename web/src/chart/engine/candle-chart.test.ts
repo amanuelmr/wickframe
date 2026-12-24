@@ -58,7 +58,10 @@ const lwc = vi.hoisted(() => {
     },
     set series(raw: Series[]) {
       state.raw = raw;
+      state.priceLines = [];
     },
+    // The library draws a series' price lines only while it has data.
+    priceLines: [] as { price: unknown; on: Series }[],
     range: null as { from: number; to: number } | null,
     crosshair: (_: { time?: number }) => {},
   };
@@ -86,7 +89,13 @@ const lwc = vi.hoisted(() => {
       },
       applyOptions: (o: Record<string, unknown>) => Object.assign(s.options, o),
       priceScale: () => ({ applyOptions() {} }),
-      createPriceLine: (o: Record<string, unknown>) => ({ options: o, applyOptions() {} }),
+      createPriceLine: (o: Record<string, unknown>) => {
+        state.priceLines.push({ price: o.price, on: s });
+        return { options: o, applyOptions() {} };
+      },
+      // As the library does, map prices only on a series with data, here 1 px a unit.
+      priceToCoordinate: (p: number) => (s.data.length ? 500 - p : null),
+      coordinateToPrice: (y: number) => (s.data.length ? 500 - y : null),
     };
   };
   const createChart = () => ({
@@ -319,6 +328,23 @@ describe('chart types and volume', () => {
       { time: 101 * 60, value: 13 },
       { time: 102 * 60, value: 14 },
     ]);
+  });
+
+  it('maps prices and draws level lines with no bars before the newest', () => {
+    const chart = createCandleChart(document.createElement('div'), [
+      { key: 'rsi', outputs: ['rsi'], pane: 'separate', levels: [70, 30], range: [0, 100] },
+    ]);
+    const drawnLevels = () =>
+      lwc.state.priceLines.filter((l) => l.on.data.length > 0).map((l) => l.price);
+    expect(chart.priceToY(10)).toBeNull();
+    expect(chart.yToPrice(490)).toBeNull();
+    expect(drawnLevels()).toEqual([]);
+
+    chart.setData([bar(1, 10, 11)]);
+    chart.setIndicator('rsi', [{ t: 60_000, values: { rsi: 55 } }]);
+    expect(chart.priceToY(10)).toBe(490);
+    expect(chart.yToPrice(490)).toBe(10);
+    expect(drawnLevels()).toEqual([70, 30]);
   });
 
   it('dims the price line while stale, in any type, until it is not', () => {

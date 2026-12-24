@@ -368,10 +368,12 @@ function addSplit<T extends SeriesType>(
       chart.removeSeries(rest);
       chart.removeSeries(newest);
     },
-    priceScale: () => rest.priceScale(),
-    createPriceLine: rest.createPriceLine.bind(rest),
-    priceToCoordinate: (p: number) => rest.priceToCoordinate(p),
-    coordinateToPrice: (y: number) => rest.coordinateToPrice(y),
+    // On newest, which has data whenever the series does: the library maps prices and
+    // draws price lines only on a series with data.
+    priceScale: () => newest.priceScale(),
+    createPriceLine: newest.createPriceLine.bind(newest),
+    priceToCoordinate: (p: number) => newest.priceToCoordinate(p),
+    coordinateToPrice: (y: number) => newest.coordinateToPrice(y),
   };
 }
 
