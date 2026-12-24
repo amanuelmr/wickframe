@@ -106,3 +106,12 @@ A CLI diagnostic that checks the configuration, DB connectivity and schema versi
 secret-key presence, clock skew (against the configured sources' server time where
 available), outbound reachability of configured sources and notifiers, and file
 permissions. It outputs a redacted report users can attach to bug reports.
+
+## 7. No telemetry
+
+Nothing leaves the machine unless the operator configures it (FR-OPS-06,
+ADR-0013). The server connects only to the data sources the operator adds (and,
+once they exist, the notifiers and OTLP endpoint they configure). An architecture test (`internal/archtest/urls_test.go`) holds every
+`http(s)://` and `ws(s)://` URL in non-test Go code to an allowlist of hosts:
+the built-in data sources' APIs, and links shown to the user but never fetched.
+Adding a host means saying why in that list, where review sees it.
