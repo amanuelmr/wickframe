@@ -100,9 +100,35 @@ type Layout struct {
 	UpdatedAt     int64
 }
 
+type PasswordCredential struct {
+	UserID      []byte
+	Hash        string
+	Failures    int64
+	LockedUntil int64
+	UpdatedAt   int64
+}
+
+type Session struct {
+	Token  string
+	Data   []byte
+	Expiry int64
+}
+
 type SourceSlug struct {
 	Slug      string
 	Connector string
+}
+
+type User struct {
+	ID          []byte
+	Username    string
+	UsernameKey string
+	Role        string
+	Status      string
+	Epoch       int64
+	Version     int64
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 type Watchlist struct {

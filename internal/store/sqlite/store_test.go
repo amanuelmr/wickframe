@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
@@ -51,6 +53,12 @@ func TestContract(t *testing.T) {
 	})
 	t.Run("sources", func(t *testing.T) {
 		storetest.TestSources(t, func(t *testing.T) marketdata.SourceRepository { return newStore(t) })
+	})
+	t.Run("users", func(t *testing.T) {
+		storetest.TestUsers(t, func(t *testing.T) identity.Repository { return newStore(t) })
+	})
+	t.Run("sessions", func(t *testing.T) {
+		storetest.TestSessions(t, func(t *testing.T, clk clock.Clock) storetest.SessionStore { return newStore(t).Sessions(clk) })
 	})
 	t.Run("schema", func(t *testing.T) {
 		storetest.TestSchema(t, func(t *testing.T) storetest.Schema {
