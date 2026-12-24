@@ -9,6 +9,15 @@
 5. The architecture chapters relevant to your work.
 6. [Development workflow](engineering/development-workflow.md) before your first pull request.
 
+## Guide
+
+| Document | Content |
+|---|---|
+| [install.md](guide/install.md) | Binary, container image, Docker Compose, verifying a download, first start, upgrading, rolling back |
+| [configuration.md](guide/configuration.md) | Every configuration key, generated from the code |
+| [data-sources.md](guide/data-sources.md) | The connectors, adding and managing sources, credentials |
+| [perf.md](perf.md) | The performance budgets, how they are measured, and the numbers |
+
 ## Product
 
 | Document | Content |

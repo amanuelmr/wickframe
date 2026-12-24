@@ -48,22 +48,8 @@ always listed under "Breaking changes" in the notes.
 Before 1.0: only the **latest minor** receives fixes. After 1.0: the latest two
 minor versions receive security fixes.
 
-## 5. User verification (documented in install docs)
+## 5. User verification
 
-```bash
-# checksums signature (keyless; identity = this repo's release workflow)
-cosign verify-blob \
-  --certificate-identity-regexp 'https://github.com/amanuelmr/wickframe/.github/workflows/release.yml@refs/tags/v.*' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --bundle checksums.txt.sigstore.json checksums.txt
-
-# build provenance
-gh attestation verify wickframe_X.Y.Z_linux_amd64.tar.gz --repo amanuelmr/wickframe
-
-# container image
-cosign verify ghcr.io/amanuelmr/wickframe:X.Y.Z \
-  --certificate-identity-regexp 'https://github.com/amanuelmr/wickframe/.github/workflows/release.yml@refs/tags/v.*' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-```
-
-The exact flags are finalised with the first release workflow and tested in CI.
+The [install guide](../guide/install.md) gives the commands that verify a
+download: the cosign signature of `checksums.txt`, the archive's checksum, and
+the build provenance of an archive or the image.
