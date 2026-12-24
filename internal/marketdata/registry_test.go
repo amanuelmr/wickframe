@@ -5,6 +5,7 @@ package marketdata_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime"
 	"testing"
@@ -204,13 +205,64 @@ func TestRegistryKeepsASourceRunningWhenOnlyItsNameChanges(t *testing.T) {
 	}
 }
 
-func TestRegistryStoresASourcesInstrumentsBeforeApplyReturns(t *testing.T) {
+// blockedCatalogue is a connector whose Instruments waits for release, and
+// fails once its ctx is done.
+type blockedCatalogue struct {
+	*streamStub
+	release chan struct{}
+}
+
+func (c blockedCatalogue) Instruments(ctx context.Context) ([]marketdata.Instrument, error) {
+	select {
+	case <-c.release:
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("instruments: %w", ctx.Err())
+		}
+		return c.streamStub.Instruments(ctx)
+	case <-ctx.Done():
+		return nil, fmt.Errorf("instruments: %w", ctx.Err())
+	}
+}
+
+func TestRegistryStoresASourcesInstrumentsBeforeApplyReturnsEvenIfTheCallerGoesAway(t *testing.T) {
 	store := newMemStore()
 	stub := &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}
-	build := func(marketdata.Source) (marketdata.Connector, error) { return stub, nil }
+	released := make(chan struct{})
+	close(released)
+	build := func(marketdata.Source) (marketdata.Connector, error) { return blockedCatalogue{stub, released}, nil }
 	r := marketdata.NewRegistry(build, store, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
-	r.Apply(t.Context(), stubSource)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r.Apply(ctx, stubSource)
 	if _, err := store.Instrument(t.Context(), "stub", "A"); err != nil {
-		t.Errorf("instrument after Apply: %v", err)
+		t.Errorf("instrument after Apply with a cancelled ctx: %v", err)
+	}
+}
+
+func TestRegistryAppliesASourceWhileAnotherSyncsItsCatalogue(t *testing.T) {
+	stub := &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}
+	slow := blockedCatalogue{stub, make(chan struct{})}
+	build := func(s marketdata.Source) (marketdata.Connector, error) {
+		if s.Slug == "slow" {
+			return slow, nil
+		}
+		return stub, nil
+	}
+	r := marketdata.NewRegistry(build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
+	go r.Apply(t.Context(), marketdata.Source{Connector: "stub", Slug: "slow", Enabled: true})
+	defer waitFor(func() bool { return r.Connector("slow") != nil })
+	defer close(slow.release)
+	if !waitFor(func() bool { return r.Status("slow").State == marketdata.SourceConnecting }) {
+		t.Fatalf("status while syncing = %+v, want connecting", r.Status("slow"))
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Apply(t.Context(), stubSource)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Apply waited for another source's catalogue")
 	}
 }

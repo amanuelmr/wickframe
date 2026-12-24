@@ -45,12 +45,12 @@ type Registry struct {
 	clk      clock.Clock
 	log      *slog.Logger
 
-	apply   sync.Mutex        // one change at a time
-	applied map[string]Source // by slug, guarded by apply
-
 	mu      sync.Mutex
 	ctx     context.Context // Run's, while it runs
 	wg      sync.WaitGroup
+	locks   map[string]*sync.Mutex    // by slug, held while a source changes
+	applied map[string]Source         // by slug
+	syncing map[string]bool           // by slug, while Apply syncs the catalogue
 	running map[string]*runningSource // by slug
 	failed  map[string]error          // enabled sources that could not start
 	uses    map[*streamUse]struct{}
@@ -77,7 +77,7 @@ type streamUse struct {
 func NewRegistry(build func(Source) (Connector, error), repo InstrumentRepository, sink StreamSink, statuses *bus.Hub[StreamState], clk clock.Clock, log *slog.Logger) *Registry {
 	return &Registry{
 		build: build, repo: repo, sink: sink, statuses: statuses, clk: clk, log: log,
-		applied: make(map[string]Source), running: make(map[string]*runningSource), failed: make(map[string]error), uses: make(map[*streamUse]struct{}),
+		locks: make(map[string]*sync.Mutex), applied: make(map[string]Source), syncing: make(map[string]bool), running: make(map[string]*runningSource), failed: make(map[string]error), uses: make(map[*streamUse]struct{}),
 	}
 }
 
@@ -88,18 +88,20 @@ const catalogueTimeout = 30 * time.Second
 // it is enabled. A source that cannot start is kept with its error. Apply
 // ignores an older version than the one applied, and does not restart the
 // source when only its name changed. It syncs the source's catalogue before
-// the source runs, so its instruments can be subscribed to once it returns.
+// the source runs, so its instruments can be subscribed to once it returns,
+// and finishes the sync if ctx is cancelled. Sources change independently.
 func (r *Registry) Apply(ctx context.Context, s Source) {
-	r.apply.Lock()
-	defer r.apply.Unlock()
+	defer r.lock(s.Slug)()
 	// Saving and applying a change are two steps, so an older version can
 	// arrive after a newer one.
+	r.mu.Lock()
 	a, ok := r.applied[s.Slug]
-	if ok && s.Version < a.Version {
-		return
+	stale := ok && s.Version < a.Version
+	if !stale {
+		r.applied[s.Slug] = s
 	}
-	r.applied[s.Slug] = s
-	if ok && a.Enabled == s.Enabled && bytes.Equal(a.Settings, s.Settings) && a.Credentials == s.Credentials {
+	r.mu.Unlock()
+	if stale || ok && a.Enabled == s.Enabled && bytes.Equal(a.Settings, s.Settings) && a.Credentials == s.Credentials {
 		return
 	}
 	r.stop(s.Slug)
@@ -118,7 +120,10 @@ func (r *Registry) Apply(ctx context.Context, s Source) {
 	}
 	c = Derive(c, r.clk)
 	rs := &runningSource{c: c, streams: NewStreams(c, r.sink, r.statuses, r.clk, r.log)}
-	sctx, cancel := context.WithTimeout(ctx, catalogueTimeout)
+	r.mu.Lock()
+	r.syncing[s.Slug] = true
+	r.mu.Unlock()
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), catalogueTimeout)
 	diff, err := SyncCatalogue(sctx, r.repo, s.Slug, c)
 	cancel()
 	if err != nil {
@@ -129,6 +134,7 @@ func (r *Registry) Apply(ctx context.Context, s Source) {
 	rs.syncErr = err
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	delete(r.syncing, s.Slug)
 	r.running[s.Slug] = rs
 	for u := range r.uses {
 		if u.in.Source == s.Slug {
@@ -142,11 +148,25 @@ func (r *Registry) Apply(ctx context.Context, s Source) {
 
 // Remove stops a deleted source.
 func (r *Registry) Remove(slug string) {
-	r.apply.Lock()
-	defer r.apply.Unlock()
+	defer r.lock(slug)()
+	r.mu.Lock()
 	delete(r.applied, slug)
+	r.mu.Unlock()
 	r.stop(slug)
 	r.publish(slug, StreamDisabled)
+}
+
+// lock locks changes to a source, returning the unlock.
+func (r *Registry) lock(slug string) func() {
+	r.mu.Lock()
+	l := r.locks[slug]
+	if l == nil {
+		l = new(sync.Mutex)
+		r.locks[slug] = l
+	}
+	r.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 // stop stops a source's connector and waits for it, forgetting the source.
@@ -167,7 +187,7 @@ func (r *Registry) stop(slug string) {
 	}
 }
 
-// start runs a source under Run's ctx: it syncs the catalogue, then streams.
+// start runs a source's streams under Run's ctx.
 // It is called with r.mu held.
 func (r *Registry) start(runCtx context.Context, rs *runningSource) {
 	ctx, cancel := context.WithCancel(runCtx)
@@ -254,13 +274,15 @@ func (r *Registry) Slugs() []string {
 // disabled.
 func (r *Registry) Status(slug string) SourceStatus {
 	r.mu.Lock()
-	rs, failed := r.running[slug], r.failed[slug]
+	rs, failed, syncing := r.running[slug], r.failed[slug], r.syncing[slug]
 	var syncErr error
 	if rs != nil {
 		syncErr = rs.syncErr
 	}
 	r.mu.Unlock()
 	switch {
+	case syncing:
+		return SourceStatus{State: SourceConnecting}
 	case failed != nil:
 		return SourceStatus{State: SourceFailed, LastError: failed.Error()}
 	case rs == nil:

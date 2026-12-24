@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
@@ -96,25 +97,36 @@ func (s *SourceService) Start(ctx context.Context, seed []string, seedGiven bool
 			}
 		}
 		for _, connector := range seed {
-			if _, err := s.Create(ctx, SourceInput{Connector: connector, Slug: connector, Enabled: true}); err != nil {
+			src, err := s.create(ctx, SourceInput{Connector: connector, Slug: connector, Enabled: true})
+			if err != nil {
 				return fmt.Errorf("seed source %s: %w", connector, err)
 			}
+			all = append(all, src)
 		}
 		s.log.Info("stored the first data sources", "sources", seed)
-		return nil
-	}
-	if seedGiven {
+	} else if seedGiven {
 		s.log.Warn("--sources is ignored, as data sources are stored: it only seeds them on the first start")
 	}
+	var wg sync.WaitGroup
 	for _, src := range all {
-		s.reg.Apply(ctx, src)
+		wg.Go(func() { s.reg.Apply(ctx, src) })
 	}
+	wg.Wait()
 	return nil
 }
 
 // Create stores and applies a new source. Without a slug it gets its
 // connector's ID, followed by -2, -3 and so on if that is taken.
 func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, error) {
+	src, err := s.create(ctx, in)
+	if err == nil {
+		s.reg.Apply(ctx, src)
+	}
+	return src, err
+}
+
+// create stores a new source without applying it.
+func (s *SourceService) create(ctx context.Context, in SourceInput) (Source, error) {
 	t, ok := s.types[in.Connector]
 	if !ok {
 		return Source{}, fmt.Errorf("%w: unknown connector %q", ErrInvalidSource, in.Connector)
@@ -144,7 +156,6 @@ func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, err
 		if err != nil {
 			return Source{}, fmt.Errorf("create source: %w", err)
 		}
-		s.reg.Apply(ctx, src)
 		return src, nil
 	}
 }
