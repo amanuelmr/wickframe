@@ -79,7 +79,8 @@ default.
 * **Algorithm:** XChaCha20-Poly1305 (`golang.org/x/crypto/chacha20poly1305`).
   Its 192-bit random nonces are safe to generate randomly at any volume.
 * **Key hierarchy:** a 256-bit **master key** supplied by:
-  1. `WICKFRAME_SECRET_KEY` (base64) or `security.secretKeyFile`. This is required
+  1. `security.secretKey` (base64, `WICKFRAME_SECURITY_SECRET_KEY`) or
+     `security.secretKeyFile` (`WICKFRAME_SECURITY_SECRET_KEY_FILE`). This is required
      in server mode; startup fails if it is missing.
   2. In personal mode, if neither is set: auto-generated on first run into
      `<data dir>/secret.key` with permissions `0600` (on Windows, an owner-only

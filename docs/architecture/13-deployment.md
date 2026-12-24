@@ -30,35 +30,54 @@ Precedence, highest first: **command-line flags → environment variables
 (`WICKFRAME_…`) → config file (`wickframe.yaml`) → built-in defaults**. Loaded
 with `knadh/koanf` v2; the CLI uses `spf13/cobra`.
 
-* Environment mapping: `server.listen` ↔ `WICKFRAME_SERVER_LISTEN`. Lists are
-  comma-separated.
-* `*_FILE` variants (for example `WICKFRAME_SECRET_KEY_FILE`) read secrets from
-  files, for Docker and Kubernetes secrets.
-* `wickframe config validate` and `wickframe config print --redacted` exist.
-* **Unknown keys are an error** (catches typos). Every key has a documented
-  default and validation.
+* Environment mapping: `WICKFRAME_`, then the key in upper case with `_` for each
+  dot and before each word of a camelCase name: `server.listen` ↔
+  `WICKFRAME_SERVER_LISTEN`, `server.publicURL` ↔ `WICKFRAME_SERVER_PUBLIC_URL`.
+  Lists are comma-separated.
+* A `*_FILE` variant reads a secret from a file, for Docker and Kubernetes secrets:
+  `WICKFRAME_DATABASE_POSTGRES_DSN_FILE`. The master key has its own key for this,
+  `security.secretKeyFile` (`WICKFRAME_SECURITY_SECRET_KEY_FILE`).
+* The config file is the one named by `--config` or `WICKFRAME_CONFIG`; there is
+  none by default.
+* Flags that predate the keys stay as aliases: `--addr` (`server.listen`),
+  `--public-url` (`server.publicURL`), `--data-dir` (`dataDir`) and `--sources`
+  (`sources`).
+* `wickframe config validate` checks the configuration `serve` would use, and
+  `wickframe config print --redacted` prints each key with its value and where it
+  came from, showing only whether a secret is set.
+* **Unknown keys are an error** (catches typos), from the file or as a
+  `WICKFRAME_…` variable. Variables starting `WICKFRAME_TEST_` are reserved for
+  tests and ignored. Every key has a documented default and validation, and an
+  error names the key and where its value came from.
 
 ### 2.2 Key settings (initial)
+
+Implemented today: `mode`, `server.listen`, `server.publicURL`,
+`server.admin.listen`, `dataDir`, `database.*`, `sources`, `security.*` and
+`log.*`. The rest are planned.
 
 ```yaml
 mode: personal              # personal | server
 server:
-  listen: "127.0.0.1:7317"  # personal default; server mode default ":7317"
-  publicURL: ""             # required off loopback (`--public-url`); the only Host answered and Origin allowed
+  listen: "127.0.0.1:7317"  # loopback only until sign-in exists (FR-USER-01), in either mode
+  publicURL: ""             # the URL browsers use, such as behind a reverse proxy on this host; the only Host answered and Origin allowed
   trustedProxies: []        # CIDRs allowed to set X-Forwarded-*
   targets: ["all"]          # ADR-0003 roles
   admin:
     listen: ""              # e.g. "127.0.0.1:7318" for /metrics and pprof
 database:
   driver: sqlite            # sqlite | postgres
+  migrate: true             # false: refuse to start if the schema is not the binary's
   sqlite:
     path: ""                # default: <dataDir>/wickframe.db
   postgres:
     dsn: ""                 # or WICKFRAME_DATABASE_POSTGRES_DSN_FILE
 dataDir: ""                 # default per OS: $XDG_DATA_HOME/wickframe (~/.local/share/wickframe),
                             # ~/Library/Application Support/Wickframe, %LocalAppData%\Wickframe
+sources: ["fake"]           # connectors stored as data sources on the first start (§2.3)
 security:
-  secretKeyFile: ""         # required in server mode (ADR §11.5)
+  secretKey: ""             # base64; or secretKeyFile. One is required in server mode (11 §5)
+  secretKeyFile: ""
 auth:
   enabled: false            # forced true in server mode
   oidc: {}                  # issuer, clientID, clientSecretFile, scopes, roleClaim…
@@ -87,7 +106,8 @@ On any later start the stored sources are the configuration, and a `--sources`
 given on the command line is ignored with a warning.
 
 Their credentials are encrypted with the master key (11-security §5), read from
-`WICKFRAME_SECRET_KEY` (base64) or the file named by `WICKFRAME_SECRET_KEY_FILE`.
+`security.secretKey` (`WICKFRAME_SECURITY_SECRET_KEY`, base64) or the file named by
+`security.secretKeyFile` (`WICKFRAME_SECURITY_SECRET_KEY_FILE`).
 With neither, personal mode generates one at `<data dir>/secret.key` (mode 0600) on
 the first start and logs once that it should be backed up: without it, stored
 credentials cannot be read, and those sources start in error until their
@@ -113,10 +133,10 @@ services:
     restart: unless-stopped
     environment:
       WICKFRAME_MODE: server
-      WICKFRAME_SERVER_PUBLICURL: https://charts.example.com
+      WICKFRAME_SERVER_PUBLIC_URL: https://charts.example.com
       WICKFRAME_DATABASE_DRIVER: postgres
       WICKFRAME_DATABASE_POSTGRES_DSN_FILE: /run/secrets/pg_dsn
-      WICKFRAME_SECURITY_SECRETKEYFILE: /run/secrets/wf_key
+      WICKFRAME_SECURITY_SECRET_KEY_FILE: /run/secrets/wf_key
     secrets: [pg_dsn, wf_key]
     volumes: [wickframe-data:/data]
     ports: ["127.0.0.1:7317:7317"]          # put a TLS reverse proxy in front

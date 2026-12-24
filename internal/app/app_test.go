@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/config"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 )
@@ -44,7 +46,7 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, ln, Options{DataDir: dataDir, Sources: DefaultSources}, slog.New(slog.DiscardHandler))
+		done <- Run(ctx, ln, options(t, dataDir, nil), slog.New(slog.DiscardHandler))
 	}()
 	addr := ln.Addr().String()
 
@@ -161,7 +163,7 @@ func TestRunRefusesAnUnknownSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	err = Run(t.Context(), ln, Options{DataDir: t.TempDir(), Sources: []string{"fake", "nyse"}}, slog.New(slog.DiscardHandler))
+	err = Run(t.Context(), ln, options(t, t.TempDir(), map[string]any{"sources": []string{"fake", "nyse"}}), slog.New(slog.DiscardHandler))
 	if err == nil || !strings.Contains(err.Error(), `unknown source "nyse"`) {
 		t.Errorf("Run = %v, want an unknown source error", err)
 	}
@@ -204,4 +206,17 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 	if !strings.Contains(logs.String(), "level=WARN msg=\"dropped an invalid candle update\" err=\"high and low do not contain open and close\"") {
 		t.Errorf("missing the warning for the invalid update, logs:\n%s", logs.String())
 	}
+}
+
+// options returns the default options with the data directory dir and the
+// keys set, by key name.
+func options(t *testing.T, dir string, set map[string]any) Options {
+	t.Helper()
+	all := map[string]any{"dataDir": dir}
+	maps.Copy(all, set)
+	c, _, err := config.Load("", nil, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Options{Config: c}
 }
