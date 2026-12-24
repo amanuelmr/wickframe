@@ -172,6 +172,11 @@ def cci(p, bars, t=None):
     return {"cci": talib.CCI(h, l, c, timeperiod=p["length"])}
 
 
+def willr(p, bars, t=None):
+    _, h, l, c, _ = bars
+    return {"r": talib.WILLR(h, l, c, timeperiod=p["length"])}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -248,6 +253,11 @@ CASES = {
     "cci": (cci, [
         {"length": 2},
         {"length": 20},
+        {"length": 200},
+    ]),
+    "willr": (willr, [
+        {"length": 2},
+        {"length": 14},
         {"length": 200},
     ]),
 }
