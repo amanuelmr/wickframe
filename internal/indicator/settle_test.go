@@ -80,6 +80,7 @@ func TestSettle(t *testing.T) {
 		{"cci", map[string]any{}, 0, 0, 0},
 		{"willr", map[string]any{}, 0, 0, 0},
 		{"ichimoku", map[string]any{}, 0, 0, 0},
+		{"volume", map[string]any{}, 0, 0, 0},
 		// The slow EMA settles at 25 + 360, the signal 124 after, less the warm-up of 33.
 		{"macd", map[string]any{}, 0, 0, 476},
 		// Wilder smoothing twice from the first DI at bar 14, less the warm-up of 27.

@@ -120,6 +120,8 @@ flowchart LR
   series, with the same bars, view and price format, so nothing is reloaded. Volume is
   a histogram on its own scale in the bottom fifth of the price pane, each bar in the
   muted up or down colour of its candle; it is on unless the URL says `volume=false`.
+  While a Volume indicator draws it in a pane of its own, the price pane's volume is
+  hidden and its checkbox is disabled, so volume is not drawn twice.
 * **Readout and price format (FR-CHART-02).** The top left of the price pane reads
   out O, H, L, C, the change and change % from the previous close, and the volume
   (shortened, as 1.23K), for the bar under the crosshair, or the newest bar when the

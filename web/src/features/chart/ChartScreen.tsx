@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { type ReactNode, useEffect } from 'react';
-import { type GetCandlesTf, useListSources } from '../../api/generated/wickframe';
+import {
+  type GetCandlesTf,
+  useListIndicators,
+  useListSources,
+} from '../../api/generated/wickframe';
 import { useSetting } from '../../lib/settings';
 import { Indicators } from '../indicators';
 import { WatchlistPanel } from '../watchlists/WatchlistPanel';
@@ -30,6 +34,11 @@ export function ChartScreen({
   menu: ReactNode;
 } & Pick<Parameters<typeof LiveChart>[0], 'range' | 'onView' | 'onLoaded'>) {
   const { symbol, tf, type = 'candles', volume = true, indicators = [] } = search;
+  const catalogue = useListIndicators().data?.indicators;
+  // An indicator drawing volume replaces the volume under the price (10-frontend §2).
+  const volumeShown = indicators.some((ind) =>
+    catalogue?.find((d) => d.id === ind.id)?.outputs.some((o) => o.kind === 'volume'),
+  );
   const slug = symbol.slice(0, symbol.indexOf(':'));
   const sources = useListSources().data?.items;
   const missing = sources !== undefined && !sources.some((s) => s.slug === slug);
@@ -87,10 +96,14 @@ export function ChartScreen({
               </label>
             ))}
           </fieldset>
-          <label className="flex items-center gap-1">
+          <label
+            className="flex items-center gap-1"
+            title={volumeShown ? 'Shown by the Volume indicator' : undefined}
+          >
             <input
               type="checkbox"
               checked={volume}
+              disabled={volumeShown}
               onChange={(e) =>
                 onChange({ ...search, volume: e.target.checked ? undefined : false })
               }
