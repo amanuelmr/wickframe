@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package alert_test
+
+import (
+	"context"
+	"log/slog"
+	"math"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/amanuelmr/wickframe/internal/alert"
+	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+)
+
+const (
+	minute = int64(60_000)
+	t0     = int64(1_767_225_600_000)
+)
+
+var demo = marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}
+
+// fakeMarket holds the stored closed bars of fake:DEMO 1m.
+type fakeMarket struct {
+	mu   sync.Mutex
+	bars []marketdata.Candle
+}
+
+func (f *fakeMarket) Instrument(context.Context, string) (marketdata.Instrument, error) {
+	return demo, nil
+}
+
+func (f *fakeMarket) Closed(_ context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []marketdata.Candle
+	for _, c := range f.bars {
+		if c.T >= r.From && c.T < r.To {
+			out = append(out, c)
+		}
+	}
+	if len(out) > r.Limit {
+		out = out[len(out)-r.Limit:]
+	}
+	return out, nil
+}
+
+func (f *fakeMarket) store(t int64, c float64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.bars = append(f.bars, marketdata.Candle{InstrumentID: demo.ID, TF: marketdata.TF1m, T: t, O: c, H: c, L: c, C: c})
+	slices.SortFunc(f.bars, func(a, b marketdata.Candle) int { return int(a.T - b.T) })
+}
+
+// fakeIndicators gives every indicator the value at each bar from values,
+// NaN where it has none, as while warming up.
+type fakeIndicators struct{ values map[int64]float64 }
+
+func (f fakeIndicators) Acquire(context.Context, marketdata.Instrument, marketdata.Timeframe, string, map[string]any) (alert.IndicatorHandle, error) {
+	return f, nil
+}
+
+func (f fakeIndicators) Value(_ context.Context, u marketdata.CandleUpdate) (indicator.Output, bool) {
+	var out indicator.Output
+	for i := range out {
+		out[i] = math.NaN()
+	}
+	if v, ok := f.values[u.T]; ok {
+		out[0] = v
+	}
+	return out, true
+}
+
+func (f fakeIndicators) Backfilled(context.Context, marketdata.Gap) error { return nil }
+func (f fakeIndicators) Release()                                         {}
+
+type noMetrics struct{}
+
+func (noMetrics) Active(int)                             {}
+func (noMetrics) Evaluated(time.Duration, time.Duration) {}
+func (noMetrics) Fired(alert.Policy, bool)               {}
+
+// harness is an engine on fake:DEMO 1m, fed through the bus.
+type harness struct {
+	t       *testing.T
+	repo    *memRepo
+	market  *fakeMarket
+	inds    fakeIndicators
+	candles *bus.Hub[marketdata.CandleUpdate]
+	gaps    *bus.Hub[marketdata.Gap]
+	clk     *clock.Fake
+	owner   id.ID
+}
+
+func newHarness(t *testing.T) *harness {
+	return &harness{
+		t: t, repo: newMemRepo(), market: &fakeMarket{}, inds: fakeIndicators{values: map[int64]float64{}},
+		candles: bus.New[marketdata.CandleUpdate](), gaps: bus.New[marketdata.Gap](),
+		clk: clock.NewFake(time.UnixMilli(t0)), owner: id.New(time.UnixMilli(t0)),
+	}
+}
+
+// add stores an enabled alert on fake:DEMO 1m.
+func (h *harness) add(policy alert.Policy, c alert.Condition) alert.Alert {
+	h.t.Helper()
+	a := alert.Alert{
+		ID: id.New(h.clk.Now()), Name: "a", Instrument: "fake:DEMO", TF: marketdata.TF1m, Condition: c, Policy: policy,
+		Enabled: true, Version: 1,
+	}
+	if policy == alert.EveryTime {
+		a.Rearm = alert.MinRearm
+	}
+	if err := h.repo.CreateAlert(h.t.Context(), h.owner, a); err != nil {
+		h.t.Fatal(err)
+	}
+	return a
+}
+
+// start runs an engine until the test ends, and waits for its workers to
+// subscribe.
+func (h *harness) start() *alert.Engine {
+	e := alert.NewEngine(alert.EngineConfig{
+		Repo: h.repo, Market: h.market, Indicators: h.inds, Candles: h.candles, Gaps: h.gaps,
+		Metrics: noMetrics{}, Clock: h.clk, Log: slog.New(slog.DiscardHandler),
+	})
+	ctx, cancel := context.WithCancel(h.t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = e.Run(ctx)
+	}()
+	h.t.Cleanup(func() { cancel(); <-done })
+	synctest.Wait()
+	return e
+}
+
+// tick publishes a forming update of the bar opening at t.
+func (h *harness) tick(t int64, c float64) {
+	h.candles.PublishConflatable(marketdata.CandleTopic(demo.ID, marketdata.TF1m), h.update(t, c, false))
+	synctest.Wait()
+}
+
+// close stores and publishes the closed bar opening at t.
+func (h *harness) close(t int64, c float64) {
+	h.market.store(t, c)
+	h.candles.Publish(marketdata.CandleTopic(demo.ID, marketdata.TF1m), h.update(t, c, true))
+	synctest.Wait()
+}
+
+func (h *harness) update(t int64, c float64, closed bool) marketdata.CandleUpdate {
+	return marketdata.CandleUpdate{
+		InstrumentID: demo.ID, Sub: marketdata.StreamSub{Symbol: "DEMO", TF: marketdata.TF1m},
+		T: t, O: c, H: c, L: c, C: c, Closed: closed,
+	}
+}
+
+// firings returns the bars the alert fired on, with "late" for late ones.
+func (h *harness) firings(a alert.Alert) []string {
+	var out []string
+	for _, e := range h.repo.fired() {
+		if e.Alert == a.ID {
+			s := time.UnixMilli(e.BarT).UTC().Format("15:04")
+			if e.Late {
+				s += " late"
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func price() alert.Operand { return alert.Operand{Kind: alert.Price} }
+
+func level(v float64) *alert.Operand { return &alert.Operand{Kind: alert.Value, Value: v} }
+
+func TestTheEngineFiresOnLiveUpdatesWithoutABrowser_FRALERT09(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		perBar := h.add(alert.OncePerBar, alert.Condition{Op: alert.CrossesAbove, A: price(), B: level(100)})
+		onClose := h.add(alert.OncePerBarClose, alert.Condition{Op: alert.GreaterThan, A: price(), B: level(100)})
+		h.start()
+		h.tick(t0, 99)
+		h.tick(t0, 101) // crosses
+		h.tick(t0, 99)
+		h.tick(t0, 102) // crosses again in the same bar
+		h.close(t0, 99)
+		h.tick(t0+minute, 101) // crosses in the next bar
+		h.close(t0+minute, 101)
+		if got := h.firings(perBar); !slices.Equal(got, []string{"00:00", "00:01"}) {
+			t.Errorf("once_per_bar fired on %q, want 00:00 and 00:01", got)
+		}
+		if got := h.firings(onClose); !slices.Equal(got, []string{"00:01"}) {
+			t.Errorf("once_per_bar_close fired on %q, want 00:01", got)
+		}
+		if n := len(h.repo.outbox); n != 3 {
+			t.Errorf("%d outbox rows, want one for each of the 3 firings", n)
+		}
+	})
+}
+
+func TestAnIndicatorConditionUsesTheIndicatorsValueAtEachBar_FRALERT02(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.inds.values[t0+minute], h.inds.values[t0+2*minute], h.inds.values[t0+3*minute] = 65, 70, 72
+		rsi := alert.Operand{Kind: alert.Indicator, Indicator: "rsi", Params: map[string]any{"length": 14}, Output: "rsi"}
+		a := h.add(alert.OncePerBarClose, alert.Condition{Op: alert.CrossesAbove, A: rsi, B: level(70)})
+		h.start()
+		for i, c := range []float64{1, 1, 1, 1} { // bar 0 is warming up: no value
+			h.close(t0+int64(i)*minute, c)
+		}
+		if got := h.firings(a); !slices.Equal(got, []string{"00:03"}) {
+			t.Errorf("RSI crossing 70 fired on %q, want 00:03 (70 then 72; a touch at 70 then above)", got)
+		}
+		if e := h.repo.fired(); len(e) != 1 || e[0].Values.A != 72 || e[0].Values.B != 70 {
+			t.Errorf("event values = %+v, want RSI 72 against 70", e)
+		}
+	})
+}
+
+func TestAFiringIsNotLostOrRepeatedWhenItsCommitFailsOrTheEngineRestarts_QS4(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		a := h.add(alert.OncePerBarClose, alert.Condition{Op: alert.CrossesAbove, A: price(), B: level(100)})
+		h.start()
+		h.close(t0, 99)
+		// The firing's transaction fails, as a crash in it would: nothing of it
+		// is stored, and the worker starts again from what is.
+		h.repo.mu.Lock()
+		h.repo.failCommits = 1
+		h.repo.mu.Unlock()
+		h.close(t0+minute, 101)
+		if got := h.firings(a); len(got) != 0 {
+			t.Fatalf("fired %q on a commit that failed", got)
+		}
+		time.Sleep(2 * time.Second) // the restart delay
+		synctest.Wait()
+		if got := h.firings(a); !slices.Equal(got, []string{"00:01 late"}) {
+			t.Fatalf("after the restart, fired on %q, want 00:01 once, late as it was evaluated from storage", got)
+		}
+		// The bar arrives again, and a second engine starts on the same store.
+		h.close(t0+minute, 101)
+		h.start()
+		h.close(t0+2*minute, 102)
+		if got := h.firings(a); !slices.Equal(got, []string{"00:01 late"}) {
+			t.Errorf("after a replay and a second engine, fired on %q, want only the one firing", got)
+		}
+		if n := len(h.repo.outbox); n != 1 {
+			t.Errorf("%d outbox rows, want 1", n)
+		}
+	})
+}
+
+func TestBarsBackfilledAfterAnOutageAreEvaluatedInOrderAndMarkedLate_QS3(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		cross := h.add(alert.OncePerBarClose, alert.Condition{Op: alert.CrossesAbove, A: price(), B: level(100)})
+		above := h.add(alert.OncePerBar, alert.Condition{Op: alert.GreaterThan, A: price(), B: level(100)})
+		h.start()
+		h.close(t0, 99)
+		// The stream comes back at 00:03, after missing 00:01 and 00:02.
+		resumed := h.update(t0+3*minute, 102, true)
+		resumed.Resumed, resumed.After = true, t0
+		h.market.store(t0+3*minute, 102)
+		h.candles.Publish(marketdata.CandleTopic(demo.ID, marketdata.TF1m), resumed)
+		synctest.Wait()
+		if got := h.firings(above); len(got) != 0 {
+			t.Fatalf("fired %q before the gap was backfilled", got)
+		}
+		h.market.store(t0+minute, 99.5)
+		h.market.store(t0+2*minute, 101)
+		h.gaps.Publish(marketdata.CandleTopic(demo.ID, marketdata.TF1m), marketdata.Gap{
+			Series: marketdata.Series{InstrumentID: demo.ID, TF: marketdata.TF1m}, Range: marketdata.Range{From: t0 + minute, To: t0 + 3*minute},
+			Status: marketdata.GapBackfilled,
+		})
+		synctest.Wait()
+		if got := h.firings(cross); !slices.Equal(got, []string{"00:02 late"}) {
+			t.Errorf("the cross fired on %q, want 00:02, late", got)
+		}
+		if got := h.firings(above); !slices.Equal(got, []string{"00:02 late", "00:03"}) {
+			t.Errorf("above 100 fired on %q, want 00:02 late, then 00:03 live", got)
+		}
+	})
+}
+
+func TestWithoutABackfillTheHeldUpdatesGoOnAfterAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		above := h.add(alert.OncePerBar, alert.Condition{Op: alert.GreaterThan, A: price(), B: level(100)})
+		h.start()
+		h.close(t0, 99)
+		resumed := h.update(t0+3*minute, 102, true)
+		resumed.Resumed, resumed.After = true, t0
+		h.candles.Publish(marketdata.CandleTopic(demo.ID, marketdata.TF1m), resumed)
+		synctest.Wait()
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		if got := h.firings(above); !slices.Equal(got, []string{"00:03"}) {
+			t.Errorf("fired on %q, want 00:03 once no backfill came", got)
+		}
+	})
+}
+
+func TestPausedAndExpiredAlertsStopFiring_FRALERT05(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		paused := h.add(alert.OncePerBar, alert.Condition{Op: alert.GreaterThan, A: price(), B: level(100)})
+		expiring := h.add(alert.OncePerBar, alert.Condition{Op: alert.GreaterThan, A: price(), B: level(100)})
+		h.repo.mu.Lock()
+		o := h.repo.alerts[expiring.ID]
+		o.ExpiresAt = t0 + 90_000
+		h.repo.alerts[expiring.ID] = o
+		h.repo.mu.Unlock()
+		e := h.start()
+		h.close(t0, 101)
+		h.repo.mu.Lock()
+		o = h.repo.alerts[paused.ID]
+		o.Enabled = false
+		h.repo.alerts[paused.ID] = o
+		h.repo.mu.Unlock()
+		e.Changed(paused.ID)
+		h.clk.Advance(2 * time.Minute)
+		h.close(t0+minute, 102)
+		if got := h.firings(paused); !slices.Equal(got, []string{"00:00"}) {
+			t.Errorf("the paused alert fired on %q, want only 00:00", got)
+		}
+		if got := h.firings(expiring); !slices.Equal(got, []string{"00:00"}) {
+			t.Errorf("the expired alert fired on %q, want only 00:00", got)
+		}
+		if o, _ := h.repo.OwnedAlert(t.Context(), expiring.ID); o.Enabled {
+			t.Error("the expired alert is still enabled")
+		}
+	})
+}
+
+func TestAMoveIsMeasuredFromTheCloseBarsBack_FRALERT01(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.market.store(t0, 100)
+		h.market.store(t0+minute, 101)
+		a := h.add(alert.OncePerBar, alert.Condition{Op: alert.MovesUp, A: price(), Percent: 5, Bars: 2})
+		h.start()
+		h.tick(t0+2*minute, 104.9) // 4.9% on the close two bars back
+		h.tick(t0+2*minute, 105)   // 5%
+		h.close(t0+2*minute, 106)
+		h.close(t0+3*minute, 106) // 106 on 101: 4.95%
+		if got := h.firings(a); !slices.Equal(got, []string{"00:02"}) {
+			t.Errorf("moves up 5%% in 2 bars fired on %q, want 00:02", got)
+		}
+	})
+}
