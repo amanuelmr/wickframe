@@ -38,7 +38,7 @@ type secretState struct {
 
 type sourceStatus struct {
 	State     string     `json:"state" enum:"connected,connecting,error,disabled"`
-	RetryAt   *time.Time `json:"retryAt,omitempty" doc:"While connecting, when a failed stream is tried again."`
+	RetryAt   *time.Time `json:"retryAt,omitempty" doc:"When a failed stream, or a failed catalogue sync, is tried again."`
 	LastError string     `json:"lastError,omitempty"`
 }
 

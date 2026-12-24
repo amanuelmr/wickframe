@@ -111,9 +111,10 @@ the offline demo market, and another source where Binance is not available (it
 blocks some countries, the US among them).
 
 If Binance cannot be reached on the first start, the server still starts, and
-Settings → Sources lists it with the catalogue error; it is still shown as
-connected. Its catalogue is fetched again on the daily refresh, or at once when the
-source is turned off and on. The first layout and watchlist still open its BTC and
+Settings → Sources shows it as an error, with the catalogue error and when it
+retries: the server syncs the catalogue again with backoff (from 30 s up to every
+30 minutes) until it succeeds, or at once when the source is turned off and on.
+The first layout and watchlist still open its BTC and
 ETH dollar pairs (`binance:BTCUSDT`, `binance:ETHUSDT`), which show data once the
 catalogue is in. Startup waits for the first sync (up to 30 s), so a browser
 opened meanwhile gets 503 until it ends.

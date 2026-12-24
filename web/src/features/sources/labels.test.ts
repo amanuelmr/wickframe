@@ -3,12 +3,15 @@
 import { expect, test } from 'vitest';
 import { freshnessLabel, statusLabel } from './labels';
 
-test('a status is named in words, with when a connecting source retries', () => {
+test('a status is named in words, with when a source retries', () => {
   expect(statusLabel({ state: 'connected' })).toBe('Connected');
   expect(statusLabel({ state: 'connecting', retryAt: '2026-12-24T09:31:05Z' })).toBe(
     'Connecting, retrying at 09:31:05 UTC',
   );
   expect(statusLabel({ state: 'error', lastError: 'x' })).toBe('Error');
+  expect(statusLabel({ state: 'error', lastError: 'x', retryAt: '2026-12-24T09:31:05Z' })).toBe(
+    'Error, retrying at 09:31:05 UTC',
+  );
   expect(statusLabel({ state: 'disabled' })).toBe('Disabled');
 });
 
