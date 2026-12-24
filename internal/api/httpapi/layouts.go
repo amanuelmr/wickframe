@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -309,10 +308,11 @@ func toLayout(l workspace.Layout) (layout, error) {
 // when the fake source is on, or else the first instrument of the first source.
 func firstInstrument(s Services) func(context.Context) string {
 	return func(ctx context.Context) string {
-		if _, ok := s.Sources["fake"]; ok {
+		running := s.Sources.Running()
+		if slices.Contains(running, "fake") {
 			return "fake:DEMO"
 		}
-		for _, slug := range slices.Sorted(maps.Keys(s.Sources)) {
+		for _, slug := range running {
 			ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Limit: 1})
 			if err == nil && len(ins) > 0 {
 				return ins[0].Key()

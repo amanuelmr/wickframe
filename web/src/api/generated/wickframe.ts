@@ -286,6 +286,23 @@ export interface Catalogue {
 }
 
 /**
+ * JSON Schema of the settings, the secret ones marked writeOnly: a source sets those in credentials.
+ */
+export type ConnectorTypeSettings = {[key: string]: unknown};
+
+export interface ConnectorType {
+  /** realtime, eod or delayed(<duration>). */
+  freshness: string;
+  /** What a source's connector names. */
+  id: string;
+  name: string;
+  /** JSON Schema of the settings, the secret ones marked writeOnly: a source sets those in credentials. */
+  settings: ConnectorTypeSettings;
+  /** The source's terms of use. */
+  termsURL: string;
+}
+
+/**
  * Parameter values; defaults where left out.
  */
 export type IndicatorInstanceParams = {[key: string]: unknown};
@@ -380,6 +397,33 @@ export interface CreateLayoutInputBody {
      * @maxLength 80
      */
   name: string;
+}
+
+/**
+ * The secret settings, write-only.
+ */
+export type CreateSourceInputBodyCredentials = {[key: string]: string};
+
+export type CreateSourceInputBodySettings = {[key: string]: string};
+
+export interface CreateSourceInputBody {
+  /** @minLength 1 */
+  connector: string;
+  /** The secret settings, write-only. */
+  credentials?: CreateSourceInputBodyCredentials;
+  /** True when absent. */
+  enabled?: boolean;
+  /**
+     * The connector's name when absent.
+     * @maxLength 64
+     */
+  name?: string;
+  settings?: CreateSourceInputBodySettings;
+  /**
+     * The connector's ID, or with -2, -3 and so on if taken, when absent. A deleted source's slug can only be taken by a source of the same connector.
+     * @pattern ^[a-z][a-z0-9-]{0,31}$
+     */
+  slug?: string;
 }
 
 export interface WatchlistSection {
@@ -568,6 +612,11 @@ export interface LayoutPage {
   nextPageToken?: string;
 }
 
+export interface ListConnectorsResponse {
+  /** By ID. */
+  items: ConnectorType[];
+}
+
 export interface PatchLayoutInputBody {
   /** Makes it the default; another layout is made the default to unset it. */
   default?: true;
@@ -578,6 +627,34 @@ export interface PatchLayoutInputBody {
      * @maxLength 80
      */
   name?: string;
+}
+
+/**
+ * The secret settings to set, write-only: one left out keeps its value, and one set to "" is removed.
+ */
+export type PatchSourceInputBodyCredentials = {[key: string]: string};
+
+/**
+ * Replaces the settings as a whole.
+ */
+export type PatchSourceInputBodySettings = {[key: string]: string};
+
+export interface PatchSourceInputBody {
+  /** Cannot change: anything but the stored connector is a 422. */
+  connector?: string;
+  /** The secret settings to set, write-only: one left out keeps its value, and one set to "" is removed. */
+  credentials?: PatchSourceInputBodyCredentials;
+  /** Disabling stops the source and keeps its candles. */
+  enabled?: boolean;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name?: string;
+  /** Replaces the settings as a whole. */
+  settings?: PatchSourceInputBodySettings;
+  /** Cannot change: anything but the stored slug is a 422. */
+  slug?: string;
 }
 
 export interface PatchWatchlistInputBody {
@@ -618,22 +695,102 @@ export interface PutWatchlistItemsInputBody {
   sections: WatchlistSection[];
 }
 
+export interface SecretState {
+  configured: boolean;
+  /** The value's last 4 characters, for a value long enough not to be given away by them. */
+  last4?: string;
+}
+
+/**
+ * The secret settings that are set; their values are never returned.
+ */
+export type SourceCredentials = {[key: string]: SecretState};
+
+/**
+ * The settings that are not secret.
+ */
+export type SourceSettings = {[key: string]: string};
+
+export type SourceStatusState = typeof SourceStatusState[keyof typeof SourceStatusState];
+
+
+export const SourceStatusState = {
+  connected: 'connected',
+  connecting: 'connecting',
+  error: 'error',
+  disabled: 'disabled',
+} as const;
+
+export interface SourceStatus {
+  lastError?: string;
+  /** While connecting, when a failed stream is tried again. */
+  retryAt?: string;
+  state: SourceStatusState;
+}
+
 export interface Source {
-  /** The connector type, such as binance. */
+  /** The connector type, such as binance; it never changes. */
   connector: string;
+  createdAt: string;
+  /** The secret settings that are set; their values are never returned. */
+  credentials: SourceCredentials;
+  enabled: boolean;
   /** realtime, eod or delayed(<duration>). */
   freshness: string;
+  id: string;
   /** Display name. */
   name: string;
-  /** The source's slug, the part of an instrument key before the colon. */
+  /** The settings that are not secret. */
+  settings: SourceSettings;
+  /** The part of an instrument key before the colon; it never changes. */
   slug: string;
+  status: SourceStatus;
   /** The source's terms of use, shown wherever its data is. */
   termsURL: string;
+  updatedAt: string;
+  /** The stored version, also sent as the ETag. */
+  version: number;
+}
+
+/**
+ * Stable identifier of the problem; clients branch on it, never on title or detail.
+ */
+export type SourceConflictType = typeof SourceConflictType[keyof typeof SourceConflictType];
+
+
+export const SourceConflictType = {
+  'about:blank': 'about:blank',
+  'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
+  'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
+  'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
+  'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
+} as const;
+
+export interface SourceConflict {
+  detail?: string;
+  errors?: ErrorDetail[];
+  source: Source;
+  status: number;
+  title: string;
+  /** Stable identifier of the problem; clients branch on it, never on title or detail. */
+  type: SourceConflictType;
 }
 
 export interface SourceList {
-  /** Enabled sources, ordered by slug. */
+  /** Every source, enabled or not, ordered by slug. */
   items: Source[];
+}
+
+export interface SourceTest {
+  /** That bar's open time, Unix ms UTC. */
+  candleT: number;
+  /** How many active instruments the source lists. */
+  instruments: number;
+  ok: boolean;
+  /** The instrument whose newest bar was read. */
+  symbol: string;
 }
 
 export interface Watchlist {
@@ -820,6 +977,11 @@ export type ListLayoutsParams = {
   pageToken?: string;
 };
 
+export type DeleteSourceParams = {
+  /** Deletes the source even if watchlists or layouts use it; they then show its instruments as not configured. */
+  force?: boolean;
+};
+
 export type ListWatchlistsParams = {
   /**
    * @minimum 1
@@ -978,6 +1140,120 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCandlesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListConnectorsUrl = () => {
+
+
+
+
+  return `/api/v1/connectors`
+}
+
+/**
+ * The connector types a source can use, with their settings' schemas.
+ * @summary Connector types
+ */
+export const listConnectors = async ( options?: Parameters<typeof apiFetch>[1]): Promise<ListConnectorsResponse> => {
+
+  return apiFetch<ListConnectorsResponse>(getListConnectorsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListConnectorsQueryKey = () => {
+    return [
+    `/api/v1/connectors`
+    ] as const;
+    }
+
+
+export const getListConnectorsQueryOptions = <TData = Awaited<ReturnType<typeof listConnectors>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectors>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListConnectorsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listConnectors>>> = ({ signal }) => listConnectors({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConnectors>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListConnectorsQueryResult = NonNullable<Awaited<ReturnType<typeof listConnectors>>>
+export type ListConnectorsQueryError = ErrorType<Problem>
+
+
+/**
+ * The connector types a source can use, with their settings' schemas.
+ * @summary Connector types
+ */
+export function useListConnectors<TData = Awaited<ReturnType<typeof listConnectors>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectors>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConnectors>>,
+          TError,
+          Awaited<ReturnType<typeof listConnectors>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The connector types a source can use, with their settings' schemas.
+ * @summary Connector types
+ */
+export function useListConnectors<TData = Awaited<ReturnType<typeof listConnectors>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectors>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConnectors>>,
+          TError,
+          Awaited<ReturnType<typeof listConnectors>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The connector types a source can use, with their settings' schemas.
+ * @summary Connector types
+ */
+export function useListConnectors<TData = Awaited<ReturnType<typeof listConnectors>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectors>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The connector types a source can use, with their settings' schemas.
+ * @summary Connector types
+ */
+export function useListConnectors<TData = Awaited<ReturnType<typeof listConnectors>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listConnectors>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListConnectorsQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -2112,7 +2388,8 @@ export const getListSourcesUrl = () => {
 }
 
 /**
- * @summary List the enabled data sources
+ * Every data source, with its status.
+ * @summary Data sources
  */
 export const listSources = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SourceList> => {
 
@@ -2158,7 +2435,10 @@ export type ListSourcesQueryResult = NonNullable<Awaited<ReturnType<typeof listS
 export type ListSourcesQueryError = ErrorType<Problem>
 
 
-/** @summary List the enabled data sources */
+/**
+ * Every data source, with its status.
+ * @summary Data sources
+ */
 export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, TError = ErrorType<Problem>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2169,7 +2449,10 @@ export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, 
       >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary List the enabled data sources */
+/**
+ * Every data source, with its status.
+ * @summary Data sources
+ */
 export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2180,12 +2463,18 @@ export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, 
       >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary List the enabled data sources */
+/**
+ * Every data source, with its status.
+ * @summary Data sources
+ */
 export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary List the enabled data sources */
+/**
+ * Every data source, with its status.
+ * @summary Data sources
+ */
 export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, TError = ErrorType<Problem>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
@@ -2203,6 +2492,421 @@ export function useListSources<TData = Awaited<ReturnType<typeof listSources>>, 
 
 
 
+
+export const getCreateSourceUrl = () => {
+
+
+
+
+  return `/api/v1/sources`
+}
+
+/**
+ * Stores a source and starts it if enabled. A slug in use, or once used by a source of another connector, is a 409.
+ * @summary Add a data source
+ */
+export const createSource = async (createSourceInputBody: CreateSourceInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Source> => {
+
+  return apiFetch<Source>(getCreateSourceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSourceInputBody)
+  }
+);}
+
+
+
+
+
+export const getCreateSourceMutationKey = () => ['createSource'] as const;
+
+export const getCreateSourceMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSource>>, TError,CreateSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSource>>, TError,CreateSourceMutationVariables, TContext> => {
+
+const mutationKey = getCreateSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSource>>, CreateSourceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSource(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSourceMutationResult = NonNullable<Awaited<ReturnType<typeof createSource>>>
+    export type CreateSourceMutationBody = CreateSourceInputBody
+    export type CreateSourceMutationError = ErrorType<Problem>
+    export type CreateSourceMutationVariables = {data: CreateSourceInputBody}
+
+    /**
+ * Stores a source and starts it if enabled. A slug in use, or once used by a source of another connector, is a 409.
+ * @summary Add a data source
+ */
+export const useCreateSource = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSource>>, TError,CreateSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSource>>,
+        TError,
+        CreateSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSourceMutationOptions(options), queryClient);
+    }
+
+export const getDeleteSourceUrl = (id: string,
+    params?: DeleteSourceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/sources/${encodeURIComponent(String(id))}?${stringifiedParams}` : `/api/v1/sources/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Stops and deletes a source; its instruments and candles stay. While watchlists or layouts use it, the answer is a 409 naming them, unless force is set.
+ * @summary Delete a data source
+ */
+export const deleteSource = async (id: string,
+    params?: DeleteSourceParams, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteSourceUrl(id,params),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteSourceMutationKey = () => ['deleteSource'] as const;
+
+export const getDeleteSourceMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSource>>, TError,DeleteSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSource>>, TError,DeleteSourceMutationVariables, TContext> => {
+
+const mutationKey = getDeleteSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSource>>, DeleteSourceMutationVariables> = (props) => {
+          const {id,params} = props ?? {};
+
+          return  deleteSource(id,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSourceMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSource>>>
+
+    export type DeleteSourceMutationError = ErrorType<Problem>
+    export type DeleteSourceMutationVariables = {id: string;params?: DeleteSourceParams}
+
+    /**
+ * Stops and deletes a source; its instruments and candles stay. While watchlists or layouts use it, the answer is a 409 naming them, unless force is set.
+ * @summary Delete a data source
+ */
+export const useDeleteSource = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSource>>, TError,DeleteSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSource>>,
+        TError,
+        DeleteSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteSourceMutationOptions(options), queryClient);
+    }
+
+export const getGetSourceUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/sources/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary A data source
+ */
+export const getSource = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<Source> => {
+
+  return apiFetch<Source>(getGetSourceUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSourceQueryKey = (id: string,) => {
+    return [
+    `/api/v1/sources/${id}`
+    ] as const;
+    }
+
+
+export const getGetSourceQueryOptions = <TData = Awaited<ReturnType<typeof getSource>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSourceQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSource>>> = ({ signal }) => getSource(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSourceQueryResult = NonNullable<Awaited<ReturnType<typeof getSource>>>
+export type GetSourceQueryError = ErrorType<Problem>
+
+
+/** @summary A data source */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSource>>,
+          TError,
+          Awaited<ReturnType<typeof getSource>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A data source */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSource>>,
+          TError,
+          Awaited<ReturnType<typeof getSource>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A data source */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A data source */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSourceQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateSourceUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/sources/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Renames, reconfigures, enables or disables a source, as a JSON Merge Patch; the change applies without a restart. If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the source as stored.
+ * @summary Change a data source
+ */
+export const updateSource = async (id: string,
+    patchSourceInputBody: PatchSourceInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Source> => {
+
+  return apiFetch<Source>(getUpdateSourceUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/merge-patch+json' }, options?.headers),
+    body: JSON.stringify(patchSourceInputBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateSourceMutationKey = () => ['updateSource'] as const;
+
+export const getUpdateSourceMutationOptions = <TError = ErrorType<Problem | SourceConflict>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSource>>, TError,UpdateSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSource>>, TError,UpdateSourceMutationVariables, TContext> => {
+
+const mutationKey = getUpdateSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSource>>, UpdateSourceMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateSource(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSourceMutationResult = NonNullable<Awaited<ReturnType<typeof updateSource>>>
+    export type UpdateSourceMutationBody = PatchSourceInputBody
+    export type UpdateSourceMutationError = ErrorType<Problem | SourceConflict>
+    export type UpdateSourceMutationVariables = {id: string;data: PatchSourceInputBody}
+
+    /**
+ * Renames, reconfigures, enables or disables a source, as a JSON Merge Patch; the change applies without a restart. If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the source as stored.
+ * @summary Change a data source
+ */
+export const useUpdateSource = <TError = ErrorType<Problem | SourceConflict>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSource>>, TError,UpdateSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateSource>>,
+        TError,
+        UpdateSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateSourceMutationOptions(options), queryClient);
+    }
+
+export const getTestSourceUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/sources/${encodeURIComponent(String(id))}:test`
+}
+
+/**
+ * Lists the source's instruments and reads one recent closed candle, with a connector of the test's own, within 15 seconds. A failure is a 502 naming the step that failed, and running out of time a 504.
+ * @summary Test a data source
+ */
+export const testSource = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<SourceTest> => {
+
+  return apiFetch<SourceTest>(getTestSourceUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getTestSourceMutationKey = () => ['testSource'] as const;
+
+export const getTestSourceMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testSource>>, TError,TestSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof testSource>>, TError,TestSourceMutationVariables, TContext> => {
+
+const mutationKey = getTestSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof testSource>>, TestSourceMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  testSource(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TestSourceMutationResult = NonNullable<Awaited<ReturnType<typeof testSource>>>
+
+    export type TestSourceMutationError = ErrorType<Problem>
+    export type TestSourceMutationVariables = {id: string}
+
+    /**
+ * Lists the source's instruments and reads one recent closed candle, with a connector of the test's own, within 15 seconds. A failure is a 502 naming the step that failed, and running out of time a 504.
+ * @summary Test a data source
+ */
+export const useTestSource = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testSource>>, TError,TestSourceMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof testSource>>,
+        TError,
+        TestSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTestSourceMutationOptions(options), queryClient);
+    }
 
 export const getListWatchlistsUrl = (params?: ListWatchlistsParams,) => {
   const normalizedParams = new URLSearchParams();
