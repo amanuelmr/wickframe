@@ -34,6 +34,8 @@ func FuzzBuiltins(f *testing.F) {
 					params[p.ID] = p.Min + float64(c)/255*(p.Max-p.Min)
 				case indicator.ParamSource:
 					params[p.ID] = indicator.Sources[c%len(indicator.Sources)]
+				case indicator.ParamChoice:
+					params[p.ID] = p.Choices[c%len(p.Choices)]
 				}
 			}
 			ind, err := indicator.Builtins.New(d.ID, params)

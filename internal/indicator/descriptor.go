@@ -37,7 +37,11 @@ type Descriptor struct {
 	WarmUp    func(Params) int
 	// Settle is how many bars after the warm-up the outputs take to stop
 	// depending on the bar the computation started at.
-	Settle    func(Params) int
+	Settle func(Params) int
+	// Anchor, for an indicator that starts over each period, such as VWAP's
+	// session, gives the start of the period holding a bar's open time. Its
+	// outputs depend only on the bars since then, which replaces Settle.
+	Anchor    func(Params) func(t int64) int64
 	Reference Reference
 	// Version is bumped when output semantics change; saved layouts record it.
 	Version int
@@ -51,6 +55,8 @@ const (
 	CategoryMovingAverage Category = "moving_average"
 	CategoryMomentum      Category = "momentum"
 	CategoryVolatility    Category = "volatility"
+	CategoryTrend         Category = "trend"
+	CategoryVolume        Category = "volume"
 )
 
 // Pane is where an indicator is drawn by default.
@@ -64,15 +70,30 @@ const (
 
 // OutputDesc describes one output.
 type OutputDesc struct {
-	ID   string
-	Kind OutputKind
+	ID    string
+	Kind  OutputKind
+	Shift *Shift // drawn this many bars from the bar it is computed at, if set
+}
+
+// Shift is Sign × (the param's value − 1) bars: later for a positive Sign,
+// earlier for a negative one.
+type Shift struct {
+	Param string
+	Sign  int
 }
 
 // OutputKind is how an output is drawn.
 type OutputKind string
 
-// OutputLine is an output drawn as a line.
-const OutputLine OutputKind = "line"
+// OutputLine is drawn as a line, OutputDots as a dot per bar, OutputHistogram
+// as a column from zero in the colour of its sign, and OutputVolume as a
+// column in the colour of its bar's direction.
+const (
+	OutputLine      OutputKind = "line"
+	OutputDots      OutputKind = "dots"
+	OutputHistogram OutputKind = "histogram"
+	OutputVolume    OutputKind = "volume"
+)
 
 // Reference is what an indicator is verified against.
 type Reference struct {
@@ -85,19 +106,22 @@ type Param struct {
 	ID       string
 	Title    string
 	Kind     ParamKind
-	Default  any     // int for ParamInt, float64 for ParamNumber, Source for ParamSource
-	Min, Max float64 // bounds of a ParamInt or ParamNumber, inclusive
+	Help     string   // what a user needs to know beyond the title, if anything
+	Default  any      // int for ParamInt, float64 for ParamNumber, Source for ParamSource, string for ParamChoice
+	Min, Max float64  // bounds of a ParamInt or ParamNumber, inclusive
+	Choices  []string // the values of a ParamChoice
 }
 
 // ParamKind is a parameter's type.
 type ParamKind string
 
 // ParamInt is an integer within bounds, ParamNumber a number within bounds,
-// and ParamSource one of Sources.
+// ParamSource one of Sources, and ParamChoice one of the param's Choices.
 const (
 	ParamInt    ParamKind = "integer"
 	ParamNumber ParamKind = "number"
 	ParamSource ParamKind = "source"
+	ParamChoice ParamKind = "choice"
 )
 
 // Params are an indicator's resolved params: every param of its descriptor,
@@ -112,6 +136,9 @@ func (p Params) Float(id string) float64 { return p[id].(float64) }
 
 // Source returns the source param id.
 func (p Params) Source(id string) Source { return p[id].(Source) }
+
+// Choice returns the choice param id.
+func (p Params) Choice(id string) string { return p[id].(string) }
 
 // Resolve checks params against the descriptor and fills in defaults. A
 // number may be an int or, as decoded from JSON, a whole float64; a source
@@ -182,6 +209,11 @@ func (p Param) resolve(v any) (any, error) {
 			return nil, fmt.Errorf("%v is not a source", v)
 		}
 		return s, nil
+	case ParamChoice:
+		if s, ok := v.(string); ok && slices.Contains(p.Choices, s) {
+			return s, nil
+		}
+		return nil, fmt.Errorf("%v is not one of %v", v, p.Choices)
 	}
 	return nil, fmt.Errorf("unknown param kind %q", p.Kind)
 }
@@ -205,6 +237,11 @@ func (p Param) Schema() map[string]any {
 		s["type"], s["minimum"], s["maximum"] = "number", p.Min, p.Max
 	case ParamSource:
 		s["type"], s["enum"] = "string", Sources
+	case ParamChoice:
+		s["type"], s["enum"] = "string", p.Choices
+	}
+	if p.Help != "" {
+		s["description"] = p.Help
 	}
 	return s
 }

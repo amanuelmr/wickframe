@@ -5,6 +5,7 @@ package indicator_test
 import (
 	"bytes"
 	"encoding/csv"
+	"fmt"
 	"math"
 	"net/url"
 	"os"
@@ -37,15 +38,21 @@ func TestBuiltins_FRIND02_MatchTheirReference(t *testing.T) {
 			worst := 0.0
 			for _, ds := range datasetNames {
 				bars := dataset(t, ds)
+				// The warm-up is the leading values missing from the output with the most.
+				lead := map[string]int{}
+				for _, ref := range references(t, d, ds) {
+					q := fmt.Sprint(ref.params)
+					lead[q] = max(lead[q], leadingNaN(ref.values))
+				}
 				for _, ref := range references(t, d, ds) {
 					ind, err := indicator.Builtins.New(d.ID, ref.params)
 					if err != nil {
 						t.Fatal(err)
 					}
 					p, _ := d.Resolve(ref.params)
-					if lead := leadingNaN(ref.values); ind.WarmUp() != lead || d.WarmUp(p) != lead {
-						t.Fatalf("%s %v: WarmUp() = %d and the descriptor's %d, the reference has %d values missing",
-							ds, ref.params, ind.WarmUp(), d.WarmUp(p), lead)
+					if want := lead[fmt.Sprint(ref.params)]; ind.WarmUp() != want || d.WarmUp(p) != want {
+						t.Fatalf("%s %v: WarmUp() = %d and the descriptor's %d, the reference's longest run of leading missing values is %d",
+							ds, ref.params, ind.WarmUp(), d.WarmUp(p), want)
 					}
 					for i, b := range bars {
 						got, want := ind.Close(b)[ref.output], ref.values[i]

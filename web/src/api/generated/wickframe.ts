@@ -190,6 +190,8 @@ export const DescriptorCategory = {
   moving_average: 'moving_average',
   momentum: 'momentum',
   volatility: 'volatility',
+  trend: 'trend',
+  volume: 'volume',
 } as const;
 
 export type OutputKind = typeof OutputKind[keyof typeof OutputKind];
@@ -197,11 +199,33 @@ export type OutputKind = typeof OutputKind[keyof typeof OutputKind];
 
 export const OutputKind = {
   line: 'line',
+  dots: 'dots',
+  histogram: 'histogram',
+  volume: 'volume',
 } as const;
+
+/**
+ * Sign × (the param's value − 1) bars, later if positive.
+ */
+export type ShiftSign = typeof ShiftSign[keyof typeof ShiftSign];
+
+
+export const ShiftSign = {
+  NUMBER_MINUS_1: -1,
+  NUMBER_1: 1,
+} as const;
+
+export interface Shift {
+  param: string;
+  /** Sign × (the param's value − 1) bars, later if positive. */
+  sign: ShiftSign;
+}
 
 export interface Output {
   id: string;
   kind: OutputKind;
+  /** Drawn this many bars from the bar the value is computed at. */
+  shift?: Shift;
 }
 
 /**

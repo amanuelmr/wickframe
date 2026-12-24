@@ -65,9 +65,9 @@ per-indicator frontend code:
 |---|---|
 | `id` | `rsi` |
 | `name`, `shortName` | "Relative Strength Index", "RSI" |
-| `category` | `momentum` (others: `moving_average`, `volatility`) |
-| `params` | A list of params (kind, default, bounds), served as JSON Schema: `length` integer 2–500, default 14; `source` enum (close, open, high, low, hl2, hlc3, ohlc4), default close. A param is an integer, a number (such as Bollinger's multiplier, 0.1–10) or a source. |
-| `outputs` | `[{id: "rsi", kind: "line"}]` |
+| `category` | `momentum` (others: `moving_average`, `volatility`, `trend`, `volume`) |
+| `params` | A list of params (kind, default, bounds), served as JSON Schema: `length` integer 2–500, default 14; `source` enum (close, open, high, low, hl2, hlc3, ohlc4), default close. A param is an integer, a number (such as Bollinger's multiplier, 0.1–10), a source, or a choice among named values (such as VWAP's anchor), and may carry help text that the settings form shows. |
+| `outputs` | `[{id: "rsi", kind: "line"}]`. A kind is `line`, `dots` (Parabolic SAR), `histogram` (a column from zero in the colour of its sign, as MACD's) or `volume` (a column in the colour of its bar's direction). An output drawn away from its bar, as Ichimoku's spans are, has a `shift` of `sign × (param − 1)` bars, named by the param and the sign. |
 | `pane` | `separate` (default) or `overlay` |
 | `levels` | `[30, 70]` (default horizontal guides) |
 | `range` | `[0, 100]` |
@@ -77,7 +77,8 @@ per-indicator frontend code:
 | `version` | `1`. Bumped if output semantics change. Saved layouts record the version. |
 
 `warmUp` and `settle` are required of every indicator. `warmUp` is the number of
-leading `null` outputs. `settle` is how many bars after the warm-up the outputs
+leading `null` values of the output that has the most; another output may start
+sooner, as MACD's line does before its signal line. `settle` is how many bars after the warm-up the outputs
 take to stop depending on the bar the computation started at: 0 for an
 indicator over a finite window (SMA, Bollinger, Donchian), and for a recursive
 one, the least `n` whose weight on the starting state, `(1 − α)^n`, is below
