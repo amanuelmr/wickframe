@@ -233,7 +233,9 @@ extra setting.
 
 * **Supported path:** any version to the next minor version, directly. Skipping
   minors is supported when release notes don't say otherwise; CI tests N−1 → N.
-* **Procedure:** back up (`wickframe backup`), replace the binary or image, start.
+* **Procedure:** back up (`wickframe backup`, planned; until then by hand, as the
+  [install guide](../guide/install.md#upgrading) says), replace the binary or
+  image, start.
   Migrations run automatically under a lock. `/readyz` turns ready after
   migrations complete.
 * **Rollback:** restore the binary or image of N−1 together with the backup taken
