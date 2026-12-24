@@ -42,6 +42,7 @@ func builtins() *Registry {
 	r.register(stochDescriptor, newStoch)
 	r.register(cciDescriptor, newCCI)
 	r.register(willrDescriptor, newWillR)
+	r.register(adxDescriptor, newADX)
 	return r
 }
 
