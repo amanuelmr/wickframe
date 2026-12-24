@@ -84,7 +84,10 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("listen: %w", err)
 			}
-			if err := app.Run(ctx, ln, app.Options{DataDir: dataDir, Sources: sources, PublicURL: publicURL}, log); err != nil {
+			if err := app.Run(ctx, ln, app.Options{
+				DataDir: dataDir, Sources: sources, SourcesGiven: cmd.Flags().Changed("sources"), PublicURL: publicURL,
+				SecretKey: os.Getenv("WICKFRAME_SECRET_KEY"), SecretKeyFile: os.Getenv("WICKFRAME_SECRET_KEY_FILE"),
+			}, log); err != nil {
 				return err //nolint:wrapcheck // app errors carry their own context
 			}
 			log.Info("stopped")
@@ -94,6 +97,6 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&addr, "addr", app.DefaultAddr, "address to listen on; any address but loopback needs --public-url")
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "directory for the database (default: the user's data directory)")
 	cmd.Flags().StringVar(&publicURL, "public-url", "", "URL browsers use to reach the server, such as https://charts.example.com; required unless --addr is loopback, and the only host the server then answers")
-	cmd.Flags().StringSliceVar(&sources, "sources", app.DefaultSources, "market data sources to enable: fake, binance, kraken, coinbase")
+	cmd.Flags().StringSliceVar(&sources, "sources", app.DefaultSources, "market data sources to store on the first start, after which they are configured in the app: fake, binance, kraken, coinbase")
 	return cmd
 }

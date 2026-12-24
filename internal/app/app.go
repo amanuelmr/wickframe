@@ -21,6 +21,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/platform/secret"
 	"github.com/amanuelmr/wickframe/internal/platform/supervise"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/webui"
@@ -35,7 +36,13 @@ const shutdownTimeout = 30 * time.Second
 // Options configure Run.
 type Options struct {
 	DataDir string
-	Sources []string // the connectors to enable, by slug: fake, binance, kraken, coinbase
+	// Sources are the connectors of the sources stored on the first start,
+	// and SourcesGiven whether they were given rather than the default.
+	Sources      []string
+	SourcesGiven bool
+	// SecretKey is the master key in base64, or SecretKeyFile a file holding
+	// it; with neither, one is generated in the data directory.
+	SecretKey, SecretKeyFile string
 	// PublicURL is where browsers reach the server, such as
 	// "https://charts.example.com"; empty for personal mode on loopback.
 	PublicURL string
@@ -49,17 +56,24 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
-	log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", opts.DataDir, "sources", opts.Sources)
+	log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", opts.DataDir)
 	clk := clock.System{}
 	limiters := marketdata.NewHostLimiters(clk)
-	for _, slug := range opts.Sources {
-		if _, err := newConnector(slug, clk, limiters); err != nil {
-			return err
-		}
-	}
 
 	if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
+	}
+	keyFile := filepath.Join(opts.DataDir, "secret.key")
+	key, created, err := secret.LoadKey(secret.Personal, opts.SecretKey, opts.SecretKeyFile, keyFile)
+	if err != nil {
+		return err
+	}
+	if created {
+		log.Warn("generated the secret key that encrypts data source credentials: back it up, as they cannot be read without it", "file", keyFile)
+	}
+	keys, err := secret.NewKeyring(key)
+	if err != nil {
+		return err
 	}
 	store, err := sqlite.Open(ctx, filepath.Join(opts.DataDir, "wickframe.db"))
 	if err != nil {
@@ -74,17 +88,19 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	persister := marketdata.NewPersister(store, hub)
 	statuses := bus.New[marketdata.StreamState]()
 	pub := &publisher{hub: hub, log: log}
-	build := func(s marketdata.Source) (marketdata.Connector, error) {
-		return newConnector(s.Connector, clk, limiters)
-	}
+	var service *marketdata.SourceService
+	build := func(s marketdata.Source) (marketdata.Connector, error) { return service.Build(s) }
 	sources := marketdata.NewRegistry(build, store, pub, statuses, clk, log)
+	service = marketdata.NewSourceService(store, keys, connectorTypes(clk, limiters), sources, clk, log)
 	history := marketdata.NewHistory(store, store, clk, sources)
 	backfills := bus.New[marketdata.Gap]()
 	gaps := marketdata.NewGaps(store, history, hub, backfills, clk, log)
 	pub.gaps = gaps
-	infos := make(map[string]marketdata.ConnectorInfo, len(opts.Sources))
-	for _, slug := range opts.Sources {
-		sources.Apply(marketdata.Source{Connector: slug, Slug: slug, Enabled: true})
+	if err := service.Start(ctx, opts.Sources, opts.SourcesGiven); err != nil {
+		return err
+	}
+	infos := make(map[string]marketdata.ConnectorInfo)
+	for _, slug := range sources.Slugs() {
 		infos[slug] = sources.Connector(slug).Info()
 	}
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)

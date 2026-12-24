@@ -21,13 +21,75 @@ type memStore struct {
 	coverage    map[marketdata.Series][]marketdata.Range
 	instruments []marketdata.Instrument
 	gaps        []marketdata.Gap
+	sources     []marketdata.Source
+	slugs       map[string]string // every slug given, to its connector
 }
 
 func newMemStore() *memStore {
 	return &memStore{
 		candles:  map[marketdata.Series]map[int64]marketdata.Candle{},
 		coverage: map[marketdata.Series][]marketdata.Range{},
+		slugs:    map[string]string{},
 	}
+}
+
+func (m *memStore) Sources(context.Context) ([]marketdata.Source, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.SortedFunc(slices.Values(m.sources), func(a, b marketdata.Source) int { return cmp.Compare(a.Slug, b.Slug) }), nil
+}
+
+func (m *memStore) Source(_ context.Context, src id.ID) (marketdata.Source, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i := m.source(src); i >= 0 {
+		return m.sources[i], nil
+	}
+	return marketdata.Source{}, marketdata.ErrNotFound
+}
+
+func (m *memStore) source(src id.ID) int {
+	return slices.IndexFunc(m.sources, func(s marketdata.Source) bool { return s.ID == src })
+}
+
+func (m *memStore) CreateSource(_ context.Context, s marketdata.Source) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c, ok := m.slugs[s.Slug]; ok && c != s.Connector {
+		return marketdata.ErrSlugConnector
+	}
+	if slices.ContainsFunc(m.sources, func(o marketdata.Source) bool { return o.Slug == s.Slug }) {
+		return marketdata.ErrSlugTaken
+	}
+	m.slugs[s.Slug] = s.Connector
+	m.sources = append(m.sources, s)
+	return nil
+}
+
+func (m *memStore) UpdateSource(_ context.Context, s marketdata.Source, expected int32) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.source(s.ID)
+	switch {
+	case i < 0:
+		return marketdata.ErrNotFound
+	case m.sources[i].Version != expected:
+		return marketdata.ErrVersionMismatch
+	}
+	s.Connector, s.Slug, s.CreatedAt = m.sources[i].Connector, m.sources[i].Slug, m.sources[i].CreatedAt
+	m.sources[i] = s
+	return nil
+}
+
+func (m *memStore) DeleteSource(_ context.Context, src id.ID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.source(src)
+	if i < 0 {
+		return marketdata.ErrNotFound
+	}
+	m.sources = slices.Delete(m.sources, i, i+1)
+	return nil
 }
 
 func (m *memStore) UpsertCandles(_ context.Context, cs []marketdata.Candle) error {

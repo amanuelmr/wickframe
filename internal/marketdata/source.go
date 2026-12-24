@@ -5,6 +5,7 @@ package marketdata
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/secret"
@@ -54,4 +55,67 @@ type SourceRepository interface {
 // CredentialsBinding is what a source's sealed credentials are bound to.
 func CredentialsBinding(source id.ID) secret.Binding {
 	return secret.Binding{Table: "data_sources", Column: "credentials", RowID: source.String()}
+}
+
+// ConnectorType is a kind of connector a source can use.
+type ConnectorType struct {
+	ID       string // as a source's Connector names it
+	Name     string
+	Settings []Setting
+	// New returns a connector with the settings and secrets, which Check has
+	// passed.
+	New func(settings, secrets map[string]string) (Connector, error)
+}
+
+// Setting is a text setting of a connector. A secret one is kept in a
+// source's sealed credentials, never in its settings.
+type Setting struct {
+	ID       string
+	Title    string
+	Secret   bool
+	Required bool
+}
+
+// Schema returns the JSON Schema of the type's settings, secret ones
+// included, marked writeOnly.
+func (t ConnectorType) Schema() map[string]any {
+	props, required := map[string]any{}, []string{}
+	for _, s := range t.Settings {
+		p := map[string]any{"type": "string", "title": s.Title}
+		if s.Secret {
+			p["writeOnly"] = true
+		}
+		props[s.ID] = p
+		if s.Required {
+			required = append(required, s.ID)
+		}
+	}
+	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+}
+
+// Check returns an error unless settings and secrets hold only the type's
+// settings, each in its place, and every required one.
+func (t ConnectorType) Check(settings, secrets map[string]string) error {
+	known := make(map[string]bool, len(t.Settings))
+	for _, s := range t.Settings {
+		known[s.ID] = true
+		in, other := settings, secrets
+		if s.Secret {
+			in, other = secrets, settings
+		}
+		if _, ok := other[s.ID]; ok {
+			return fmt.Errorf("setting %s is in the wrong place", s.ID)
+		}
+		if s.Required && in[s.ID] == "" {
+			return fmt.Errorf("setting %s is required", s.ID)
+		}
+	}
+	for _, m := range []map[string]string{settings, secrets} {
+		for id := range m {
+			if !known[id] {
+				return fmt.Errorf("%s has no setting %s", t.Name, id)
+			}
+		}
+	}
+	return nil
 }
