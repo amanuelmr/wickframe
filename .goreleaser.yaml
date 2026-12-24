@@ -74,3 +74,7 @@ release:
   github:
     owner: amanuelmr
     name: wickframe
+  # A vX.Y.Z-rc.N tag is a pre-release, never the latest release; its image
+  # gets only its own tag (dockers_v2 drops the empty ones).
+  prerelease: auto
+  make_latest: "{{ not .Prerelease }}"
