@@ -75,6 +75,7 @@ func TestSettle(t *testing.T) {
 		{"keltner", map[string]any{"length": 20}, 2.0 / 21, 1, 277}, // the EMA settles last
 		{"keltner", map[string]any{"length": 2, "atrLength": 14}, 1.0 / 14, 1, 373},
 		{"donchian", map[string]any{"length": 20}, 0, 0, 0},
+		{"stoch", map[string]any{}, 0, 0, 0},
 		// The slow EMA settles at 25 + 360, the signal 124 after, less the warm-up of 33.
 		{"macd", map[string]any{}, 0, 0, 476},
 	} {
