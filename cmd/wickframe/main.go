@@ -48,6 +48,7 @@ func newRootCmd() *cobra.Command {
 		newServeCmd(),
 		newConfigCmd(),
 		newHealthcheckCmd(),
+		newUserCmd(),
 		&cobra.Command{
 			Use:   "openapi",
 			Short: "Print the HTTP API's OpenAPI document as YAML",
@@ -148,7 +149,7 @@ func newConfigCmd() *cobra.Command {
 // where the config file's name goes.
 func configFlags(cmd *cobra.Command) *string {
 	f := cmd.Flags()
-	f.String("addr", "127.0.0.1:7317", "address to listen on, which must be loopback (server.listen)")
+	f.String("addr", "127.0.0.1:7317", "address to listen on, which must be loopback in personal mode (server.listen)")
 	f.String("data-dir", "", "directory for the database (dataDir; default: the user's data directory)")
 	f.String("public-url", "", "URL browsers use to reach the server, such as https://charts.example.com, and the only host it then answers (server.publicURL)")
 	f.StringSlice("sources", []string{"binance"}, "market data sources to store on the first start, after which they are configured in the app: binance, kraken, coinbase, or fake for offline demo data (sources)")

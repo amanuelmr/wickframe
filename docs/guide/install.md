@@ -94,6 +94,24 @@ Every setting is in the [configuration reference](configuration.md).
   over everything made in personal mode on the same database, and adds other
   users and admins under **Settings → Users**.
 
+## Locked out
+
+An admin who has lost their password, or every admin, gets back in from the host,
+with the same configuration as the server, such as the same `WICKFRAME_*`
+variables or `--config`. Each command asks for the password twice, or reads one
+line from stdin, and never takes it as an argument:
+
+```bash
+wickframe user reset-password root        # a new password; ends root's sessions
+wickframe user create --admin rescue      # another admin
+# In a container:
+docker exec -it wickframe /wickframe user reset-password root
+docker compose exec wickframe /wickframe user reset-password root
+```
+
+`reset-password` also clears the account's lock after failed sign-ins. With no
+admin yet, `create --admin` makes the first one, as setup does.
+
 ## Upgrading
 
 Back up first, then replace the binary or the image and start it. Migrations run
