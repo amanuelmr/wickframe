@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -40,12 +41,13 @@ func newRootCmd() *cobra.Command {
 			Short: "Print the version",
 			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
-				_, err := fmt.Fprintln(cmd.OutOrStdout(), "wickframe", version)
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), "wickframe", version, app.Commit(), runtime.Version())
 				return err
 			},
 		},
 		newServeCmd(),
 		newConfigCmd(),
+		newHealthcheckCmd(),
 		&cobra.Command{
 			Use:   "openapi",
 			Short: "Print the HTTP API's OpenAPI document as YAML",
