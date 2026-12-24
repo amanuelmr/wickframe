@@ -64,7 +64,7 @@ server:
   trustedProxies: []        # CIDRs allowed to set X-Forwarded-*
   targets: ["all"]          # ADR-0003 roles
   admin:
-    listen: ""              # e.g. "127.0.0.1:7318" for /metrics and pprof
+    listen: ""              # e.g. "127.0.0.1:7318": then /metrics is served only there (pprof is planned)
 database:
   driver: sqlite            # sqlite | postgres
   migrate: true             # false: refuse to start if the schema is not the binary's

@@ -138,6 +138,43 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 		t.Fatalf("GET instruments = %d %s, want the synced fake:DEMO", res.StatusCode, body)
 	}
 
+	get(t, "http://"+addr+"/api/v1/instruments/fake:DEMO")
+	req, _ = http.NewRequestWithContext(t.Context(), "PURGE", "http://"+addr+"/nowhere", nil)
+	if res, err := http.DefaultClient.Do(req); err == nil {
+		_ = res.Body.Close()
+	}
+	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/metrics", nil)
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /metrics: %v", err)
+	}
+	body, _ = io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	metrics := string(body)
+	for _, want := range []string{
+		`wickframe_build_info{commit="`,
+		"go_goroutines ",
+		`wickframe_http_requests_total{code="200",method="GET",route="GET /api/v1/candles"} 1`,
+		`wickframe_http_requests_total{code="200",method="GET",route="GET /api/v1/instruments/{key}"} 1`,
+		`wickframe_http_requests_total{code="200",method="GET",route="GET /readyz"}`,
+		`wickframe_http_requests_total{code="405",method="other",route="unmatched"} 1`,
+		`wickframe_http_request_duration_seconds_count{method="GET",route="GET /api/v1/candles"} 1`,
+		"wickframe_ws_clients 1",
+		"wickframe_ws_subscriptions 1",
+		`wickframe_source_state{source="fake",state="connected"} 1`,
+		`wickframe_source_state{source="fake",state="error"} 0`,
+		`wickframe_catalogue_sync_duration_seconds_count{source="fake"} 1`,
+	} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("GET /metrics lacks %s:\n%s", want, metrics)
+		}
+	}
+	for _, leak := range []string{"DEMO", "nowhere"} {
+		if strings.Contains(metrics, leak) {
+			t.Errorf("GET /metrics has %q in a label:\n%s", leak, metrics)
+		}
+	}
+
 	// http.Server.Shutdown waits up to 5 s for a connection that has sent no
 	// request yet, which the client's pool may hold.
 	http.DefaultClient.CloseIdleConnections()
@@ -308,4 +345,47 @@ func waitReady(t *testing.T, addr string) {
 		}
 	}
 	t.Fatal("the server was not ready within 10 s")
+}
+
+func TestMetricsAreServedOnlyOnTheAdminListenerWhenOneIsSet(t *testing.T) {
+	free, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := free.Addr().String()
+	_ = free.Close()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, ln, options(t, t.TempDir(), map[string]any{"server.admin.listen": admin}), slog.New(slog.DiscardHandler))
+	}()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run = %v", err)
+		}
+	}()
+	waitReady(t, ln.Addr().String())
+
+	body := func(url string) string {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", url, err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b, _ := io.ReadAll(res.Body)
+		return string(b)
+	}
+	if got := body("http://" + admin + "/metrics"); !strings.Contains(got, "wickframe_build_info") {
+		t.Errorf("the admin listener's /metrics = %.200s, want the metrics", got)
+	}
+	if got := body("http://" + ln.Addr().String() + "/metrics"); strings.Contains(got, "wickframe_build_info") {
+		t.Error("the main listener serves /metrics with an admin listener set")
+	}
+	http.DefaultClient.CloseIdleConnections()
 }

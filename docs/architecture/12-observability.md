@@ -27,11 +27,19 @@
 
 ## 2. Metrics
 
-Prometheus exposition at `/metrics`; the namespace is `wickframe_`.
+Prometheus exposition at `/metrics`; the namespace is `wickframe_`. It is served
+on the main listener, or only on `server.admin.listen` when that is set, without
+auth and whatever the `Host` header. Each process has its own registry.
 
 **Conventions** ([Prometheus naming](https://prometheus.io/docs/practices/naming/)):
 base units (`_seconds`, `_bytes`), `_total` for counters, low-cardinality labels
 only. Instrument symbols, user IDs, alert IDs and raw paths are **never** labels.
+An HTTP `route` is the matched route pattern, such as `GET /api/v1/layouts/{id}`, or
+`unmatched`; a `method` outside the standard ones is `other`.
+
+Implemented today: the runtime, HTTP and WebSocket rows (except
+`wickframe_ws_lagging_clients`), and `wickframe_source_state` and
+`wickframe_catalogue_sync_duration_seconds` from market data. The rest are planned.
 
 | Area | Metrics |
 |---|---|
