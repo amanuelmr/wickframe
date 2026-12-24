@@ -295,6 +295,7 @@ func (l layer) check() error {
 				ok = true
 			case []any:
 				out := make([]string, len(vs))
+				ok = true // an empty list stores no data sources
 				for i, e := range vs {
 					out[i], ok = e.(string)
 					if !ok {
