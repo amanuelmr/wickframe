@@ -2,8 +2,8 @@
 
 Each tagged release from v0.1 publishes signed archives on
 [GitHub Releases](https://github.com/amanuelmr/wickframe/releases) and a signed
-image, `ghcr.io/amanuelmr/wickframe`. There is no release yet; until then, build
-from source ([Quick start](../../README.md#quick-start)). Every way opens on a live Binance chart
+image, `ghcr.io/amanuelmr/wickframe`; to build from source instead, see the
+[Quick start](../../README.md#quick-start). Every way opens on a live Binance chart
 at <http://127.0.0.1:7317> with no config file. Where Binance is not available,
 add `--sources kraken` (or `-e WICKFRAME_SOURCES=kraken`) on the first start.
 
