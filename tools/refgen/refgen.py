@@ -157,6 +157,16 @@ def macd(p, bars, t=None):
     return {"macd": line, "signal": signal, "histogram": line - signal}
 
 
+def stoch(p, bars, t=None):
+    # TA-Lib leaves %K empty until %D has a value, so %K comes from a run
+    # with a %D smoothing of 1.
+    _, h, l, c, _ = bars
+    kw = dict(fastk_period=p["length"], slowk_period=p["smoothK"], slowk_matype=0, slowd_matype=0)
+    k, _ = talib.STOCH(h, l, c, slowd_period=1, **kw)
+    _, d = talib.STOCH(h, l, c, slowd_period=p["smoothD"], **kw)
+    return {"k": k, "d": d}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -224,6 +234,11 @@ CASES = {
         {"fast": 2, "slow": 3, "signal": 2, "source": "close"},
         {"fast": 12, "slow": 26, "signal": 9, "source": "close"},
         {"fast": 50, "slow": 20, "signal": 30, "source": "hlc3"},
+    ]),
+    "stoch": (stoch, [
+        {"length": 1, "smoothK": 1, "smoothD": 1},
+        {"length": 14, "smoothK": 1, "smoothD": 3},
+        {"length": 50, "smoothK": 3, "smoothD": 5},
     ]),
 }
 

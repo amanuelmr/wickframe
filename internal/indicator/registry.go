@@ -39,6 +39,7 @@ func builtins() *Registry {
 	r.register(keltnerDescriptor, newKeltner)
 	r.register(donchianDescriptor, newDonchian)
 	r.register(macdDescriptor, newMACD)
+	r.register(stochDescriptor, newStoch)
 	return r
 }
 
