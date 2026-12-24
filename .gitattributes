@@ -1,0 +1,2 @@
+# Compared byte for byte with config.Reference() by a test, on Windows too.
+docs/guide/configuration.md text eol=lf
