@@ -36,6 +36,18 @@ func TestNew_BytesSortByTime(t *testing.T) {
 	}
 }
 
+func TestNew_IncreasesWithinAMillisecond(t *testing.T) {
+	now := time.UnixMilli(1_767_225_600_000)
+	prev := New(now)
+	for range 10_000 {
+		next := New(now)
+		if bytes.Compare(next[:], prev[:]) <= 0 {
+			t.Fatalf("%s after %s in the same millisecond, want it greater", next, prev)
+		}
+		prev = next
+	}
+}
+
 func TestParse(t *testing.T) {
 	t.Parallel()
 	u := New(time.Unix(1_800_000_000, 0))

@@ -6,10 +6,12 @@
 package id
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"sync"
 	"time"
 )
 
@@ -22,7 +24,14 @@ var Nil ID
 // ErrInvalid is returned by Parse for malformed input.
 var ErrInvalid = errors.New("invalid uuid")
 
+var (
+	mu   sync.Mutex
+	last ID
+)
+
 // New returns a UUIDv7 for time now, which should come from the injected clock.
+// IDs made in the same millisecond increase, so lists ordered by ID stay in
+// the order things happened (RFC 9562 §6.2).
 func New(now time.Time) ID {
 	var u ID
 	_, _ = rand.Read(u[6:]) // never fails since Go 1.24
@@ -32,6 +41,17 @@ func New(now time.Time) ID {
 	copy(u[:6], ms[2:])     // the low 48 bits, big-endian
 	u[6] = u[6]&0x0f | 0x70 // version 7
 	u[8] = u[8]&0x3f | 0x80 // RFC 9562 variant
+	mu.Lock()
+	defer mu.Unlock()
+	if bytes.Equal(u[:6], last[:6]) && bytes.Compare(u[:], last[:]) <= 0 {
+		u = last
+		for i := 15; i > 8; i-- {
+			if u[i]++; u[i] != 0 {
+				break
+			}
+		}
+	}
+	last = u
 	return u
 }
 
