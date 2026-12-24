@@ -18,9 +18,7 @@ a stand-in for that hardware as well as on a fast machine:
   it slows the main thread only, not the GPU, the network or the disk.
 
 CI's `e2e` job runs the browser checks unthrottled on shared, GPU-less runners
-and asserts the budgets themselves, as it measured well within them, except
-for a 45 fps floor on pan and zoom, where it measured 54–57 fps: too close to 55
-to assert on shared machines.
+and asserts the budgets themselves, as it measured within them.
 
 ## Numbers
 
@@ -28,7 +26,8 @@ Development machine: Apple M4 (10 cores), 24 GB, macOS 27.0, Google Chrome
 159.0.8154.113, headless. CI: GitHub's ubuntu-latest runner, Playwright's
 Chromium; the reference stand-in is the `perf` job's container on that runner.
 Measured on 2026-12-24 at commit 7a1a1f2; the CI and reference stand-in ranges
-span CI runs 51606189170 and 51607652927.
+span CI runs 51606189170 and 51607652927. NFR-PERF-02 was measured again at
+commit 2819d6f, after the fix below, with CI runs 51618651093 and 51619177425.
 
 | Budget | Measure | M4 | Reference stand-in | CI (ubuntu-latest) | Asserted |
 |---|---|---|---|---|---|
@@ -37,13 +36,17 @@ span CI runs 51606189170 and 51607652927.
 | NFR-PERF-03: ≤ 100 ms p95 added | Hub to WebSocket frame read | p95 38 µs | p95 43 µs (2 vCPU, 4 GB) | — | 100 ms |
 | | Candle frame to drawn, in the browser | p50 6–15 ms | — | p50 13–15 ms | reported only |
 | NFR-PERF-01: first candle paint ≤ 1.0 s p95 | 5,000 stored bars, 3 indicators, 10 loads | p95 213 ms | p95 707 ms (4× throttle) | p95 241–346 ms | 1.0 s |
-| NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | **45–49 fps (4× throttle): misses** | 54.4–57.0 fps | 55 fps (45 fps on CI) |
+| NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | 59.4–60.0 fps, p95 frame 16.7–16.8 ms (4× throttle) | 57.6–60.0 fps | 55 fps |
 | NFR-UX-01: live chart ≤ 5 min | Process start to first candle paint, fake source | 1.3 s | — | 1.3 s | 5 s |
 
-NFR-PERF-02 misses its budget on the 4× throttled run: pan and zoom over 20,000
-bars with 5 indicators (11 series) draws 45–49 fps there over four runs, with a p95 frame of
-33–50 ms, against 60 fps unthrottled. The test keeps asserting 55 fps, so the
-throttled run fails until the chart draws faster.
+NFR-PERF-02 missed its budget on the 4× throttled run at first, at 45–51 fps
+with a p95 frame of 33–50 ms. A CPU profile showed why: the live updates, once
+a second, each rebuilt all 20,000 points of every series, as Lightweight Charts
+5.3 does on any update to a series, in about 350 ms. Each series is now drawn as
+its newest 100 bars and the rest (10-frontend §7), and the throttled run holds
+59–60 fps. One rebuild of every series remains when a bar opens, as the library
+re-sends every series when a time point is added: about 300–400 ms at 4×, once
+per bar.
 
 ## Method
 
@@ -99,9 +102,6 @@ if the page requests any host but the server, over HTTP or WebSocket.
 make perf                                  # build, the Go checks, then the browser checks
 cd web && pnpm exec playwright test perf   # the browser checks against bin/wickframe
 ```
-
-`make perf` exits non-zero on the development machine while NFR-PERF-02 misses
-its budget on the 4× throttled run; every other number is still reported.
 
 Locally the browser checks use the installed Google Chrome; set `PW_CHANNEL` to
 use another channel. With `CI` set they run unthrottled only.
