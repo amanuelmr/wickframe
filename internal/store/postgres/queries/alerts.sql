@@ -66,4 +66,6 @@ UPDATE alerts SET enabled = false, version = version + 1, updated_at = sqlc.arg(
 WHERE id = sqlc.arg(id) AND enabled = true;
 
 -- name: LiveAlertGeneration :one
-SELECT generation FROM alerts WHERE id = sqlc.arg(id) AND enabled = true;
+-- FOR SHARE makes a pause or change of the alert wait for the commit reading
+-- it, or the commit wait for theirs and read the new row.
+SELECT generation FROM alerts WHERE id = sqlc.arg(id) AND enabled = true FOR SHARE;
