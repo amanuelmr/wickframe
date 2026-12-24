@@ -60,6 +60,11 @@ always listed under "Breaking changes" in the notes.
 5. **Announce:** release notes, docs site version switch, and GitHub Discussions
    post.
 
+**v0.1.0 only:** once the final release is published, change the README's
+status block to say that M1 (v0.1.0) is released and M2 is in progress,
+keeping "pre-alpha" and "not ready for production use", and remove "There is no
+release yet" from its install section.
+
 ## 3. Patch and security releases
 
 * Bug-fix patches are cut from `main`. If `main` has moved on with unreleased
