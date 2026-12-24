@@ -49,6 +49,8 @@ export async function startServer(bars: number): Promise<Server> {
     for (const stream of [proc.stdout, proc.stderr]) {
       createInterface({ input: stream }).on('line', (line) => {
         log.push(line);
+        // net/http logs some errors as plain text.
+        if (!line.startsWith('{')) return;
         const entry = JSON.parse(line) as { msg?: string; url?: string };
         if (entry.msg === 'serving' && entry.url) resolve(entry.url);
       });
