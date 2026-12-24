@@ -213,6 +213,37 @@ def volume(p, bars, t=None):
     return {"volume": v.copy(), "ma": per_window(talib.SMA, v, p["length"])}
 
 
+def mfi(p, bars, t=None):
+    # The formula, each window summed exactly, with 50 for a window with no
+    # flow either way.
+    _, h, l, c, v = bars
+    tp, n = talib.TYPPRICE(h, l, c), p["length"]
+    flow = money_flow(bars)
+    out = np.full(len(tp), np.nan)
+    for i in range(n, len(tp)):
+        w = flow[i - n + 1 : i + 1]
+        pos, neg = math.fsum(f for f in w if f > 0), math.fsum(-f for f in w if f < 0)
+        out[i] = 100 * pos / (pos + neg) if pos + neg > 0 else 50
+    return {"mfi": out}
+
+
+def money_flow(bars):
+    _, h, l, c, v = bars
+    tp = talib.TYPPRICE(h, l, c)
+    return [0.0] + [tp[i] * v[i] * np.sign(tp[i] - tp[i - 1]) for i in range(1, len(tp))]
+
+
+def check_mfi(p, bars, out):
+    """Asserts that MFI equals TA-Lib's wherever the window's flow is at least
+    1; under that, TA-Lib gives 0."""
+    _, h, l, c, v = bars
+    n, flow = p["length"], money_flow(bars)
+    ref = talib.MFI(h, l, c, v, timeperiod=n)
+    for i in range(n, len(out)):
+        if math.fsum(abs(f) for f in flow[i - n + 1 : i + 1]) >= 1:
+            assert abs(out[i] - ref[i]) <= 1e-9 * max(1, abs(ref[i])), (i, out[i], ref[i])
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -316,10 +347,15 @@ CASES = {
         {"length": 20},
         {"length": 200},
     ]),
+    "mfi": (mfi, [
+        {"length": 2},
+        {"length": 14},
+        {"length": 200},
+    ]),
 }
 
 # The indicators TA-Lib does not have, whose reference is their formula above.
-FORMULAS = {"vwma", "hma", "keltner", "ichimoku"}
+FORMULAS = {"vwma", "hma", "keltner", "ichimoku", "mfi"}
 
 
 def read(path):
@@ -354,6 +390,10 @@ def main():
                 for out, values in fn(p, bars, t).items():
                     names.append(f"{query}/{out}")
                     cols.append(values)
+                # TA-Lib's running sums lose up to 2.8e-2 relative on the
+                # extreme dataset's prices, from 1e-6 to 1e12.
+                if ind == "mfi" and path.stem != "extreme":
+                    check_mfi(p, bars, values)
             dest = ROOT / "expected" / ind / path.name
             dest.parent.mkdir(parents=True, exist_ok=True)
             with dest.open("w", newline="") as f:
