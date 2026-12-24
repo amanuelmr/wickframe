@@ -27,6 +27,9 @@ type Market interface {
 	Instrument(ctx context.Context, key string) (marketdata.Instrument, error)
 	// Closed returns the newest stored closed bars of a range, oldest first.
 	Closed(ctx context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error)
+	// Acquire keeps a series streaming until release is called: streams run
+	// only while something uses them (04-market-data §1.1).
+	Acquire(in marketdata.Instrument, tf marketdata.Timeframe) (release func())
 }
 
 // Indicators gives indicator outputs as charts show them (ADR-0010).
@@ -325,6 +328,7 @@ func (w *worker) run(ctx context.Context) error {
 		return fmt.Errorf("instrument %s: %w", w.key.instrument, err)
 	}
 	w.in = in
+	defer w.e.cfg.Market.Acquire(in, w.key.tf)()
 	topic := marketdata.CandleTopic(in.ID, w.key.tf)
 	candles, gaps := w.e.cfg.Candles.SubscribeLossless(topic), w.e.cfg.Gaps.SubscribeLossless(topic)
 	defer candles.Close()

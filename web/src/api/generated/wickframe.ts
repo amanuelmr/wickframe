@@ -52,14 +52,231 @@ type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
     : T[P];
 } : DistributeReadOnlyOverUnions<T>;
 
+/**
+ * once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
+ */
+export type AlertBodyPolicy = typeof AlertBodyPolicy[keyof typeof AlertBodyPolicy];
+
+
+export const AlertBodyPolicy = {
+  once: 'once',
+  once_per_bar: 'once_per_bar',
+  once_per_bar_close: 'once_per_bar_close',
+  every_time: 'every_time',
+} as const;
+
+/**
+ * paused also when a once alert has fired.
+ */
+export type AlertBodyStatus = typeof AlertBodyStatus[keyof typeof AlertBodyStatus];
+
+
+export const AlertBodyStatus = {
+  active: 'active',
+  paused: 'paused',
+  expired: 'expired',
+} as const;
+
+export type AlertBodyTf = typeof AlertBodyTf[keyof typeof AlertBodyTf];
+
+
+export const AlertBodyTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+/**
+ * price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant.
+ */
+export type AlertOperandKind = typeof AlertOperandKind[keyof typeof AlertOperandKind];
+
+
+export const AlertOperandKind = {
+  price: 'price',
+  indicator: 'indicator',
+  value: 'value',
+} as const;
+
+/**
+ * An indicator's parameters; defaults where left out.
+ */
+export type AlertOperandParams = {[key: string]: unknown};
+
+export interface AlertOperand {
+  /** An indicator's ID, from GET /indicators. */
+  indicator?: string;
+  /** price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant. */
+  kind: AlertOperandKind;
+  /** An indicator's output ID. */
+  output?: string;
+  /** An indicator's parameters; defaults where left out. */
+  params?: AlertOperandParams;
+  /** A value's number. */
+  value?: number;
+}
+
+export type AlertConditionOp = typeof AlertConditionOp[keyof typeof AlertConditionOp];
+
+
+export const AlertConditionOp = {
+  crosses_above: 'crosses_above',
+  crosses_below: 'crosses_below',
+  crosses: 'crosses',
+  greater_than: 'greater_than',
+  less_than: 'less_than',
+  enters_channel: 'enters_channel',
+  exits_channel: 'exits_channel',
+  moves_up_pct: 'moves_up_pct',
+  moves_down_pct: 'moves_down_pct',
+} as const;
+
+export interface AlertCondition {
+  /** The subject; the price for a move. */
+  a: AlertOperand;
+  /** What a compares with or crosses; a channel's lower bound. */
+  b?: AlertOperand;
+  /** How many closed bars back a move is measured from, 1 to 1000. */
+  bars?: number;
+  op: AlertConditionOp;
+  /** A move's size, in percent. */
+  percent?: number;
+  /** A channel's upper bound. */
+  upper?: AlertOperand;
+}
+
+export interface AlertBody {
+  condition: AlertCondition;
+  createdAt: string;
+  /** When the alert stops; never when absent. */
+  expiresAt?: string;
+  id: string;
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  /** once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false. */
+  policy: AlertBodyPolicy;
+  /** every_time only: at least 10. */
+  rearmSeconds?: number;
+  /** paused also when a once alert has fired. */
+  status: AlertBodyStatus;
+  tf: AlertBodyTf;
+  updatedAt: string;
+  /** The stored version, also sent as the ETag. */
+  version: number;
+}
+
+export interface AlertEventValues {
+  /**
+     * Null when not available, such as an indicator warming up.
+     * @nullable
+     */
+  a: number | null;
+  /** @nullable */
+  b: number | null;
+  /**
+     * A move's close, bars back.
+     * @nullable
+     */
+  ref: number | null;
+  /** @nullable */
+  upper: number | null;
+}
+
+export interface AlertEvent {
+  /** The bar it fired on, Unix ms UTC. */
+  barT: number;
+  firedAt: string;
+  id: string;
+  /** On a bar recovered after an outage or a restart. */
+  late: boolean;
+  values: AlertEventValues;
+}
+
+export interface AlertEventPage {
+  /** Newest first. */
+  items: AlertEvent[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
+}
+
+export interface AlertPage {
+  /** Newest first. */
+  items: AlertBody[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
+}
+
+/**
+ * once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
+ */
+export type AlertSettingsPolicy = typeof AlertSettingsPolicy[keyof typeof AlertSettingsPolicy];
+
+
+export const AlertSettingsPolicy = {
+  once: 'once',
+  once_per_bar: 'once_per_bar',
+  once_per_bar_close: 'once_per_bar_close',
+  every_time: 'every_time',
+} as const;
+
+export type AlertSettingsTf = typeof AlertSettingsTf[keyof typeof AlertSettingsTf];
+
+
+export const AlertSettingsTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+export interface AlertSettings {
+  condition: AlertCondition;
+  /** When the alert stops; never when absent. */
+  expiresAt?: string;
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  /** once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false. */
+  policy: AlertSettingsPolicy;
+  /** every_time only: at least 10. */
+  rearmSeconds?: number;
+  tf: AlertSettingsTf;
+}
+
 export interface Anchor {
   /** Price. */
   p: number;
   /** Time, Unix ms UTC; never a bar index. */
   t: number;
 }
-
-export type ArchiveAlertsItem = {[key: string]: unknown};
 
 export type ArchiveFormat = typeof ArchiveFormat[keyof typeof ArchiveFormat];
 
@@ -72,6 +289,58 @@ export const ArchiveFormat = {
  * Empty until settings exist.
  */
 export type ArchiveSettings = {[key: string]: unknown};
+
+/**
+ * once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
+ */
+export type ArchivedAlertPolicy = typeof ArchivedAlertPolicy[keyof typeof ArchivedAlertPolicy];
+
+
+export const ArchivedAlertPolicy = {
+  once: 'once',
+  once_per_bar: 'once_per_bar',
+  once_per_bar_close: 'once_per_bar_close',
+  every_time: 'every_time',
+} as const;
+
+export type ArchivedAlertTf = typeof ArchivedAlertTf[keyof typeof ArchivedAlertTf];
+
+
+export const ArchivedAlertTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+export interface ArchivedAlert {
+  condition: AlertCondition;
+  /** false when it was paused, or a once alert that had fired; it imports so. */
+  enabled: boolean;
+  /** When the alert stops; never when absent. */
+  expiresAt?: string;
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  /** once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false. */
+  policy: ArchivedAlertPolicy;
+  /** every_time only: at least 10. */
+  rearmSeconds?: number;
+  tf: ArchivedAlertTf;
+}
 
 /**
  * Parameter values; defaults where left out.
@@ -252,11 +521,8 @@ export interface ArchivedWatchlist {
 }
 
 export interface Archive {
-  /**
-     * Empty until alerts exist.
-     * @maxItems 0
-     */
-  alerts: ArchiveAlertsItem[];
+  /** Since version 2. */
+  alerts: ArchivedAlert[];
   /** When it was exported; an import ignores it. */
   exportedAt?: string;
   format: ArchiveFormat;
@@ -704,6 +970,8 @@ export interface DrawingList {
 }
 
 export interface ImportOutputBody {
+  /** How many alerts were added. */
+  alerts: number;
   /** How many layouts were added. */
   layouts: number;
   /** How many watchlists were added. */
@@ -1168,6 +1436,26 @@ export interface WatchlistPage {
   nextPageToken?: string;
 }
 
+export type ListAlertsParams = {
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: number;
+  /** From the previous page's nextPageToken. */
+  pageToken?: string;
+};
+
+export type ListAlertEventsParams = {
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: number;
+  /** From the previous page's nextPageToken. */
+  pageToken?: string;
+};
+
 export type ListAuditParams = {
   /**
    * @minimum 1
@@ -1361,6 +1649,717 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getListAlertsUrl = (params?: ListAlertsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/alerts?${stringifiedParams}` : `/api/v1/alerts`
+}
+
+/**
+ * @summary List your alerts
+ */
+export const listAlerts = async (params?: ListAlertsParams, options?: Parameters<typeof apiFetch>[1]): Promise<AlertPage> => {
+
+  return apiFetch<AlertPage>(getListAlertsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAlertsQueryKey = (params?: ListAlertsParams,) => {
+    return [
+    `/api/v1/alerts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAlertsQueryOptions = <TData = Awaited<ReturnType<typeof listAlerts>>, TError = ErrorType<Problem>>(params?: ListAlertsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlerts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAlertsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAlerts>>> = ({ signal }) => listAlerts(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAlerts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAlertsQueryResult = NonNullable<Awaited<ReturnType<typeof listAlerts>>>
+export type ListAlertsQueryError = ErrorType<Problem>
+
+
+/** @summary List your alerts */
+export function useListAlerts<TData = Awaited<ReturnType<typeof listAlerts>>, TError = ErrorType<Problem>>(
+ params: undefined |  ListAlertsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlerts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlerts>>,
+          TError,
+          Awaited<ReturnType<typeof listAlerts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your alerts */
+export function useListAlerts<TData = Awaited<ReturnType<typeof listAlerts>>, TError = ErrorType<Problem>>(
+ params?: ListAlertsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlerts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlerts>>,
+          TError,
+          Awaited<ReturnType<typeof listAlerts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your alerts */
+export function useListAlerts<TData = Awaited<ReturnType<typeof listAlerts>>, TError = ErrorType<Problem>>(
+ params?: ListAlertsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlerts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your alerts */
+export function useListAlerts<TData = Awaited<ReturnType<typeof listAlerts>>, TError = ErrorType<Problem>>(
+ params?: ListAlertsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlerts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAlertsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateAlertUrl = () => {
+
+
+
+
+  return `/api/v1/alerts`
+}
+
+/**
+ * Creates an enabled alert, which the server evaluates on every update of its instrument's timeframe, whether or not a browser is open.
+ * @summary Create an alert
+ */
+export const createAlert = async (alertSettings: AlertSettings, options?: Parameters<typeof apiFetch>[1]): Promise<AlertBody> => {
+
+  return apiFetch<AlertBody>(getCreateAlertUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(alertSettings)
+  }
+);}
+
+
+
+
+
+export const getCreateAlertMutationKey = () => ['createAlert'] as const;
+
+export const getCreateAlertMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAlert>>, TError,CreateAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAlert>>, TError,CreateAlertMutationVariables, TContext> => {
+
+const mutationKey = getCreateAlertMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAlert>>, CreateAlertMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAlert(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAlertMutationResult = NonNullable<Awaited<ReturnType<typeof createAlert>>>
+    export type CreateAlertMutationBody = AlertSettings
+    export type CreateAlertMutationError = ErrorType<Problem>
+    export type CreateAlertMutationVariables = {data: AlertSettings}
+
+    /**
+ * Creates an enabled alert, which the server evaluates on every update of its instrument's timeframe, whether or not a browser is open.
+ * @summary Create an alert
+ */
+export const useCreateAlert = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAlert>>, TError,CreateAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAlert>>,
+        TError,
+        CreateAlertMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAlertMutationOptions(options), queryClient);
+    }
+
+export const getDeleteAlertUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/alerts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Deletes an alert with its history.
+ * @summary Delete an alert
+ */
+export const deleteAlert = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteAlertUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteAlertMutationKey = () => ['deleteAlert'] as const;
+
+export const getDeleteAlertMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAlert>>, TError,DeleteAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteAlert>>, TError,DeleteAlertMutationVariables, TContext> => {
+
+const mutationKey = getDeleteAlertMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteAlert>>, DeleteAlertMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteAlert(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteAlertMutationResult = NonNullable<Awaited<ReturnType<typeof deleteAlert>>>
+
+    export type DeleteAlertMutationError = ErrorType<Problem>
+    export type DeleteAlertMutationVariables = {id: string}
+
+    /**
+ * Deletes an alert with its history.
+ * @summary Delete an alert
+ */
+export const useDeleteAlert = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAlert>>, TError,DeleteAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteAlert>>,
+        TError,
+        DeleteAlertMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteAlertMutationOptions(options), queryClient);
+    }
+
+export const getGetAlertUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/alerts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary An alert
+ */
+export const getAlert = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<AlertBody> => {
+
+  return apiFetch<AlertBody>(getGetAlertUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAlertQueryKey = (id: string,) => {
+    return [
+    `/api/v1/alerts/${id}`
+    ] as const;
+    }
+
+
+export const getGetAlertQueryOptions = <TData = Awaited<ReturnType<typeof getAlert>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlert>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAlertQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAlert>>> = ({ signal }) => getAlert(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAlert>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAlertQueryResult = NonNullable<Awaited<ReturnType<typeof getAlert>>>
+export type GetAlertQueryError = ErrorType<Problem>
+
+
+/** @summary An alert */
+export function useGetAlert<TData = Awaited<ReturnType<typeof getAlert>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlert>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAlert>>,
+          TError,
+          Awaited<ReturnType<typeof getAlert>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary An alert */
+export function useGetAlert<TData = Awaited<ReturnType<typeof getAlert>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlert>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAlert>>,
+          TError,
+          Awaited<ReturnType<typeof getAlert>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary An alert */
+export function useGetAlert<TData = Awaited<ReturnType<typeof getAlert>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlert>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary An alert */
+export function useGetAlert<TData = Awaited<ReturnType<typeof getAlert>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAlert>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAlertQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateAlertUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/alerts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Replaces an alert's settings. Changing what it evaluates starts its evaluation over. If-Match must name the stored version: without it the answer is 428, and for another version 412.
+ * @summary Change an alert
+ */
+export const updateAlert = async (id: string,
+    alertSettings: AlertSettings, options?: Parameters<typeof apiFetch>[1]): Promise<AlertBody> => {
+
+  return apiFetch<AlertBody>(getUpdateAlertUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(alertSettings)
+  }
+);}
+
+
+
+
+
+export const getUpdateAlertMutationKey = () => ['updateAlert'] as const;
+
+export const getUpdateAlertMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAlert>>, TError,UpdateAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAlert>>, TError,UpdateAlertMutationVariables, TContext> => {
+
+const mutationKey = getUpdateAlertMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAlert>>, UpdateAlertMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateAlert(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAlertMutationResult = NonNullable<Awaited<ReturnType<typeof updateAlert>>>
+    export type UpdateAlertMutationBody = AlertSettings
+    export type UpdateAlertMutationError = ErrorType<Problem>
+    export type UpdateAlertMutationVariables = {id: string;data: AlertSettings}
+
+    /**
+ * Replaces an alert's settings. Changing what it evaluates starts its evaluation over. If-Match must name the stored version: without it the answer is 428, and for another version 412.
+ * @summary Change an alert
+ */
+export const useUpdateAlert = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAlert>>, TError,UpdateAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateAlert>>,
+        TError,
+        UpdateAlertMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateAlertMutationOptions(options), queryClient);
+    }
+
+export const getListAlertEventsUrl = (id: string,
+    params?: ListAlertEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/alerts/${encodeURIComponent(String(id))}/events?${stringifiedParams}` : `/api/v1/alerts/${encodeURIComponent(String(id))}/events`
+}
+
+/**
+ * Returns an alert's firings, newest first.
+ * @summary An alert's history
+ */
+export const listAlertEvents = async (id: string,
+    params?: ListAlertEventsParams, options?: Parameters<typeof apiFetch>[1]): Promise<AlertEventPage> => {
+
+  return apiFetch<AlertEventPage>(getListAlertEventsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAlertEventsQueryKey = (id: string,
+    params?: ListAlertEventsParams,) => {
+    return [
+    `/api/v1/alerts/${id}/events`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAlertEventsQueryOptions = <TData = Awaited<ReturnType<typeof listAlertEvents>>, TError = ErrorType<Problem>>(id: string,
+    params?: ListAlertEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertEvents>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAlertEventsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAlertEvents>>> = ({ signal }) => listAlertEvents(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAlertEvents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAlertEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listAlertEvents>>>
+export type ListAlertEventsQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns an alert's firings, newest first.
+ * @summary An alert's history
+ */
+export function useListAlertEvents<TData = Awaited<ReturnType<typeof listAlertEvents>>, TError = ErrorType<Problem>>(
+ id: string,
+    params: undefined |  ListAlertEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertEvents>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlertEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listAlertEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns an alert's firings, newest first.
+ * @summary An alert's history
+ */
+export function useListAlertEvents<TData = Awaited<ReturnType<typeof listAlertEvents>>, TError = ErrorType<Problem>>(
+ id: string,
+    params?: ListAlertEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertEvents>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAlertEvents>>,
+          TError,
+          Awaited<ReturnType<typeof listAlertEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns an alert's firings, newest first.
+ * @summary An alert's history
+ */
+export function useListAlertEvents<TData = Awaited<ReturnType<typeof listAlertEvents>>, TError = ErrorType<Problem>>(
+ id: string,
+    params?: ListAlertEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertEvents>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns an alert's firings, newest first.
+ * @summary An alert's history
+ */
+export function useListAlertEvents<TData = Awaited<ReturnType<typeof listAlertEvents>>, TError = ErrorType<Problem>>(
+ id: string,
+    params?: ListAlertEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertEvents>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAlertEventsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPauseAlertUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/alerts/${encodeURIComponent(String(id))}:pause`
+}
+
+/**
+ * @summary Pause an alert
+ */
+export const pauseAlert = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<AlertBody> => {
+
+  return apiFetch<AlertBody>(getPauseAlertUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPauseAlertMutationKey = () => ['pauseAlert'] as const;
+
+export const getPauseAlertMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseAlert>>, TError,PauseAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pauseAlert>>, TError,PauseAlertMutationVariables, TContext> => {
+
+const mutationKey = getPauseAlertMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pauseAlert>>, PauseAlertMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  pauseAlert(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PauseAlertMutationResult = NonNullable<Awaited<ReturnType<typeof pauseAlert>>>
+
+    export type PauseAlertMutationError = ErrorType<Problem>
+    export type PauseAlertMutationVariables = {id: string}
+
+    /** @summary Pause an alert */
+export const usePauseAlert = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseAlert>>, TError,PauseAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof pauseAlert>>,
+        TError,
+        PauseAlertMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPauseAlertMutationOptions(options), queryClient);
+    }
+
+export const getResumeAlertUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/alerts/${encodeURIComponent(String(id))}:resume`
+}
+
+/**
+ * @summary Resume an alert, starting its evaluation over
+ */
+export const resumeAlert = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<AlertBody> => {
+
+  return apiFetch<AlertBody>(getResumeAlertUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResumeAlertMutationKey = () => ['resumeAlert'] as const;
+
+export const getResumeAlertMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeAlert>>, TError,ResumeAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resumeAlert>>, TError,ResumeAlertMutationVariables, TContext> => {
+
+const mutationKey = getResumeAlertMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resumeAlert>>, ResumeAlertMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  resumeAlert(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResumeAlertMutationResult = NonNullable<Awaited<ReturnType<typeof resumeAlert>>>
+
+    export type ResumeAlertMutationError = ErrorType<Problem>
+    export type ResumeAlertMutationVariables = {id: string}
+
+    /** @summary Resume an alert, starting its evaluation over */
+export const useResumeAlert = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeAlert>>, TError,ResumeAlertMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resumeAlert>>,
+        TError,
+        ResumeAlertMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResumeAlertMutationOptions(options), queryClient);
+    }
 
 export const getListAuditUrl = (params?: ListAuditParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -1924,7 +2923,7 @@ export const getExportDataUrl = () => {
 }
 
 /**
- * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * Returns the caller's layouts with their drawings, watchlists and alerts, as a versioned JSON archive that import takes back, into any account.
  * @summary Export your data
  */
 export const exportData = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Archive> => {
@@ -1972,7 +2971,7 @@ export type ExportDataQueryError = ErrorType<Problem>
 
 
 /**
- * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * Returns the caller's layouts with their drawings, watchlists and alerts, as a versioned JSON archive that import takes back, into any account.
  * @summary Export your data
  */
 export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
@@ -1986,7 +2985,7 @@ export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * Returns the caller's layouts with their drawings, watchlists and alerts, as a versioned JSON archive that import takes back, into any account.
  * @summary Export your data
  */
 export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
@@ -2000,7 +2999,7 @@ export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * Returns the caller's layouts with their drawings, watchlists and alerts, as a versioned JSON archive that import takes back, into any account.
  * @summary Export your data
  */
 export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
@@ -2008,7 +3007,7 @@ export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * Returns the caller's layouts with their drawings, watchlists and alerts, as a versioned JSON archive that import takes back, into any account.
  * @summary Export your data
  */
 export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
@@ -2038,7 +3037,7 @@ export const getImportDataUrl = () => {
 }
 
 /**
- * Adds an export archive's layouts, with their drawings, and watchlists to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
+ * Adds an export archive's layouts, with their drawings, watchlists and alerts to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
  * @summary Import an archive
  */
 export const importData = async (archive: Archive, options?: Parameters<typeof apiFetch>[1]): Promise<ImportOutputBody> => {
@@ -2091,7 +3090,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportDataMutationVariables = {data: Archive}
 
     /**
- * Adds an export archive's layouts, with their drawings, and watchlists to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
+ * Adds an export archive's layouts, with their drawings, watchlists and alerts to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
  * @summary Import an archive
  */
 export const useImportData = <TError = ErrorType<Problem>,

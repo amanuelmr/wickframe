@@ -52,6 +52,8 @@ func (f *fakeMarket) Closed(_ context.Context, r marketdata.CandleRange) ([]mark
 	return out, nil
 }
 
+func (f *fakeMarket) Acquire(marketdata.Instrument, marketdata.Timeframe) func() { return func() {} }
+
 func (f *fakeMarket) store(t int64, c float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

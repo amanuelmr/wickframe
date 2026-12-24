@@ -40,9 +40,19 @@ func allow(a access) map[string]any { return map[string]any{"access": a} }
 // such as one that makes tokens, so a leaked token cannot mint others.
 func allowSession() map[string]any { return map[string]any{"access": member, "session": true} }
 
-// RequiredScope is the scope an API token needs to call op: admin for an
-// admin's operation, read to read and write to change; none for a public one.
+// allowScope is allow(a) for an operation that needs scope sc, rather than
+// read or write, such as the alerts operations.
+func allowScope(a access, sc identity.Scope) map[string]any {
+	return map[string]any{"access": a, "scope": sc}
+}
+
+// RequiredScope is the scope an API token needs to call op: the one it names,
+// or else admin for an admin's operation, read to read and write to change;
+// none for a public one.
 func RequiredScope(op *huma.Operation) identity.Scope {
+	if sc, ok := op.Metadata["scope"].(identity.Scope); ok {
+		return sc
+	}
 	switch a, _ := op.Metadata["access"].(access); {
 	case a == public:
 		return ""

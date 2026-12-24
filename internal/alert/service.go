@@ -82,6 +82,9 @@ func NewService(repo Repository, clk clock.Clock, changed func(id.ID)) *Service 
 	return &Service{repo: repo, clock: clk, changed: changed}
 }
 
+// Validate checks a as Create would, tidying it, without storing it.
+func (s *Service) Validate(a *Alert) error { return validate(a, s.clock.Now()) }
+
 // Alerts returns a page of an owner's alerts, newest first.
 func (s *Service) Alerts(ctx context.Context, owner, before id.ID, limit int) ([]Alert, error) {
 	as, err := s.repo.Alerts(ctx, owner, before, limit)
