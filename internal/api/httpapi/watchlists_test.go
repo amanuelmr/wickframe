@@ -172,3 +172,22 @@ func TestWatchlistsRefuseInvalidSections(t *testing.T) {
 		t.Errorf("rows (-want +got):\n%s", diff)
 	}
 }
+
+func TestAnOwnersFirstScreenOpensASourcesWellKnownPairsWhenItsCatalogueIsEmpty(t *testing.T) {
+	store := newStore(t)
+	mux := http.NewServeMux()
+	New(mux, Services{Instruments: store, Sources: newSources(t, store, slog.New(slog.DiscardHandler), "binance"), Workspace: workspace.NewService(store, clock.System{}), Log: slog.New(slog.DiscardHandler)})
+
+	lists := decode[struct{ Items []struct{ ID string } }](t, request(t, mux, http.MethodGet, "/api/v1/watchlists", "", nil))
+	if len(lists.Items) != 1 {
+		t.Fatalf("watchlists = %+v, want one", lists.Items)
+	}
+	got := decode[watchlistBody](t, request(t, mux, http.MethodGet, "/api/v1/watchlists/"+lists.Items[0].ID, "", nil))
+	if diff := cmp.Diff([]string{": binance:BTCUSDT binance:ETHUSDT"}, rows(got)); diff != "" {
+		t.Errorf("first watchlist (-want +got):\n%s", diff)
+	}
+	layouts := decode[struct{ Items []layoutBody }](t, request(t, mux, http.MethodGet, "/api/v1/layouts", "", nil))
+	if len(layouts.Items) != 1 || !strings.Contains(string(layouts.Items[0].Doc), `"instrument":"binance:BTCUSDT"`) {
+		t.Errorf("first layout = %+v, want one on binance:BTCUSDT", layouts.Items)
+	}
+}
