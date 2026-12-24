@@ -100,9 +100,35 @@ type Layout struct {
 	UpdatedAt     int64
 }
 
+type PasswordCredential struct {
+	UserID      pgtype.UUID
+	Hash        string
+	Failures    int32
+	LockedUntil int64
+	UpdatedAt   int64
+}
+
+type Session struct {
+	Token  string
+	Data   []byte
+	Expiry int64
+}
+
 type SourceSlug struct {
 	Slug      string
 	Connector string
+}
+
+type User struct {
+	ID          pgtype.UUID
+	Username    string
+	UsernameKey string
+	Role        string
+	Status      string
+	Epoch       int32
+	Version     int32
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 type Watchlist struct {
