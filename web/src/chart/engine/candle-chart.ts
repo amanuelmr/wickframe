@@ -282,6 +282,18 @@ const toLine = (p: IndicatorPoint, output: string) => {
   return value == null ? { time: time(p.t) } : { time: time(p.t), value };
 };
 
+/**
+ * Marks the frame that draws the first bars and, replacing the last, the one
+ * that draws the latest live update, which the end-to-end and performance
+ * tests wait on (docs/perf.md).
+ */
+export const firstPaintMark = 'wickframe:first-paint';
+export const liveMark = 'wickframe:live';
+
+// The library draws in an animation frame it requests when data changes, so a
+// frame requested after it runs once the bars are drawn.
+const markFrame = (name: string) => requestAnimationFrame(() => performance.mark(name));
+
 export function createCandleChart(
   el: HTMLElement,
   indicators: IndicatorLines[] = [],
@@ -353,6 +365,7 @@ export function createCandleChart(
   const hue = (i: number) => colours.series[i % colours.series.length] as string;
   // What the series show, kept to merge older pages and reloads into.
   let bars: Bar[] = [];
+  let painted = false;
   const points = new Map<string, IndicatorPoint[]>();
   let gaps: Gap[] = [];
   const addGaps = (more: Gap[] = []) => {
@@ -591,6 +604,10 @@ export function createCandleChart(
       addGaps(pageGaps);
       drawBars();
       changed();
+      if (!painted && bars.length > 0) {
+        painted = true;
+        markFrame(firstPaintMark);
+      }
     },
     update: (b, historical) => {
       const n = bars.length;
@@ -602,6 +619,12 @@ export function createCandleChart(
       series.update(toPrice(b), historical);
       volume.update(toVolume(b), historical);
       changed();
+      if (!painted) {
+        painted = true;
+        markFrame(firstPaintMark);
+      }
+      performance.clearMarks(liveMark);
+      markFrame(liveMark);
     },
     setIndicator: (key, page) => {
       if (!points.has(key)) return;
