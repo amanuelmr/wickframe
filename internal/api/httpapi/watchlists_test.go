@@ -53,9 +53,12 @@ func TestWatchlistsAnOwnerStartsWithBTCAndETHOfTheFirstSource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := newStore(t)
 			if err := store.UpsertInstruments(t.Context(), []marketdata.Instrument{
-				{Source: "binance", Symbol: "ETHUSDT", Status: marketdata.StatusActive, TickSize: 0.01},
-				{Source: "binance", Symbol: "BTCUSDT", Status: marketdata.StatusActive, TickSize: 0.01},
-				{Source: "binance", Symbol: "ADAUSDT", Status: marketdata.StatusActive, TickSize: 0.01},
+				{Source: "binance", Symbol: "ETHBTC", Base: "ETH", Quote: "BTC", Status: marketdata.StatusActive, TickSize: 0.01},
+				{Source: "binance", Symbol: "ETHUSDT", Base: "ETH", Quote: "USDT", Status: marketdata.StatusActive, TickSize: 0.01},
+				{Source: "binance", Symbol: "BTCARS", Base: "BTC", Quote: "ARS", Status: marketdata.StatusActive, TickSize: 0.01},
+				{Source: "binance", Symbol: "BTCSTUSDT", Base: "BTCST", Quote: "USDT", Status: marketdata.StatusActive, TickSize: 0.01},
+				{Source: "binance", Symbol: "BTCUSDT", Base: "BTC", Quote: "USDT", Status: marketdata.StatusActive, TickSize: 0.01},
+				{Source: "binance", Symbol: "ADAUSDT", Base: "ADA", Quote: "USDT", Status: marketdata.StatusActive, TickSize: 0.01},
 				{Source: "kraken", Symbol: "SOL/USD", Status: marketdata.StatusActive, TickSize: 0.01},
 			}); err != nil {
 				t.Fatal(err)

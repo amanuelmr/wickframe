@@ -14,8 +14,9 @@ machine or server, using market data you connect yourself.
 
 What works today:
 
-- Live and historical candles from the built-in fake market, and from Binance,
-  Kraken and Coinbase spot when you turn them on.
+- Live and historical candles from Binance spot, out of the box with no account,
+  and from Kraken and Coinbase spot when you turn them on. A built-in fake market
+  serves demo data offline.
 - Closed candles are stored, so history you have loaded comes from the database next
   time.
 - Bars missed while a stream was down or the server was stopped are fetched from
@@ -78,15 +79,17 @@ cd wickframe
 make dev
 ```
 
-Open <http://localhost:5173>. It shows a live chart of `fake:DEMO`, a built-in
-fake market, with symbol search and a timeframe picker. To add Binance spot,
-which needs no account (personal use only, see
-[Binance's terms](https://www.binance.com/en/terms)), add it under Settings →
-Sources, or pass flags to the server with `ARGS` on the first start, before any
-source is stored:
+Open <http://localhost:5173>. It shows a live chart of Binance's BTC/USDT, with a
+watchlist, symbol search and a timeframe picker. Binance spot needs no account
+(personal use only, see [Binance's terms](https://www.binance.com/en/terms)). Other
+sources are added under Settings → Sources, or passed to the server with `ARGS` on
+the first start, before any source is stored. Offline, or where Binance is not
+available (it blocks some countries, the US among them), start with the fake market
+or another source instead:
 
 ```bash
-make dev ARGS="--sources fake,binance"
+make dev ARGS="--sources fake"     # demo data, no network
+make dev ARGS="--sources kraken"
 ```
 
 ## Running `wickframe serve`
@@ -98,7 +101,7 @@ make dev ARGS="--sources fake,binance"
 |---|---|---|---|
 | `--addr` | `server.listen` | `127.0.0.1:7317` | Address to listen on, which must be loopback until there is a login |
 | `--data-dir` | `dataDir` | your user data directory | Where the database is kept |
-| `--sources` | `sources` | `fake` | Market data sources to store on the first start: `fake`, `binance`, `kraken`, `coinbase`. After that they are configured in the app |
+| `--sources` | `sources` | `binance` | Market data sources to store on the first start: `binance`, `kraken`, `coinbase`, or `fake` for offline demo data. After that they are configured in the app |
 | `--public-url` | `server.publicURL` | none | URL browsers use to reach the server, such as through a reverse proxy on the same host |
 
 Each key can also be set as a `WICKFRAME_…` environment variable, such as

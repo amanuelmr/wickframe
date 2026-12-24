@@ -291,8 +291,8 @@ func fromSections(in []watchlistSection) []workspace.Section {
 }
 
 // firstItems picks what an owner's first watchlist holds: the demo market when
-// the fake source is on, or else BTC and ETH of the first source, falling back
-// to its first instrument.
+// the fake source is on, or else BTC and ETH of the first source, quoted in a
+// dollar if it lists them so, falling back to its first instrument.
 func firstItems(s Services) func(context.Context) []string {
 	return func(ctx context.Context) []string {
 		running := s.Sources.Running()
@@ -301,9 +301,15 @@ func firstItems(s Services) func(context.Context) []string {
 		}
 		for _, slug := range running {
 			var keys []string
-			for _, text := range []string{"BTC", "ETH", ""} {
-				ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Text: text, Limit: 1})
-				if err == nil && len(ins) > 0 && !slices.Contains(keys, ins[0].Key()) && (text != "" || len(keys) == 0) {
+			for _, base := range []string{"BTC", "ETH"} {
+				ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Text: base, Limit: 200})
+				if key := pick(ins, base); err == nil && key != "" {
+					keys = append(keys, key)
+				}
+			}
+			if len(keys) == 0 {
+				ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Limit: 1})
+				if err == nil && len(ins) > 0 {
 					keys = append(keys, ins[0].Key())
 				}
 			}
@@ -313,4 +319,23 @@ func firstItems(s Services) func(context.Context) []string {
 		}
 		return []string{"fake:DEMO"}
 	}
+}
+
+// pick returns the key of base's instrument quoted in USD, USDT or USDC, in
+// that order of preference, or else of its first one, or "".
+func pick(ins []marketdata.Instrument, base string) string {
+	best, rank := "", 4
+	for _, in := range ins {
+		if !strings.EqualFold(in.Base, base) {
+			continue
+		}
+		r := slices.Index([]string{"USD", "USDT", "USDC"}, strings.ToUpper(in.Quote))
+		if r < 0 {
+			r = 3
+		}
+		if r < rank {
+			best, rank = in.Key(), r
+		}
+	}
+	return best
 }
