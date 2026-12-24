@@ -34,9 +34,12 @@ type sma struct {
 }
 
 func newSMA(p Params) Indicator {
-	l := p.Int("length")
-	return &sma{length: l, source: p.Source("source"), ring: make([]float64, l)}
+	s := newSMAOf(p.Int("length"))
+	s.source = p.Source("source")
+	return &s
 }
+
+func newSMAOf(length int) sma { return sma{length: length, ring: make([]float64, length)} }
 
 func (s *sma) WarmUp() int { return s.length - 1 }
 
@@ -44,8 +47,10 @@ func (s *sma) Update(b marketdata.Candle) Output {
 	return output(s.value(s.source.price(b)))
 }
 
-func (s *sma) Close(b marketdata.Candle) Output {
-	x := s.source.price(b)
+func (s *sma) Close(b marketdata.Candle) Output { return output(s.push(s.source.price(b))) }
+
+// push commits x and returns the average with it.
+func (s *sma) push(x float64) float64 {
 	v := s.value(x)
 	s.ring[s.next] = x
 	s.next = (s.next + 1) % s.length
@@ -55,7 +60,7 @@ func (s *sma) Close(b marketdata.Candle) Output {
 	if s.n < s.length-1 {
 		s.n++
 	}
-	return output(v)
+	return v
 }
 
 func (s *sma) value(x float64) float64 {
@@ -65,22 +70,29 @@ func (s *sma) value(x float64) float64 {
 	return s.total.add(x).value() / float64(s.length)
 }
 
-func (s *sma) Snapshot() State {
-	c := *s
-	c.ring = slices.Clone(s.ring)
-	return c
-}
+func (s *sma) Snapshot() State { return s.clone() }
 
 func (s *sma) Restore(st State) error {
 	c, ok := st.(sma)
 	if !ok || c.length != s.length || c.source != s.source {
 		return ErrState
 	}
+	s.restore(c)
+	return nil
+}
+
+func (s *sma) clone() sma {
+	c := *s
+	c.ring = slices.Clone(s.ring)
+	return c
+}
+
+// restore copies c into s, keeping s's ring.
+func (s *sma) restore(c sma) {
 	ring := s.ring
 	*s = c
 	s.ring = ring
 	copy(s.ring, c.ring)
-	return nil
 }
 
 // neumaier is a compensated sum: c holds the low-order bits that s lost, so
