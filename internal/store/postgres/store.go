@@ -79,6 +79,14 @@ func (s *Store) SchemaVersions(ctx context.Context) (current, newest int64, err 
 	return current, newest, nil
 }
 
+// Ping checks that the database answers.
+func (s *Store) Ping(ctx context.Context) error {
+	if err := s.pool.Ping(ctx); err != nil {
+		return fmt.Errorf("postgres ping: %w", err)
+	}
+	return nil
+}
+
 // Close closes the pool.
 func (s *Store) Close() {
 	s.pool.Close()

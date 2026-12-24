@@ -87,6 +87,14 @@ func (s *Store) migrations() (*goose.Provider, error) {
 	return p, nil
 }
 
+// Ping checks that the database answers.
+func (s *Store) Ping(ctx context.Context) error {
+	if err := s.read.PingContext(ctx); err != nil {
+		return fmt.Errorf("sqlite ping: %w", err)
+	}
+	return nil
+}
+
 // Close closes both connection pools.
 func (s *Store) Close() error {
 	return errors.Join(s.read.Close(), s.write.Close())

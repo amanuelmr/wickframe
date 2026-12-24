@@ -78,7 +78,19 @@ Configuring `telemetry.otlp.endpoint` enables OpenTelemetry tracing:
 | `GET /api/v1/system/status` (authenticated) | Detailed component status: sources, jobs, outbox backlog, versions | Human and UI diagnostics |
 
 Neither `/livez` nor `/readyz` depends on external data sources. A data-source
-outage is degraded functionality, not unreadiness.
+outage is degraded functionality, not unreadiness. Both answer from the moment the
+server listens, outside `/api`, without auth and whatever the `Host` header (a
+probe names the pod or container). `/readyz` answers 503 with `{"status":"starting"}`
+until the database is migrated and every component runs, with
+`{"status":"database: …"}` while the database does not answer, and with
+`{"status":"shutting down"}` once shutdown begins. Today `/livez` answers whenever
+the process serves HTTP; detecting a deadlocked supervisor is still to come.
+
+**Shutdown** (NFR-REL-04), on SIGINT or SIGTERM, within 30 s: `/readyz` turns
+unready, in-flight HTTP requests drain, WebSockets get close code 1001, then the
+components stop in reverse order of starting (data sources, indicators, gaps, and
+last the persister, which writes what it holds), and the database closes. A data
+source's catalogue sync stops when shutdown begins.
 
 ## 6. `wickframe doctor`
 
