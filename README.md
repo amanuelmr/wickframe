@@ -12,11 +12,12 @@ machine or server, using market data you connect yourself.
 > **Status: pre-alpha.** Milestone M0 is done and M1 (v0.1) is in progress.
 > Wickframe is not ready for production use.
 
-What works today:
+What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 
 - Live and historical candles from Binance spot, out of the box with no account,
   and from Kraken and Coinbase spot when you turn them on. A built-in fake market
-  serves demo data offline.
+  serves demo data offline. A source that fails to connect or load its symbols
+  shows the error and retries with backoff.
 - Closed candles are stored, so history you have loaded comes from the database next
   time.
 - Bars missed while a stream was down or the server was stopped are fetched from
@@ -26,10 +27,12 @@ What works today:
   up, and indicators start over after them.
 - The chart says when its data may be old: the server or the source is reconnecting,
   or no new bar has come for longer than the timeframe allows.
-- Symbol search and a timeframe picker.
-- Twelve indicators, each checked against a reference implementation: SMA, EMA,
-  WMA, DEMA, TEMA, HMA, VWMA, RSI, Bollinger Bands, ATR, Keltner Channels and
-  Donchian Channels.
+- Candle, bar, line and area charts, symbol search and a timeframe picker.
+- 23 indicators, each checked against a reference implementation: moving averages
+  (SMA, EMA, WMA, DEMA, TEMA, HMA, VWMA), oscillators (RSI, MACD, Stochastic, CCI,
+  MFI, Williams %R), trend (ADX, Parabolic SAR, Ichimoku Cloud), bands and channels
+  (Bollinger, Keltner, Donchian), volume (VWAP, OBV, volume) and ATR. Each has a
+  [formula page](internal/indicator/docs).
 - Drawings: trend lines, rays, horizontal and vertical lines, rectangles, Fibonacci
   retracements and text labels. They can be moved, restyled, locked, hidden and
   deleted, and are saved on the server, anchored to time and price, so they stay put
@@ -40,8 +43,14 @@ What works today:
 - Watchlists beside the chart (W): instruments from any source in named sections,
   each with its last price and change since 00:00 UTC. Drag or Alt+Up/Down to
   reorder; click a row to chart it.
+- Packaged as signed archives, a signed container image and Docker Compose files,
+  published from the first release ([install guide](docs/guide/install.md)).
+- The performance budgets are measured and checked in CI: first paint of 5,000
+  bars with 3 indicators within 1 s, and pan and zoom over 20,000 bars at 55 fps
+  or more ([performance](docs/perf.md)).
 
-Not built yet: other drawing tools, undo, alerts, accounts and login.
+Not built yet (milestone M2): alerts, sign-in and multi-user server mode, backup
+and restore, and US stocks.
 
 ## Why Wickframe?
 
