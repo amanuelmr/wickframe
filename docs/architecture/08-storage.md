@@ -120,8 +120,10 @@ Coverage ranges are trimmed accordingly.
   `migrations/sqlite/NNNNN_<name>.sql` and `migrations/postgres/NNNNN_<name>.sql`,
   with the **same numbers and names** in both directories (checked in CI).
 * Startup: acquire a migration lock (PostgreSQL advisory lock; SQLite exclusive
-  transaction) → apply pending migrations → release. If `--no-migrate` is set and
-  migrations are pending, refuse to start with a clear message.
+  transaction) → apply pending migrations → release. With `database.migrate: false`
+  nothing is applied. Either way, the server then refuses to start, saying why, if
+  the schema is behind the binary's newest migration (pending migrations) or ahead
+  of it (a newer Wickframe migrated the database).
 * **Forward-only.** Migrations have only a `-- +goose Up` section, so nothing can
   roll back a production schema. During development, undo a migration by
   recreating the database.

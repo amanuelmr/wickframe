@@ -64,6 +64,21 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return nil
 }
 
+// SchemaVersions returns the migration the database is at and the newest one
+// this binary has.
+func (s *Store) SchemaVersions(ctx context.Context) (current, newest int64, err error) {
+	sqlDB := stdlib.OpenDBFromPool(s.pool)
+	defer func() { _ = sqlDB.Close() }()
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Postgres, goose.WithGoMigrations(migrations.PostgresGo...))
+	if err != nil {
+		return 0, 0, fmt.Errorf("postgres migrations: %w", err)
+	}
+	if current, newest, err = p.GetVersions(ctx); err != nil {
+		return 0, 0, fmt.Errorf("postgres schema version: %w", err)
+	}
+	return current, newest, nil
+}
+
 // Close closes the pool.
 func (s *Store) Close() {
 	s.pool.Close()

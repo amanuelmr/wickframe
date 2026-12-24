@@ -56,14 +56,35 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 // Migrate applies pending migrations.
 func (s *Store) Migrate(ctx context.Context) error {
-	p, err := goose.NewProvider(goose.DialectSQLite3, s.write, migrations.SQLite, goose.WithGoMigrations(migrations.SQLiteGo...))
+	p, err := s.migrations()
 	if err != nil {
-		return fmt.Errorf("sqlite migrations: %w", err)
+		return err
 	}
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("sqlite migrate: %w", err)
 	}
 	return nil
+}
+
+// SchemaVersions returns the migration the database is at and the newest one
+// this binary has.
+func (s *Store) SchemaVersions(ctx context.Context) (current, newest int64, err error) {
+	p, err := s.migrations()
+	if err != nil {
+		return 0, 0, err
+	}
+	if current, newest, err = p.GetVersions(ctx); err != nil {
+		return 0, 0, fmt.Errorf("sqlite schema version: %w", err)
+	}
+	return current, newest, nil
+}
+
+func (s *Store) migrations() (*goose.Provider, error) {
+	p, err := goose.NewProvider(goose.DialectSQLite3, s.write, migrations.SQLite, goose.WithGoMigrations(migrations.SQLiteGo...))
+	if err != nil {
+		return nil, fmt.Errorf("sqlite migrations: %w", err)
+	}
+	return p, nil
 }
 
 // Close closes both connection pools.
