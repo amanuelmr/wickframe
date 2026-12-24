@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/amanuelmr/wickframe/internal/config"
+)
+
+func TestEnvNamesSplitEachWordOfAKey(t *testing.T) {
+	for key, want := range map[string]string{ //nolint:gosec // variable names, not credentials
+		"mode":                   "WICKFRAME_MODE",
+		"server.listen":          "WICKFRAME_SERVER_LISTEN",
+		"server.publicURL":       "WICKFRAME_SERVER_PUBLIC_URL",
+		"server.admin.listen":    "WICKFRAME_SERVER_ADMIN_LISTEN",
+		"dataDir":                "WICKFRAME_DATA_DIR",
+		"database.driver":        "WICKFRAME_DATABASE_DRIVER",
+		"database.migrate":       "WICKFRAME_DATABASE_MIGRATE",
+		"database.sqlite.path":   "WICKFRAME_DATABASE_SQLITE_PATH",
+		"database.postgres.dsn":  "WICKFRAME_DATABASE_POSTGRES_DSN",
+		"sources":                "WICKFRAME_SOURCES",
+		"security.secretKey":     "WICKFRAME_SECURITY_SECRET_KEY",
+		"security.secretKeyFile": "WICKFRAME_SECURITY_SECRET_KEY_FILE",
+		"log.level":              "WICKFRAME_LOG_LEVEL",
+		"log.format":             "WICKFRAME_LOG_FORMAT",
+	} {
+		if got := config.Env(key); got != want {
+			t.Errorf("Env(%q) = %s, want %s", key, got, want)
+		}
+		if _, o, err := config.Load("", []string{want + "=" + valueFor(key)}, nil); err != nil || o.From(key) != want {
+			t.Errorf("%s=%s: from %q, %v; want the key set from it", want, valueFor(key), o.From(key), err)
+		}
+	}
+}
+
+// valueFor returns a valid value for a key.
+func valueFor(key string) string {
+	switch key {
+	case "mode":
+		return "server"
+	case "server.listen", "server.admin.listen":
+		return "127.0.0.1:1"
+	case "server.publicURL":
+		return "https://charts.example.com"
+	case "database.driver":
+		return "sqlite"
+	case "database.migrate":
+		return "false"
+	case "log.level":
+		return "debug"
+	case "log.format":
+		return "json"
+	}
+	return "x"
+}
+
+func writeFile(t *testing.T, content string) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "wickframe.yaml")
+	if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestFlagsBeatTheEnvironmentWhichBeatsTheFileWhichBeatsTheDefaults(t *testing.T) {
+	file := writeFile(t, "server:\n  listen: 127.0.0.1:1\n  publicURL: https://file.example\nlog:\n  level: warn\ndatabase:\n  migrate: false\n")
+	c, o, err := config.Load(file, []string{"WICKFRAME_SERVER_LISTEN=127.0.0.1:2", "WICKFRAME_SOURCES=kraken,coinbase", "PATH=/bin"},
+		map[string]any{"server.listen": "127.0.0.1:3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{c.Server.Listen, c.Server.PublicURL, c.Log.Level, c.Log.Format, strings.Join(c.Sources, " ")}
+	want := []string{"127.0.0.1:3", "https://file.example", "warn", "auto", "kraken coinbase"}
+	if diff := cmp.Diff(want, got); diff != "" || c.Database.Migrate {
+		t.Errorf("config (-want +got):\n%s migrate: %v", diff, c.Database.Migrate)
+	}
+	for key, want := range map[string]string{"server.listen": "--addr", "server.publicURL": file, "sources": "WICKFRAME_SOURCES", "log.format": "default"} {
+		if o.From(key) != want {
+			t.Errorf("%s from %q, want %q", key, o.From(key), want)
+		}
+	}
+}
+
+func TestLoadNamesAnUnknownKeyAndWhereItCameFrom(t *testing.T) {
+	file := writeFile(t, "server:\n  lisen: 127.0.0.1:1\n")
+	for name, c := range map[string]struct {
+		file    string
+		environ []string
+		want    string
+	}{
+		"file":     {file, nil, "server.lisen (from " + file + ") is not a Wickframe setting"},
+		"env":      {"", []string{"WICKFRAME_SERVER_LISTN=:1"}, "WICKFRAME_SERVER_LISTN is not a Wickframe setting"},
+		"type":     {"", []string{"WICKFRAME_DATABASE_MIGRATE=maybe"}, "database.migrate maybe (from WICKFRAME_DATABASE_MIGRATE): want true or false"},
+		"invalid":  {"", []string{"WICKFRAME_MODE=team"}, `mode "team" (from WICKFRAME_MODE): want personal or server`},
+		"postgres": {"", []string{"WICKFRAME_DATABASE_DRIVER=postgres"}, "database.postgres.dsn (from default): required with database.driver postgres"},
+	} {
+		if _, _, err := config.Load(c.file, c.environ, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: Load = %v, want an error containing %q", name, err, c.want)
+		}
+	}
+}
+
+func TestLoadIgnoresTheVariablesReservedForTests(t *testing.T) {
+	if _, _, err := config.Load("", []string{"WICKFRAME_TEST_POSTGRES_IMAGE=postgres:18"}, nil); err != nil {
+		t.Errorf("Load with %s set = %v, want nil", config.TestEnvPrefix+"POSTGRES_IMAGE", err)
+	}
+}
+
+const testDSN = "postgres://wick:hunter2@db/wick" //nolint:gosec // a test password
+
+func TestASecretComesFromAFileAndIsNeverPrinted(t *testing.T) {
+	dsn := filepath.Join(t.TempDir(), "dsn")
+	if err := os.WriteFile(dsn, []byte(testDSN+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, o, err := config.Load("", []string{"WICKFRAME_DATABASE_DRIVER=postgres", "WICKFRAME_DATABASE_POSTGRES_DSN_FILE=" + dsn, "WICKFRAME_SECURITY_SECRET_KEY=c2VjcmV0"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Database.Postgres.DSN != testDSN {
+		t.Errorf("dsn = %q, want the file's content", c.Database.Postgres.DSN)
+	}
+	out := o.Print()
+	for _, secret := range []string{"hunter2", "c2VjcmV0"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("Print shows a secret:\n%s", out)
+		}
+	}
+	for _, want := range []string{"database.postgres.dsn: (set)  # WICKFRAME_DATABASE_POSTGRES_DSN_FILE", "security.secretKey: (set)", "mode: personal  # default"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Print lacks %q:\n%s", want, out)
+		}
+	}
+}

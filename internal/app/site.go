@@ -30,17 +30,17 @@ func newSite(publicURL string, addr net.Addr) (site, error) {
 	if publicURL != "" {
 		origin := webaddr.Origin(publicURL)
 		if origin == "" {
-			return site{}, fmt.Errorf("--public-url %q is not an http or https URL", publicURL)
+			return site{}, fmt.Errorf("server.publicURL %q is not an http or https URL", publicURL)
 		}
 		u, err := url.Parse(origin)
 		if err != nil {
-			return site{}, fmt.Errorf("--public-url %q: %w", publicURL, err)
+			return site{}, fmt.Errorf("server.publicURL %q: %w", publicURL, err)
 		}
 		return site{hosts: []string{webaddr.Host(u.Host)}, origins: []string{origin}}, nil
 	}
 	tcp, ok := addr.(*net.TCPAddr)
 	if !ok || !tcp.IP.IsLoopback() {
-		return site{}, fmt.Errorf("listening on %s, which is not loopback: set --public-url to the URL browsers use to reach the server", addr)
+		return site{}, fmt.Errorf("listening on %s, which is not loopback: set server.publicURL (--public-url) to the URL browsers use to reach the server", addr)
 	}
 	var s site
 	for _, port := range []int{tcp.Port, viteDevPort} {

@@ -94,12 +94,18 @@ make dev ARGS="--sources fake,binance"
 `make build` produces a single binary, `bin/wickframe`, with the web UI embedded.
 `bin/wickframe serve` serves it and keeps closed candles in a SQLite database.
 
-| Flag | Default | |
-|---|---|---|
-| `--addr` | `127.0.0.1:7317` | Address to listen on |
-| `--data-dir` | your user data directory | Where the database is kept |
-| `--sources` | `fake` | Market data sources to store on the first start: `fake`, `binance`, `kraken`, `coinbase`. After that they are configured in the app |
-| `--public-url` | none | URL browsers use to reach the server; required for any `--addr` other than loopback |
+| Flag | Key | Default | |
+|---|---|---|---|
+| `--addr` | `server.listen` | `127.0.0.1:7317` | Address to listen on |
+| `--data-dir` | `dataDir` | your user data directory | Where the database is kept |
+| `--sources` | `sources` | `fake` | Market data sources to store on the first start: `fake`, `binance`, `kraken`, `coinbase`. After that they are configured in the app |
+| `--public-url` | `server.publicURL` | none | URL browsers use to reach the server; required for any `--addr` other than loopback |
+
+Each key can also be set as a `WICKFRAME_…` environment variable, such as
+`WICKFRAME_SERVER_LISTEN`, or in a `wickframe.yaml` named by `--config`; flags win
+over the environment, which wins over the file. `wickframe config print --redacted`
+shows what `serve` would use and where each value comes from. All keys:
+[Configuration](docs/architecture/13-deployment.md#2-configuration).
 
 Turning a source on means its terms of use apply to you; `GET /api/v1/sources` links each one.
 

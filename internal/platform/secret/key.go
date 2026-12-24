@@ -23,7 +23,7 @@ const (
 )
 
 // ErrNoKey is returned in server mode when no master key is given.
-var ErrNoKey = errors.New("no secret key: set WICKFRAME_SECRET_KEY or WICKFRAME_SECRET_KEY_FILE")
+var ErrNoKey = errors.New("no secret key: set security.secretKey or security.secretKeyFile (WICKFRAME_SECURITY_SECRET_KEY or WICKFRAME_SECURITY_SECRET_KEY_FILE)")
 
 // LoadKey returns the master key (11-security §5) from value or file, both
 // base64. With neither, in personal mode, it reads the key from the file

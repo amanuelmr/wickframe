@@ -17,6 +17,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/config"
 	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
@@ -29,31 +30,21 @@ import (
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
-// DefaultAddr is where serve listens unless told otherwise.
-const DefaultAddr = "127.0.0.1:7317"
-
 const shutdownTimeout = 30 * time.Second
 
 // Options configure Run.
 type Options struct {
-	DataDir string
-	// Sources are the connectors of the sources stored on the first start,
-	// and SourcesGiven whether they were given rather than the default.
-	Sources      []string
+	config.Config
+	// SourcesGiven is whether Sources were given rather than the default.
 	SourcesGiven bool
-	// SecretKey is the master key in base64, or SecretKeyFile a file holding
-	// it; with neither, one is generated in the data directory.
-	SecretKey, SecretKeyFile string
-	// PublicURL is where browsers reach the server, such as
-	// "https://charts.example.com"; empty for personal mode on loopback.
-	PublicURL string
+	Version      string
 }
 
 // Run serves the web UI and the APIs on ln until ctx is done, with market
 // data from the enabled sources. Closed candles of streamed series are stored
 // in a SQLite database in the data directory.
 func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
-	names, err := newSite(opts.PublicURL, ln.Addr())
+	names, err := newSite(opts.Server.PublicURL, ln.Addr())
 	if err != nil {
 		return err
 	}
@@ -65,11 +56,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return fmt.Errorf("create data directory: %w", err)
 	}
 	keyFile := filepath.Join(opts.DataDir, "secret.key")
-	key, created, err := secret.LoadKey(secret.Personal, opts.SecretKey, opts.SecretKeyFile, keyFile)
+	key, created, err := secret.LoadKey(secret.Personal, opts.Security.SecretKey, opts.Security.SecretKeyFile, keyFile)
 	if err != nil {
 		return err
 	}
-	if f := cmp.Or(opts.SecretKeyFile, keyFile); opts.SecretKey == "" && secret.Exposed(f) {
+	if f := cmp.Or(opts.Security.SecretKeyFile, keyFile); opts.Security.SecretKey == "" && secret.Exposed(f) {
 		log.Warn("other users can read the secret key file: make it readable by its owner only", "file", f)
 	}
 	if created {

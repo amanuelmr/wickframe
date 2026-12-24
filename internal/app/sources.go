@@ -17,9 +17,6 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
 
-// DefaultSources are the sources enabled unless told otherwise.
-var DefaultSources = []string{"fake"}
-
 // catalogueRefresh is how often catalogues are synced again; each wait adds
 // up to an hour of jitter, so installations do not all ask at once.
 const catalogueRefresh = 24 * time.Hour

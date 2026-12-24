@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -44,6 +45,7 @@ func newRootCmd() *cobra.Command {
 			},
 		},
 		newServeCmd(),
+		newConfigCmd(),
 		&cobra.Command{
 			Use:   "openapi",
 			Short: "Print the HTTP API's OpenAPI document as YAML",
@@ -62,41 +64,102 @@ func newRootCmd() *cobra.Command {
 }
 
 func newServeCmd() *cobra.Command {
-	var addr, dataDir, publicURL string
-	var sources []string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the Wickframe server",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			log, err := logx.New(cmd.ErrOrStderr(), logx.FormatAuto, slog.LevelInfo)
-			if err != nil {
-				return err //nolint:wrapcheck // already says what failed
-			}
-			if dataDir == "" {
-				if dataDir, err = config.DefaultDataDir(); err != nil {
-					return err
-				}
-			}
-			ln, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
-			if err != nil {
-				return fmt.Errorf("listen: %w", err)
-			}
-			if err := app.Run(ctx, ln, app.Options{
-				DataDir: dataDir, Sources: sources, SourcesGiven: cmd.Flags().Changed("sources"), PublicURL: publicURL,
-				SecretKey: os.Getenv("WICKFRAME_SECRET_KEY"), SecretKeyFile: os.Getenv("WICKFRAME_SECRET_KEY_FILE"),
-			}, log); err != nil {
-				return err //nolint:wrapcheck // app errors carry their own context
-			}
-			log.Info("stopped")
-			return nil
-		},
 	}
-	cmd.Flags().StringVar(&addr, "addr", app.DefaultAddr, "address to listen on; any address but loopback needs --public-url")
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "directory for the database (default: the user's data directory)")
-	cmd.Flags().StringVar(&publicURL, "public-url", "", "URL browsers use to reach the server, such as https://charts.example.com; required unless --addr is loopback, and the only host the server then answers")
-	cmd.Flags().StringSliceVar(&sources, "sources", app.DefaultSources, "market data sources to store on the first start, after which they are configured in the app: fake, binance, kraken, coinbase")
+	file := configFlags(cmd)
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		c, o, err := loadConfig(cmd, *file)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		var level slog.Level
+		_ = level.UnmarshalText([]byte(c.Log.Level))
+		log, err := logx.New(cmd.ErrOrStderr(), logx.Format(c.Log.Format), level)
+		if err != nil {
+			return err //nolint:wrapcheck // already says what failed
+		}
+		ln, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Server.Listen)
+		if err != nil {
+			return fmt.Errorf("listen on server.listen %s: %w", c.Server.Listen, err)
+		}
+		if err := app.Run(ctx, ln, app.Options{Config: c, SourcesGiven: o.From("sources") != "default", Version: version}, log); err != nil {
+			return err //nolint:wrapcheck // app errors carry their own context
+		}
+		log.Info("stopped")
+		return nil
+	}
 	return cmd
+}
+
+func newConfigCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "config", Short: "Check or show the configuration"}
+	validate := &cobra.Command{
+		Use:   "validate",
+		Short: "Check the configuration serve would use",
+		Args:  cobra.NoArgs,
+	}
+	vfile := configFlags(validate)
+	validate.RunE = func(cmd *cobra.Command, _ []string) error {
+		if _, _, err := loadConfig(cmd, *vfile); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(cmd.OutOrStdout(), "the configuration is valid")
+		return err
+	}
+	printCmd := &cobra.Command{
+		Use:   "print",
+		Short: "Print the configuration serve would use and where each value comes from",
+		Args:  cobra.NoArgs,
+	}
+	pfile := configFlags(printCmd)
+	redacted := printCmd.Flags().Bool("redacted", true, "show only whether each secret is set, which is the only way it prints")
+	printCmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		if !*redacted {
+			return errors.New("config print never shows secret values")
+		}
+		_, o, err := loadConfig(cmd, *pfile)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprint(cmd.OutOrStdout(), o.Print())
+		return err
+	}
+	cmd.AddCommand(validate, printCmd)
+	return cmd
+}
+
+// configFlags adds the flags that set config keys, and --config, returning
+// where the config file's name goes.
+func configFlags(cmd *cobra.Command) *string {
+	f := cmd.Flags()
+	f.String("addr", "127.0.0.1:7317", "address to listen on, which must be loopback (server.listen)")
+	f.String("data-dir", "", "directory for the database (dataDir; default: the user's data directory)")
+	f.String("public-url", "", "URL browsers use to reach the server, such as https://charts.example.com, and the only host it then answers (server.publicURL)")
+	f.StringSlice("sources", []string{"fake"}, "market data sources to store on the first start, after which they are configured in the app: fake, binance, kraken, coinbase (sources)")
+	return f.String("config", "", "a wickframe.yaml config file (or "+config.ConfigEnv+")")
+}
+
+// loadConfig loads the configuration from the config file, the environment
+// and the flags set.
+func loadConfig(cmd *cobra.Command, file string) (config.Config, config.Origins, error) {
+	set := map[string]any{}
+	for flag, key := range config.Flags() {
+		if !cmd.Flags().Changed(flag) {
+			continue
+		}
+		if flag == "sources" {
+			set[key], _ = cmd.Flags().GetStringSlice(flag)
+		} else {
+			set[key], _ = cmd.Flags().GetString(flag)
+		}
+	}
+	if file == "" {
+		file = os.Getenv(config.ConfigEnv)
+	}
+	return config.Load(file, os.Environ(), set) //nolint:wrapcheck // its errors name the key and where it came from
 }

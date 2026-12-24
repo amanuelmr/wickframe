@@ -154,9 +154,9 @@ func TestRunRefusesANonLoopbackAddressWithoutAPublicURL(t *testing.T) {
 	// A server that starts instead of refusing fails here rather than hanging.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	err = Run(ctx, ln, Options{DataDir: dataDir, Sources: DefaultSources}, slog.New(slog.DiscardHandler))
-	if err == nil || !strings.Contains(err.Error(), "set --public-url") {
-		t.Fatalf("Run = %v, want an error naming --public-url", err)
+	err = Run(ctx, ln, options(t, dataDir, nil), slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "set server.publicURL") {
+		t.Fatalf("Run = %v, want an error naming server.publicURL", err)
 	}
 	if entries, _ := os.ReadDir(dataDir); len(entries) != 0 {
 		t.Errorf("Run created %d files before refusing to start, want none", len(entries))
