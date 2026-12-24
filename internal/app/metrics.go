@@ -21,14 +21,7 @@ import (
 // newMetrics returns this process's registry (12-observability §2), with the
 // runtime collectors and wickframe_build_info.
 func newMetrics(version string) *prometheus.Registry {
-	commit := "unknown"
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range info.Settings {
-			if s.Key == "vcs.revision" {
-				commit = s.Value
-			}
-		}
-	}
+	commit := Commit()
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	promauto.With(reg).NewGauge(prometheus.GaugeOpts{
@@ -36,6 +29,19 @@ func newMetrics(version string) *prometheus.Registry {
 		ConstLabels: prometheus.Labels{"version": version, "commit": commit, "go": runtime.Version()},
 	}).Set(1)
 	return reg
+}
+
+// Commit returns the commit the binary was built from, which go build embeds
+// with -buildvcs, or "unknown".
+func Commit() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return "unknown"
 }
 
 // instrument counts and times requests by the ServeMux pattern that served
