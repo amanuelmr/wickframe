@@ -108,7 +108,7 @@ period; its formula page states the measured bound.
 | Volatility and bands | Bollinger Bands, ATR, Keltner Channels, Donchian Channels | TA-Lib (BBANDS, ATR, MAX and MIN for Donchian); formula fixtures (Keltner) |
 | Momentum | RSI, MACD, Stochastic, Stochastic RSI, CCI, Williams %R, ROC, Momentum | TA-Lib |
 | Trend | ADX / +DI / −DI, Parabolic SAR, Ichimoku Cloud, Supertrend | TA-Lib (ADX, SAR); formula fixtures (Ichimoku, Supertrend) |
-| Volume | Volume, OBV, MFI, VWAP (session-anchored), Accumulation/Distribution | TA-Lib (OBV, MFI, AD); formula fixtures (VWAP) |
+| Volume | Volume, OBV (anchored), MFI, VWAP (session-anchored), Accumulation/Distribution | TA-Lib (OBV, AD, SMA for Volume's average); formula fixtures (VWAP, and MFI checked against TA-Lib's where it applies) |
 
 This covers FR-IND-01's list plus common extras.
 
@@ -122,6 +122,7 @@ This covers FR-IND-01's list plus common extras.
 | Window sums | Compensated (Neumaier) running sums, so a large value that leaves the window leaves no rounding error behind. TA-Lib's plain running sums can drift, so their fixtures are computed per window. |
 | Standard deviation (Bollinger) | **Population** standard deviation (matches TA-Lib and most charting platforms). |
 | VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. On a daily or longer chart each bar is its own session. |
+| OBV | Anchored like VWAP, by week by default, starting each period at 0: a total from the first bar of history would depend on where each range is computed from (§4). An unanchored total kept in the store is a follow-up. |
 | MFI with no money flow | 50, the neutral value, as for RSI. TA-Lib gives 0 whenever a window's flow is under 1. |
 | Displaced outputs (Ichimoku) | Computed at their bar; the chart draws the spans `displacement − 1` bars ahead and the lagging line as many behind, counting bars, so a gap does not change the distance. |
 | Source price | `close` by default; `hl2`, `hlc3`, `ohlc4` are available. |

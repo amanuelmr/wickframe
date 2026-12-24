@@ -223,6 +223,17 @@ def periods(t, anchor):
     return days.astype("datetime64[D]").astype("datetime64[M]").astype(int)
 
 
+def obv(p, bars, t=None):
+    # TA-Lib's OBV over each anchor period, less the period's first volume:
+    # TA-Lib starts its total there, the anchored OBV at 0.
+    _, _, _, c, v = bars
+    per, out = periods(t, p["anchor"]), np.full(len(c), np.nan)
+    for k in np.unique(per):
+        i = np.flatnonzero(per == k)
+        out[i] = talib.OBV(c[i], v[i]) - v[i[0]]
+    return {"obv": out}
+
+
 def mfi(p, bars, t=None):
     # The formula, each window summed exactly, with 50 for a window with no
     # flow either way.
@@ -371,6 +382,11 @@ CASES = {
         {"length": 1},
         {"length": 20},
         {"length": 200},
+    ]),
+    "obv": (obv, [
+        {"anchor": "session"},
+        {"anchor": "week"},
+        {"anchor": "month"},
     ]),
     "mfi": (mfi, [
         {"length": 2},
