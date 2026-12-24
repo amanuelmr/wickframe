@@ -1,0 +1,15 @@
+{
+  "name": "wickframe-docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build && node check-anchors.mjs",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "mermaid": "13.0.0",
+    "vitepress": "1.6.4"
+  }
+}

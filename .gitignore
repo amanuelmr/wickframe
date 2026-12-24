@@ -5,6 +5,7 @@ dist/
 
 # Node
 node_modules/
+/site/.vitepress/cache/
 
 # Test coverage
 coverage/
