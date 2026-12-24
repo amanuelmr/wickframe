@@ -44,6 +44,7 @@ func builtins() *Registry {
 	r.register(willrDescriptor, newWillR)
 	r.register(adxDescriptor, newADX)
 	r.register(sarDescriptor, newSAR)
+	r.register(ichimokuDescriptor, newIchimoku)
 	return r
 }
 
