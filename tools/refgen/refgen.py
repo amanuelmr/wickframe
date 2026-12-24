@@ -208,6 +208,11 @@ def ichimoku(p, bars, t=None):
             "spanB": mid(p["spanB"]), "lagging": c.copy()}
 
 
+def volume(p, bars, t=None):
+    v = bars[4]
+    return {"volume": v.copy(), "ma": per_window(talib.SMA, v, p["length"])}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -305,6 +310,11 @@ CASES = {
         {"conversion": 1, "base": 2, "spanB": 3, "displacement": 1},
         {"conversion": 9, "base": 26, "spanB": 52, "displacement": 26},
         {"conversion": 100, "base": 20, "spanB": 200, "displacement": 30},
+    ]),
+    "volume": (volume, [
+        {"length": 1},
+        {"length": 20},
+        {"length": 200},
     ]),
 }
 

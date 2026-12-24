@@ -45,6 +45,7 @@ func builtins() *Registry {
 	r.register(adxDescriptor, newADX)
 	r.register(sarDescriptor, newSAR)
 	r.register(ichimokuDescriptor, newIchimoku)
+	r.register(volumeDescriptor, newVolume)
 	return r
 }
 
