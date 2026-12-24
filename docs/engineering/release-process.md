@@ -48,7 +48,13 @@ always listed under "Breaking changes" in the notes.
    (`git tag -s vX.Y.Z -m vX.Y.Z vX.Y.Z-rc.N^{}`). The release workflow builds
    again from that commit, rather than copying the rc's files, so the final
    release has its own signatures and provenance for its own tag, and verifies
-   it as in step 3. It:
+   it as in step 3. With two tags on the commit, GoReleaser would pick either,
+   so the workflow sets `GORELEASER_CURRENT_TAG` to the tag that started it,
+   and CI's `release-config` job checks that it wins. v0.1.0 is the one
+   exception: it is tagged on the merge commit of that fix rather than on
+   v0.1.0-rc.1's commit, because a tag runs the workflow of its own commit, and
+   v0.1.0-rc.1's does not set the variable. Only the workflow and docs differ
+   from the rc; the code is the same. It:
    1. Builds the web UI (`pnpm build`) and embeds it.
    2. Runs `goreleaser release`: binaries for 5 targets, archives, `checksums.txt`,
       SBOMs (Syft, SPDX JSON), and a multi-arch image on distroless.

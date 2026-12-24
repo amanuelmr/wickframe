@@ -261,14 +261,20 @@ jobs:
           version: v2.20.7
           args: check
       # Images are built and run by the image job; signing needs a release.
+      # An rc and its final tag on one commit, as release-process §2 tags them:
+      # the release workflow's GORELEASER_CURRENT_TAG must pick the final one.
+      - run: git tag v0.0.0-rc.1 && git tag v0.0.0
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
           args: release --snapshot --clean --skip=docker,sign
+        env:
+          GORELEASER_CURRENT_TAG: v0.0.0
       - name: Snapshot artifacts
         run: |
           ls -l dist
           dist/wickframe_linux_amd64_v1/wickframe version
+          jq -e '.tag == "v0.0.0"' dist/metadata.json
 
   dco:
     if: github.event_name == 'pull_request'
