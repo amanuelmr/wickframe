@@ -2,7 +2,7 @@
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: dev check test test-integration lint vuln web-check spdx generate migration web-build build
+.PHONY: dev check test test-integration lint vuln web-check spdx generate migration web-build build perf
 
 dev:
 	scripts/dev.sh $(ARGS)
@@ -44,3 +44,8 @@ web-build:
 
 build: web-build
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/wickframe ./cmd/wickframe
+
+# The performance budgets, measured as docs/perf.md describes.
+perf: build
+	go test -count=1 -v -run 'TestContract/history_reads|NFRPERF' ./internal/store/sqlite/ ./internal/api/ws/
+	cd web && pnpm exec playwright test perf
