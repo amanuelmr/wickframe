@@ -34,12 +34,18 @@ const (
 	Disconnect
 	// Correct sends the last closed bar again with a new close and a higher Rev.
 	Correct
+	// Miss closes the bar without sending it, as if the stream were down:
+	// only History has it.
+	Miss
 )
 
 // Step is one scenario event, Wait after the previous one.
 type Step struct {
 	Kind Kind
 	Wait time.Duration
+	// Price, when set, is the close a Tick, Close or Miss gives the bar,
+	// rather than a random step for a Tick.
+	Price float64
 }
 
 // Scenario is a script for the fake market. Bar times start at the first
@@ -211,7 +217,7 @@ func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, cha
 		var updates buffer
 		f.mu.Lock()
 		for _, sub := range subs {
-			f.apply(step.Kind, sub, f.series[sub], &updates)
+			f.apply(step, sub, f.series[sub], &updates)
 		}
 		f.mu.Unlock()
 		for _, u := range updates {
@@ -220,14 +226,21 @@ func (f *Connector) Stream(ctx context.Context, subs []marketdata.StreamSub, cha
 	}
 }
 
-func (f *Connector) apply(kind Kind, sub marketdata.StreamSub, s *series, sink marketdata.StreamSink) {
-	switch kind {
+func (f *Connector) apply(step Step, sub marketdata.StreamSub, s *series, sink marketdata.StreamSink) {
+	if step.Price != 0 {
+		s.cur.c, s.cur.h, s.cur.l = step.Price, max(s.cur.h, step.Price), min(s.cur.l, step.Price)
+	}
+	switch step.Kind {
 	case Tick:
-		f.walk(&s.cur)
+		if step.Price == 0 {
+			f.walk(&s.cur)
+		}
 		s.cur.v = round(s.cur.v+f.rng.Float64(), 1e4)
 		sink.Candle(update(sub, s.cur, false))
-	case Close:
-		sink.Candle(update(sub, s.cur, true))
+	case Close, Miss:
+		if step.Kind == Close {
+			sink.Candle(update(sub, s.cur, true))
+		}
 		s.closed = append(s.closed, s.cur)
 		c := s.cur.c
 		s.cur = bar{t: s.cur.t + s.length, o: c, h: c, l: c, c: c}
