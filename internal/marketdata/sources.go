@@ -109,7 +109,7 @@ func (s *SourceService) Start(ctx context.Context, seed []string, seedGiven bool
 	}
 	var wg sync.WaitGroup
 	for _, src := range all {
-		wg.Go(func() { s.reg.Apply(ctx, src) })
+		wg.Go(func() { s.reg.Apply(src) }) //nolint:contextcheck // a change applies for the server's lifetime, not the caller's
 	}
 	wg.Wait()
 	return nil
@@ -120,7 +120,7 @@ func (s *SourceService) Start(ctx context.Context, seed []string, seedGiven bool
 func (s *SourceService) Create(ctx context.Context, in SourceInput) (Source, error) {
 	src, err := s.create(ctx, in)
 	if err == nil {
-		s.reg.Apply(ctx, src)
+		s.reg.Apply(src) //nolint:contextcheck // a change applies for the server's lifetime, not the caller's
 	}
 	return src, err
 }
@@ -187,7 +187,7 @@ func (s *SourceService) Update(ctx context.Context, source id.ID, expected int32
 	if err := s.repo.UpdateSource(ctx, src, expected); err != nil {
 		return Source{}, fmt.Errorf("update source %s: %w", source, err)
 	}
-	s.reg.Apply(ctx, src)
+	s.reg.Apply(src) //nolint:contextcheck // a change applies for the server's lifetime, not the caller's
 	return src, nil
 }
 

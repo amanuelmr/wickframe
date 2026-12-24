@@ -86,7 +86,7 @@ func newSources(t *testing.T, store *sqlite.Store, log *slog.Logger, seed ...str
 	var svc *marketdata.SourceService
 	// The registry syncs catalogues into a store of its own, so the instruments
 	// a test stores stay as it stored them.
-	reg := marketdata.NewRegistry(func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
+	reg := marketdata.NewRegistry(t.Context(), func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
 		newStore(t), nil, bus.New[marketdata.StreamState](), clock.System{}, log)
 	svc = marketdata.NewSourceService(store, keys, apiTypes, reg, clock.System{}, log)
 	if err := svc.Start(t.Context(), seed, false); err != nil {
