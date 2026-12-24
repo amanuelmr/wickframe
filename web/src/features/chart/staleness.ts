@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { SourceState } from '../../realtime/candles';
+
 /** Why a chart may not show the market as it is now. */
-export type Staleness = 'reconnecting' | 'source' | 'stale';
+export type Staleness = 'reconnecting' | 'source' | 'disabled' | 'stale';
 
 /** What each reason is called where it is shown. */
 export const staleLabels: Record<Staleness, string> = {
   reconnecting: 'Reconnecting to the server',
   source: 'Source reconnecting',
+  disabled: 'Source disabled',
   stale: 'No new data',
 };
 
@@ -46,13 +49,14 @@ export function barLength(tf: string): number {
  */
 export function staleness(
   socket: 'connected' | 'reconnecting',
-  source: 'connected' | 'disconnected',
+  source: SourceState,
   newestT: number | undefined,
   after: number,
   now: number,
 ): Staleness | null {
   if (socket === 'reconnecting') return 'reconnecting';
   if (source === 'disconnected') return 'source';
+  if (source === 'disabled') return 'disabled';
   if (newestT !== undefined && now - newestT > after) return 'stale';
   return null;
 }

@@ -19,6 +19,7 @@ describe('staleness', () => {
   it('names the socket first, then the source, then a newest bar that is too old', () => {
     expect(staleness('reconnecting', 'disconnected', t, 120_000, t + 200_000)).toBe('reconnecting');
     expect(staleness('connected', 'disconnected', t, 120_000, t)).toBe('source');
+    expect(staleness('connected', 'disabled', t, 120_000, t)).toBe('disabled');
     expect(staleness('connected', 'connected', t, 120_000, t + 120_001)).toBe('stale');
   });
 

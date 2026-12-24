@@ -12,7 +12,8 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const subscriptions: { opts: SummaryOptions; stopped: boolean; alongside: number }[] = [];
-vi.mock('../../realtime/candles', () => ({
+vi.mock('../../realtime/candles', async (original) => ({
+  sourceState: (await original<typeof import('../../realtime/candles')>()).sourceState,
   sharedConnection: () => ({
     summarise: (opts: SummaryOptions) => {
       const sub = {
@@ -188,6 +189,18 @@ test('a row shows the last price, then its change since the day opened; a stale 
   expect(down.textContent).toBe('−10.00 −10.00%');
   expect(down.className).not.toContain('text-down');
   expect(row('ETHUSDT').className).toContain('text-muted-foreground');
+
+  for (const [state, why] of [
+    ['disabled', 'Source disabled'],
+    ['paused', 'Source reconnecting'], // a state this client does not know
+  ] as const) {
+    act(() =>
+      subscriptions[0]?.opts.onSummary([
+        { instrument: 'binance:BTCUSDT', t: now - 60_000, c: 105, o: 100, state },
+      ]),
+    );
+    expect(row('BTCUSDT').getAttribute('title')).toBe(why);
+  }
 });
 
 test('a price from a stored bar is muted with its last trade until a live bar arrives', async () => {

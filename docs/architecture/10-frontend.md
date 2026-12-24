@@ -152,7 +152,8 @@ flowchart LR
   warning colour with an icon says why the chart may not show the market as it is now,
   with the time of the last update in UTC: the socket is reconnecting ("Reconnecting to
   the server"), the source's stream of the series is (a `status` of `disconnected`,
-  "Source reconnecting"), or the newest bar opened more than two bars ago plus the
+  "Source reconnecting", which a state the client does not know also shows), its source
+  is disabled or deleted (`disabled`, "Source disabled"), or the newest bar opened more than two bars ago plus the
   source's delay from its `freshness` in `/api/v1/sources` ("No new data"; never for
   end-of-day data). The price line is dimmed meanwhile. The chart checks once a second,
   and on every status change, so the status clears by itself. A market without trades

@@ -384,6 +384,8 @@ test('says why its data may be old, dims the price line, and clears by itself', 
 
   act(() => server({ type: 'status', source: 'binance', state: 'disconnected' }));
   expect(status()).toMatch(/^Source reconnecting/);
+  act(() => server({ type: 'status', source: 'binance', state: 'disabled' }));
+  expect(status()).toMatch(/^Source disabled/);
   act(() => server({ type: 'status', source: 'binance', state: 'connected' }));
   act(() => {
     const t = time(5010);

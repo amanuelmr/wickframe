@@ -26,7 +26,7 @@ import {
   type IndicatorPoint,
 } from '../../chart/engine/candle-chart';
 import { decimalsFromTick, formatPrice } from '../../lib/format';
-import { type IndicatorSpec, sharedConnection } from '../../realtime/candles';
+import { type IndicatorSpec, type SourceState, sharedConnection } from '../../realtime/candles';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
@@ -294,7 +294,7 @@ export function LiveChart({
       }, viewSettleMs);
     });
     let socket: 'connected' | 'reconnecting' = 'connected';
-    let source: 'connected' | 'disconnected' = 'connected';
+    let source: SourceState = 'connected';
     let updatedAt = Date.now();
     let why: Staleness | null = null;
     const check = () => {
