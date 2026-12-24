@@ -73,7 +73,7 @@ Theme and colours are preferences, not part of a layout.
 | `webauthn_credentials`, `totp_secrets`, `oidc_links` | per [ADR-0014](../adr/0014-authentication.md) | |
 | `sessions` | the scs store schema (`token`, `data`, `expiry`) | PK `token`; index `expiry` |
 | `api_tokens` | `id`, `user_id`, `name`, `hash bytea`, `scopes text`, `expires_at`, `last_used_at`, `created_at`, `revoked_at` | PK; UNIQUE `hash` |
-| `audit_log` | `id uuid`, `at ms`, `actor_id uuid NULL`, `action text`, `target text`, `ip text`, `user_agent text`, `outcome text`, `detail json` | PK; index `(at)`; **append-only** (no UPDATE or DELETE grants in PostgreSQL; enforced by repository API in SQLite) |
+| `audit_log` | `id uuid`, `at ms`, `actor_id uuid NULL`, `action text`, `target text`, `ip text`, `user_agent text`, `outcome text`, `detail json` (strings only; never a secret) | PK; index `(at)`; **append-only**: the repository has no update or delete, and triggers refuse `UPDATE` and `DELETE` in both dialects, and `TRUNCATE` in PostgreSQL |
 
 ## 2. Candle storage
 

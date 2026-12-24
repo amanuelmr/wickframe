@@ -15,6 +15,75 @@ components:
         - t
         - p
       type: object
+    AuditEntry:
+      additionalProperties: false
+      properties:
+        action:
+          enum:
+            - sign_in
+            - sign_out
+            - setup
+            - password_change
+            - password_reset
+            - user_create
+            - role_change
+            - token_create
+            - token_revoke
+            - source_create
+            - source_update
+            - source_delete
+          type: string
+        actor:
+          description: The user who acted; absent for none, such as a failed sign-in or a command run on the host.
+          format: uuid
+          type: string
+        at:
+          format: date-time
+          type: string
+        detail:
+          additionalProperties:
+            type: string
+          description: "Never a secret: names, roles, scopes and the names of credentials set."
+          type: object
+        id:
+          format: uuid
+          type: string
+        ip:
+          type: string
+        outcome:
+          enum:
+            - success
+            - failure
+          type: string
+        target:
+          description: What it was done to, such as user:<id>, token:<id> or source:<id>.
+          type: string
+        userAgent:
+          type: string
+      required:
+        - id
+        - at
+        - action
+        - target
+        - ip
+        - userAgent
+        - outcome
+        - detail
+      type: object
+    AuditPage:
+      additionalProperties: false
+      properties:
+        items:
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+          type: array
+        nextPageToken:
+          description: Absent on the last page.
+          type: string
+      required:
+        - items
+      type: object
     Bar:
       additionalProperties: false
       properties:
@@ -1430,6 +1499,55 @@ info:
   version: "1"
 openapi: 3.1.0
 paths:
+  /api/v1/audit:
+    get:
+      description: "Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret."
+      operationId: listAudit
+      parameters:
+        - explode: false
+          in: query
+          name: pageSize
+          schema:
+            default: 50
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: From the previous page's nextPageToken.
+          explode: false
+          in: query
+          name: pageToken
+          schema:
+            description: From the previous page's nextPageToken.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Read the audit log
+      tags:
+        - Audit
   /api/v1/candles:
     get:
       description: Returns closed bars, paged backwards in time with nextTo. Bars the store lacks are fetched from the source and kept.

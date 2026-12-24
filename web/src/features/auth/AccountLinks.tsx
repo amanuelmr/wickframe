@@ -13,9 +13,14 @@ export function AccountLinks() {
     <>
       <span className="text-sm text-muted-foreground">{user.username}</span>
       {user.role === 'admin' && (
-        <Link to="/settings/users" className="text-sm underline">
-          Users
-        </Link>
+        <>
+          <Link to="/settings/users" className="text-sm underline">
+            Users
+          </Link>
+          <Link to="/settings/audit" className="text-sm underline">
+            Audit log
+          </Link>
+        </>
       )}
       <Link to="/settings/tokens" className="text-sm underline">
         API tokens

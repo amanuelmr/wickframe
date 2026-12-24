@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -332,6 +333,61 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		}
 		if code != http.StatusTooManyRequests {
 			t.Errorf("sign-in attempt %d in a minute = %d, want 429", identity.LockAfter+12, code)
+		}
+	})
+
+	t.Run("the audit log records security events, never a secret, for admins", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		root := s.setUp(t)
+		_, _ = s.client(t).do(http.MethodPost, "/api/v1/session", map[string]string{"username": "root", "password": "not the password"})
+		ann := addMember(root, "ann")
+		root.must(http.StatusOK, http.MethodPatch, "/api/v1/users/"+ann.ID, map[string]string{"role": "admin"}, nil, "If-Match", `"1"`)
+		var tok struct {
+			Token struct {
+				ID string `json:"id"`
+			} `json:"token"`
+			Secret string `json:"secret"`
+		}
+		root.must(http.StatusCreated, http.MethodPost, "/api/v1/tokens", map[string]any{"name": "CI", "scopes": []string{"read"}}, &tok)
+		root.must(http.StatusNoContent, http.MethodDelete, "/api/v1/tokens/"+tok.Token.ID, nil, nil)
+		root.must(http.StatusNoContent, http.MethodPut, "/api/v1/session/password", map[string]string{"current": adminPassword, "password": adminPassword + "!"}, nil)
+
+		code, body := root.do(http.MethodGet, "/api/v1/audit?pageSize=200", nil, "User-Agent", "audit-test")
+		if code != http.StatusOK {
+			t.Fatalf("GET /api/v1/audit = %d %s", code, body)
+		}
+		for _, secret := range []string{adminPassword, "not the password", "ann password", tok.Secret} {
+			if strings.Contains(body, secret) {
+				t.Errorf("the audit log holds the secret %q", secret)
+			}
+		}
+		var log struct {
+			Items []struct {
+				Action    string `json:"action"`
+				Outcome   string `json:"outcome"`
+				IP        string `json:"ip"`
+				UserAgent string `json:"userAgent"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(body), &log); err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(log.Items))
+		for _, e := range log.Items {
+			got = append(got, e.Action+"/"+e.Outcome)
+			if e.IP != "127.0.0.1" || e.UserAgent == "" {
+				t.Errorf("%s from %q, %q; want the client's address and user agent", e.Action, e.IP, e.UserAgent)
+			}
+		}
+		want := []string{"password_change/success", "token_revoke/success", "token_create/success", "role_change/success", "user_create/success", "sign_in/failure", "setup/success"}
+		if !slices.Equal(got, want) {
+			t.Errorf("audit actions, newest first = %q, want %q", got, want)
+		}
+
+		root.must(http.StatusOK, http.MethodPatch, "/api/v1/users/"+ann.ID, map[string]string{"role": "member"}, nil, "If-Match", `"2"`)
+		member := s.signIn(t, "ann", "ann password")
+		if code, _ := member.do(http.MethodGet, "/api/v1/audit", nil); code != http.StatusForbidden {
+			t.Errorf("a member reading the audit log = %d, want 403", code)
 		}
 	})
 

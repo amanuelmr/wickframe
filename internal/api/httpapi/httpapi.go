@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
@@ -33,6 +34,7 @@ type Services struct {
 	Sources     *marketdata.SourceService
 	Workspace   *workspace.Service
 	Identity    *identity.Service
+	Audit       *audit.Service
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
 	Sessions *scs.SessionManager
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
@@ -55,6 +57,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	api.UseMiddleware(s.authorize(api))
 	registerAuth(api, s)
 	registerTokens(api, s)
+	registerAudit(api, s)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)

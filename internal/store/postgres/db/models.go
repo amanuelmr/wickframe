@@ -20,6 +20,18 @@ type ApiToken struct {
 	RevokedAt  int64
 }
 
+type AuditLog struct {
+	ID        pgtype.UUID
+	At        int64
+	ActorID   pgtype.UUID
+	Action    string
+	Target    string
+	Ip        string
+	UserAgent string
+	Outcome   string
+	Detail    []byte
+}
+
 type Candle struct {
 	InstrumentID int32
 	Tf           int16
