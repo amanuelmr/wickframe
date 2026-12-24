@@ -150,3 +150,10 @@ func TestASecretComesFromAFileAndIsNeverPrinted(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEmptyListOfSourcesIsAccepted(t *testing.T) {
+	c, _, err := config.Load(writeFile(t, "sources: []\n"), nil, nil)
+	if err != nil || c.Sources == nil || len(c.Sources) != 0 {
+		t.Errorf("Load with sources: [] = %q, %v; want an empty list", c.Sources, err)
+	}
+}
