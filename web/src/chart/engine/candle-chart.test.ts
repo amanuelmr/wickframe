@@ -20,20 +20,58 @@ const lwc = vi.hoisted(() => {
     removed: boolean;
     order?: number;
   };
+  // The engine draws each series but the gap band as two, the newest points and then the rest;
+  // series joins them back into what is drawn, with the newest's options.
+  const joined = (raw: Series[]) => {
+    const out: Series[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const newest = raw[i] as Series;
+      if (newest.options.priceScaleId === 'gaps') {
+        out.push(newest);
+        continue;
+      }
+      const rest = raw[++i] as Series;
+      out.push({
+        type: newest.type,
+        pane: newest.pane,
+        get options() {
+          return newest.options;
+        },
+        get data() {
+          const later = new Set(newest.data.map((p) => p.time));
+          return [...rest.data.filter((p) => !later.has(p.time)), ...newest.data];
+        },
+        get order() {
+          return rest.order;
+        },
+        get removed() {
+          return rest.removed;
+        },
+      } as Series);
+    }
+    return out;
+  };
   const state = {
-    series: [] as Series[],
+    raw: [] as Series[],
+    get series() {
+      return joined(state.raw);
+    },
+    set series(raw: Series[]) {
+      state.raw = raw;
+    },
     range: null as { from: number; to: number } | null,
     crosshair: (_: { time?: number }) => {},
   };
   const fakeSeries = (type: string, options: Record<string, unknown>, pane = 0) => {
     const s: Series = { type, options: { ...options }, pane, data: [], removed: false };
-    state.series.push(s);
+    state.raw.push(s);
     return {
       s,
       options: () => s.options,
       setSeriesOrder: (order: number) => {
         s.order = order;
       },
+      seriesOrder: () => s.order ?? state.raw.indexOf(s),
       setData: (data: { time: number }[]) => {
         s.data = [...data];
       },
@@ -42,6 +80,7 @@ const lwc = vi.hoisted(() => {
         if (!historical && point.time < (s.data.at(-1)?.time ?? point.time))
           throw new Error('Cannot update oldest data');
         const i = s.data.findIndex((p) => p.time === point.time);
+        if (historical && i < 0) throw new Error('Cannot update non-existing data point');
         if (i < 0) s.data.push(point);
         else s.data[i] = point;
       },
@@ -232,13 +271,54 @@ describe('chart types and volume', () => {
       { time: 180, value: 12 },
     ]);
     expect(area?.options.priceFormat).toMatchObject({ type: 'custom', minMove: 0.5 });
-    expect(area?.order).toBe(1);
+    expect(area?.order).toBe(2);
     expect(lwc.state.range).toEqual({ from: 0.5, to: 1.5 });
     expect(chart.bars()).toHaveLength(3);
 
     chart.setType('bars');
     expect(shown('Bar')[0]?.data).toHaveLength(3);
     expect(shown('Bar')[0]?.data[2]).toEqual({ time: 180, open: 9, high: 12, low: 9, close: 12 });
+  });
+
+  it('draws live updates in a series of their own, which the rest takes over every 100 bars', () => {
+    const chart = createCandleChart(document.createElement('div'), [], {
+      type: 'line',
+      volume: true,
+    });
+    chart.setData([bar(1, 10, 11), bar(2, 11, 9)]);
+    const [newest, rest] = lwc.state.raw.filter((s) => s.type === 'Line');
+    const volume = lwc.state.raw.filter((s) => s.options.priceScaleId === 'volume');
+
+    chart.update(bar(2, 11, 12));
+    chart.update(bar(3, 12, 13));
+    expect(rest?.data).toEqual([{ time: 60, value: 11 }]);
+    expect(newest?.data).toEqual([
+      { time: 60, value: 11 },
+      { time: 120, value: 12 },
+      { time: 180, value: 13 },
+    ]);
+    expect(volume[0]?.data.map((p) => p.time)).toEqual([120, 180]);
+
+    chart.update(bar(1, 10, 8), true);
+    chart.update(bar(2, 11, 14), true);
+    expect(rest?.data).toEqual([{ time: 60, value: 8 }]);
+    expect(newest?.data.slice(0, 2)).toEqual([
+      { time: 60, value: 8 },
+      { time: 120, value: 14 },
+    ]);
+    expect(() => chart.update(bar(0, 10, 9), true)).toThrow();
+    expect(rest?.options).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+    expect(newest?.options).not.toHaveProperty('lastValueVisible');
+
+    for (let i = 4; i <= 101; i++) chart.update(bar(i, 13, 13));
+    expect(rest?.data).toHaveLength(1);
+    chart.update(bar(102, 13, 14));
+    expect(rest?.data).toHaveLength(101);
+    expect(rest?.data[1]).toEqual({ time: 120, value: 14 });
+    expect(newest?.data).toEqual([
+      { time: 101 * 60, value: 13 },
+      { time: 102 * 60, value: 14 },
+    ]);
   });
 
   it('dims the price line while stale, in any type, until it is not', () => {

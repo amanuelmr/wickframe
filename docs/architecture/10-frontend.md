@@ -319,7 +319,10 @@ flowchart LR
 
 Techniques: route-level code splitting; lazy-loaded heavy features (alert
 editor, settings); series buffers in typed arrays (`Float64Array`) for large
-histories; `requestAnimationFrame` batching.
+histories; `requestAnimationFrame` batching. Each series is drawn as two
+Lightweight Charts series, its newest 100 bars and the rest, as the library
+rebuilds every point of a series on each update; live updates then rebuild at
+most 100 points, and the rest once every 100 bars ([perf.md](../perf.md)).
 
 ## 8. Security (client side)
 

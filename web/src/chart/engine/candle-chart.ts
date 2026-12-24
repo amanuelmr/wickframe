@@ -7,16 +7,19 @@ import {
   ColorType,
   createChart,
   HistogramSeries,
+  type IChartApi,
   type IPriceLine,
   type IPrimitivePaneRenderer,
   type IPrimitivePaneView,
-  type ISeriesApi,
   type ISeriesPrimitive,
   LineSeries,
   type Logical,
   type PriceFormat,
   type PrimitiveHoveredItem,
   type SeriesAttachedParameter,
+  type SeriesDataItemTypeMap,
+  type SeriesDefinition,
+  type SeriesPartialOptionsMap,
   type SeriesType,
   type Time,
   type UTCTimestamp,
@@ -294,6 +297,84 @@ export const liveMark = 'wickframe:live';
 // frame requested after it runs once the bars are drawn.
 const markFrame = (name: string) => requestAnimationFrame(() => performance.mark(name));
 
+type Split = ReturnType<typeof addSplit>;
+
+// Bars the newest series holds before the rest takes them over.
+const newestMax = 100;
+
+/**
+ * Adds a series drawn as two: its newest points, up to newestMax, in a series of
+ * their own, and the rest. Lightweight Charts rebuilds every point of a series on
+ * each update, 20,000 at the bar cap, so live updates stay cheap and the rest
+ * changes once every newestMax bars. A joined series, a line, starts its newest
+ * points at the last of the rest, to draw the segment between them.
+ */
+function addSplit<T extends SeriesType>(
+  chart: IChartApi,
+  def: SeriesDefinition<T>,
+  options: SeriesPartialOptionsMap[T],
+  pane = 0,
+  joined = false,
+) {
+  type Point = SeriesDataItemTypeMap[T];
+  // Added first, as the library stacks a price scale's labels around its first series'
+  // label, and drawn last, over the rest, as its price line is.
+  const newest = chart.addSeries(def, options, pane);
+  const rest = chart.addSeries(
+    def,
+    { ...options, lastValueVisible: false, priceLineVisible: false },
+    pane,
+  );
+  rest.setSeriesOrder(newest.seriesOrder());
+  // Every point; rest draws those before split, newest those from start().
+  let all: Point[] = [];
+  let split = 0;
+  const start = () => Math.max(0, split - (joined ? 1 : 0));
+  const draw = () => {
+    split = Math.max(0, all.length - 1);
+    rest.setData(all.slice(0, split));
+    newest.setData(all.slice(start()));
+  };
+  return {
+    setData: (data: readonly Point[]) => {
+      all = [...data];
+      draw();
+    },
+    update: (point: Point, historical?: boolean) => {
+      const last = all.at(-1);
+      if (last === undefined || point.time > last.time) {
+        all.push(point);
+        if (all.length - split > newestMax) draw();
+        else newest.update(point);
+        return;
+      }
+      const i = all.findLastIndex((p) => p.time === point.time);
+      // The library refuses a time it does not have, as it did before the split.
+      if (i < 0) return rest.update(point, historical);
+      all[i] = point;
+      if (i < split) rest.update(point, historical);
+      if (i >= start()) newest.update(point, historical);
+    },
+    applyOptions: (o: SeriesPartialOptionsMap[T]) => {
+      rest.applyOptions(o);
+      newest.applyOptions(o);
+    },
+    options: () => newest.options(),
+    setSeriesOrder: (order: number) => {
+      rest.setSeriesOrder(order);
+      newest.setSeriesOrder(order + 1);
+    },
+    remove: () => {
+      chart.removeSeries(rest);
+      chart.removeSeries(newest);
+    },
+    priceScale: () => rest.priceScale(),
+    createPriceLine: rest.createPriceLine.bind(rest),
+    priceToCoordinate: (p: number) => rest.priceToCoordinate(p),
+    coordinateToPrice: (y: number) => rest.coordinateToPrice(y),
+  };
+}
+
 export function createCandleChart(
   el: HTMLElement,
   indicators: IndicatorLines[] = [],
@@ -309,7 +390,7 @@ export function createCandleChart(
     hoveredSeriesOnTop: false,
   });
   // Under the price, on a scale of its own in the bottom fifth of the pane.
-  const volume = chart.addSeries(HistogramSeries, {
+  const volume = addSplit(chart, HistogramSeries, {
     priceScaleId: 'volume',
     priceFormat: { type: 'volume' },
     lastValueVisible: false,
@@ -336,12 +417,12 @@ export function createCandleChart(
       lineWidth: 2 as const,
     },
   });
-  const addPrice = (): ISeriesApi<SeriesType> => {
+  const addPrice = (): Split => {
     const styles = priceStyles();
-    if (type === 'bars') return chart.addSeries(BarSeries, styles.bars);
-    if (type === 'line') return chart.addSeries(LineSeries, styles.line);
-    if (type === 'area') return chart.addSeries(AreaSeries, styles.area);
-    return chart.addSeries(CandlestickSeries, styles.candles);
+    if (type === 'bars') return addSplit(chart, BarSeries, styles.bars);
+    if (type === 'line') return addSplit(chart, LineSeries, styles.line, 0, true);
+    if (type === 'area') return addSplit(chart, AreaSeries, styles.area, 0, true);
+    return addSplit(chart, CandlestickSeries, styles.candles);
   };
   let stale = false;
   // The muted text colour while stale; otherwise the newest bar's, the library's default.
@@ -358,7 +439,7 @@ export function createCandleChart(
   const levels: IPriceLine[] = [];
   const lines = new Map<
     string,
-    { output: string; kind: OutputKind; shift: number; series: ISeriesApi<'Line' | 'Histogram'> }[]
+    { output: string; kind: OutputKind; shift: number; series: Split }[]
   >();
   // Each indicator's place in the palette.
   const hues = new Map<string, number>();
@@ -419,14 +500,16 @@ export function createCandleChart(
           }),
         }),
       };
-      const series =
+      const series: Split =
         kind === 'histogram' || kind === 'volume'
-          ? chart.addSeries(
+          ? addSplit(
+              chart,
               HistogramSeries,
               { ...common, ...(kind === 'volume' && { priceFormat: { type: 'volume' as const } }) },
               pane,
             )
-          : chart.addSeries(
+          : addSplit(
+              chart,
               LineSeries,
               {
                 ...common,
@@ -440,6 +523,7 @@ export function createCandleChart(
                 }),
               },
               pane,
+              true,
             );
       return { output, kind, shift: ind.shifts?.[output] ?? 0, series };
     });
@@ -686,11 +770,11 @@ export function createCandleChart(
     },
     setType: (next) => {
       if (next === type) return;
-      chart.removeSeries(series);
+      series.remove();
       type = next;
       series = addPrice();
-      // Above the volume, below the indicators, as when the chart was made.
-      series.setSeriesOrder(1);
+      // Above the volume's two series, below the indicators, as when the chart was made.
+      series.setSeriesOrder(2);
       if (priceFormat) series.applyOptions({ priceFormat });
       dimPriceLine();
       showVolume(volume.options().visible);
