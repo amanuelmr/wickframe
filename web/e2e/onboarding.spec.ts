@@ -4,7 +4,8 @@ import { expect, liveMark, mark, percentile, report, test } from './fixtures';
 
 // NFR-UX-01 on the offline fake source, as no test reaches an exchange. The
 // real default, Binance with no flags, was checked live (docs/perf.md).
-const ceilingMs = process.env.CI ? 15_000 : 5_000;
+// Of the 5 minutes, the time the server and the browser take.
+const ceilingMs = 5_000;
 
 test('a new user gets a live chart with no configuration file', async ({ page, server }) => {
   const candles: number[] = [];
