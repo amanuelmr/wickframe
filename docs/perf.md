@@ -19,24 +19,25 @@ a stand-in for that hardware as well as on a fast machine:
 
 CI's `e2e` job runs the browser checks unthrottled on shared, GPU-less runners
 and asserts the budgets themselves, as it measured well within them, except
-for a 45 fps floor on pan and zoom, where it measured 57 fps: too close to 55 to
-assert on shared machines.
+for a 45 fps floor on pan and zoom, where it measured 54–57 fps: too close to 55
+to assert on shared machines.
 
 ## Numbers
 
 Development machine: Apple M4 (10 cores), 24 GB, macOS 27.0, Google Chrome
 159.0.8154.113, headless. CI: GitHub's ubuntu-latest runner, Playwright's
 Chromium; the reference stand-in is the `perf` job's container on that runner.
-Measured on 2026-12-24 at commit 7a1a1f2 (CI run 51606189170).
+Measured on 2026-12-24 at commit 7a1a1f2; the CI and reference stand-in ranges
+span CI runs 51606189170 and 51607652927.
 
 | Budget | Measure | M4 | Reference stand-in | CI (ubuntu-latest) | Asserted |
 |---|---|---|---|---|---|
-| NFR-PERF-07: 5,000 bars ≤ 50 ms p95 | History path, SQLite | p95 5.0 ms | p95 19.0 ms (2 vCPU, 4 GB) | — | 50 ms, not under `-race` |
+| NFR-PERF-07: 5,000 bars ≤ 50 ms p95 | History path, SQLite | p95 5.0 ms | p95 19.0–22.9 ms (2 vCPU, 4 GB) | — | 50 ms, not under `-race` |
 | | History path, PostgreSQL 16 / 18 | — | — | p95 6.0 / 4.4 ms | 50 ms |
 | NFR-PERF-03: ≤ 100 ms p95 added | Hub to WebSocket frame read | p95 38 µs | p95 43 µs (2 vCPU, 4 GB) | — | 100 ms |
-| | Candle frame to drawn, in the browser | p50 6–15 ms | — | p50 15 ms | reported only |
-| NFR-PERF-01: first candle paint ≤ 1.0 s p95 | 5,000 stored bars, 3 indicators, 10 loads | p95 213 ms | p95 707 ms (4× throttle) | p95 241 ms | 1.0 s |
-| NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | **45–49 fps (4× throttle): misses** | 57.0 fps | 55 fps (45 fps on CI) |
+| | Candle frame to drawn, in the browser | p50 6–15 ms | — | p50 13–15 ms | reported only |
+| NFR-PERF-01: first candle paint ≤ 1.0 s p95 | 5,000 stored bars, 3 indicators, 10 loads | p95 213 ms | p95 707 ms (4× throttle) | p95 241–346 ms | 1.0 s |
+| NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | **45–49 fps (4× throttle): misses** | 54.4–57.0 fps | 55 fps (45 fps on CI) |
 | NFR-UX-01: live chart ≤ 5 min | Process start to first candle paint, fake source | 1.3 s | — | 1.3 s | 5 s |
 
 NFR-PERF-02 misses its budget on the 4× throttled run: pan and zoom over 20,000

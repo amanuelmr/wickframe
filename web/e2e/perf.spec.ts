@@ -131,7 +131,7 @@ test.describe('NFR-PERF-02', () => {
         'NFR-PERF-02',
         `CPU ${rate}x: ${loaded} bars loaded, ${gaps.length} frames: ${fps.toFixed(1)} fps, p95 frame ${percentile(gaps, 95).toFixed(1)} ms`,
       );
-      // CI's GPU-less runners measured 57 fps, too close to 55 to assert on shared machines.
+      // CI's GPU-less runners measured 54–57 fps, too close to 55 to assert on shared machines.
       expect(fps).toBeGreaterThanOrEqual(ci ? 45 : 55);
     });
   }
