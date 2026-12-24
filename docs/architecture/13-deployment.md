@@ -74,7 +74,7 @@ database:
     dsn: ""                 # or WICKFRAME_DATABASE_POSTGRES_DSN_FILE
 dataDir: ""                 # default per OS: $XDG_DATA_HOME/wickframe (~/.local/share/wickframe),
                             # ~/Library/Application Support/Wickframe, %LocalAppData%\Wickframe
-sources: ["fake"]           # connectors stored as data sources on the first start (§2.3)
+sources: ["binance"]        # connectors stored as data sources on the first start (§2.3)
 security:
   secretKey: ""             # base64; or secretKeyFile. One is required in server mode (11 §5)
   secretKeyFile: ""
@@ -100,10 +100,19 @@ docs` emits Markdown from the schema).
 
 Data sources are stored in the database (`data_sources`) and configured in the app
 or through `/api/v1/sources`; enabling, disabling or changing one needs no restart.
-`--sources` (default `fake`) only seeds them: on a start with no data sources
+`--sources` (default `binance`, which needs no account, so a new install opens
+on a live chart without a config file; NFR-UX-01) only seeds them: on a start with no data sources
 stored, one is stored per listed connector, with the connector's ID as its slug.
 On any later start the stored sources are the configuration, and a `--sources`
-given on the command line is ignored with a warning.
+given on the command line is ignored with a warning. Use `--sources fake` for
+the offline demo market, and another source where Binance is not available (it
+blocks some countries, the US among them).
+
+If Binance cannot be reached on the first start, the server still starts, and
+Settings → Sources lists it with the catalogue error; it is still shown as
+connected. Its catalogue is fetched again on the daily refresh, or at once when the
+source is turned off and on. Until then it has no instruments, so the first layout
+and watchlist fall back to `fake:DEMO`, which shows no data.
 
 Their credentials are encrypted with the master key (11-security §5), read from
 `security.secretKey` (`WICKFRAME_SECURITY_SECRET_KEY`, base64) or the file named by

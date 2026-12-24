@@ -267,7 +267,7 @@ func TestPublisherDropsInvalidUpdatesWithAWarning(t *testing.T) {
 // keys set, by key name.
 func options(t *testing.T, dir string, set map[string]any) Options {
 	t.Helper()
-	all := map[string]any{"dataDir": dir}
+	all := map[string]any{"dataDir": dir, "sources": []string{"fake"}} // no test reaches the network
 	maps.Copy(all, set)
 	c, _, err := config.Load("", nil, all)
 	if err != nil {

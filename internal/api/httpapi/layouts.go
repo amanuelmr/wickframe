@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/amanuelmr/wickframe/internal/identity"
-	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -304,20 +302,8 @@ func toLayout(l workspace.Layout) (layout, error) {
 	return out, json.Unmarshal(l.Doc, &out.Doc)
 }
 
-// firstInstrument picks what an owner's first layout opens: the demo market
-// when the fake source is on, or else the first instrument of the first source.
+// firstInstrument picks what an owner's first layout opens: the first item of
+// their first watchlist.
 func firstInstrument(s Services) func(context.Context) string {
-	return func(ctx context.Context) string {
-		running := s.Sources.Running()
-		if slices.Contains(running, "fake") {
-			return "fake:DEMO"
-		}
-		for _, slug := range running {
-			ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Limit: 1})
-			if err == nil && len(ins) > 0 {
-				return ins[0].Key()
-			}
-		}
-		return "fake:DEMO"
-	}
+	return func(ctx context.Context) string { return firstItems(s)(ctx)[0] }
 }

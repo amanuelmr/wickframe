@@ -109,7 +109,7 @@ var keys = []key{
 	{name: "database.migrate", def: true},
 	{name: "database.sqlite.path", def: ""},
 	{name: "database.postgres.dsn", def: "", secret: true, file: true},
-	{name: "sources", def: []string{"fake"}, flag: "sources"},
+	{name: "sources", def: []string{"binance"}, flag: "sources"},
 	{name: "security.secretKey", def: "", secret: true},
 	{name: "security.secretKeyFile", def: ""},
 	{name: "log.level", def: "info"},
