@@ -59,7 +59,7 @@ func TestDrawings(t *testing.T, newStore func(t *testing.T) workspace.Repository
 		}
 	}
 
-	t.Run("round trips every field and lists by z, per owner and instrument", func(t *testing.T) {
+	t.Run("round trips every field and lists by z, per owner and instrument, or every instrument", func(t *testing.T) {
 		repo := newRepo(t)
 		top, bottom, other, theirs := drawing(btc, 2), drawing(btc, 1), drawing(eth, 0), drawing(btc, 0)
 		top.Tool, top.Anchors = workspace.FibRetracement, []workspace.Anchor{{T: -1, P: 1e-8}, {T: math.MaxInt64, P: math.MaxFloat64}}
@@ -74,6 +74,7 @@ func TestDrawings(t *testing.T, newStore func(t *testing.T) workspace.Repository
 		check(t, repo, owner, btc, bottom, top)
 		check(t, repo, owner, eth, other)
 		check(t, repo, stranger, btc, theirs)
+		check(t, repo, owner, "", bottom, top, other)
 	})
 
 	t.Run("updates and deletes only the version stored", func(t *testing.T) {

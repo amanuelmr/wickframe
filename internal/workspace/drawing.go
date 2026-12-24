@@ -102,7 +102,8 @@ type Change struct {
 // DrawingRepository stores drawings.
 type DrawingRepository interface {
 	// Drawings returns the drawings of an owner's layout on an instrument, by
-	// z then ID.
+	// z then ID, or on every instrument, by instrument first, when instrument
+	// is empty.
 	Drawings(ctx context.Context, owner, layout id.ID, instrument string) ([]Drawing, error)
 	// ApplyDrawings makes every change to a layout's drawings or none: it
 	// returns ErrNotFound if the layout is not the owner's, or

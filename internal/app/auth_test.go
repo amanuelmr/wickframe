@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/identity"
@@ -157,10 +158,11 @@ func (s server) signIn(t *testing.T, username, password string) *client {
 	return c
 }
 
-// addMember has admin add a member and returns them.
-func addMember(admin *client, username string) apiUser {
+// addAnn has admin add the member ann, whose password is "ann password", and
+// returns her.
+func addAnn(admin *client) apiUser {
 	var u apiUser
-	admin.must(http.StatusCreated, http.MethodPost, "/api/v1/users", map[string]string{"username": username, "password": username + " password", "role": "member"}, &u)
+	admin.must(http.StatusCreated, http.MethodPost, "/api/v1/users", map[string]string{"username": "ann", "password": "ann password", "role": "member"}, &u)
 	return u
 }
 
@@ -253,7 +255,7 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 	t.Run("one user cannot reach another's layouts, drawings or watchlists", func(t *testing.T) {
 		s := startServer(t, settings(t))
 		admin := s.setUp(t)
-		addMember(admin, "ann")
+		addAnn(admin)
 		ann := s.signIn(t, "ann", "ann password")
 
 		var layouts struct {
@@ -340,7 +342,7 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		s := startServer(t, settings(t))
 		root := s.setUp(t)
 		_, _ = s.client(t).do(http.MethodPost, "/api/v1/session", map[string]string{"username": "root", "password": "not the password"})
-		ann := addMember(root, "ann")
+		ann := addAnn(root)
 		root.must(http.StatusOK, http.MethodPatch, "/api/v1/users/"+ann.ID, map[string]string{"role": "admin"}, nil, "If-Match", `"1"`)
 		var tok struct {
 			Token struct {
@@ -391,6 +393,86 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		}
 	})
 
+	t.Run("an export imports into another account and back unchanged", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		root := s.setUp(t)
+		addAnn(root)
+		ann := s.signIn(t, "ann", "ann password")
+		const lid = "019b4a6e-0000-7000-8000-0000000000a1"
+		root.must(http.StatusCreated, http.MethodPost, "/api/v1/layouts", map[string]any{
+			"id": lid, "name": "Swing",
+			"doc": map[string]any{"panes": []any{map[string]any{
+				"instrument": "fake:DEMO", "tf": "1h", "type": "line", "volume": true,
+				"indicators": []any{map[string]any{"id": "sma", "params": map[string]any{"length": 20}}},
+			}}},
+		}, nil)
+		for i, instrument := range []string{"fake:DEMO", "binance:BTCUSDT"} {
+			root.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", map[string]any{
+				"layout": lid, "instrument": instrument,
+				"upserts": []any{map[string]any{
+					"id": "019b4a6e-0000-7000-8000-0000000000d" + strconv.Itoa(i), "tool": "text",
+					"anchors": []any{map[string]any{"t": 1_767_225_600_000, "p": 1.5}}, "text": "note " + strconv.Itoa(i),
+					"style": map[string]any{"color": "series-2", "width": 1, "dash": true}, "v": 1, "z": int32(i), "locked": true, "hidden": false, "version": 0,
+				}},
+			}, nil)
+		}
+		root.must(http.StatusCreated, http.MethodPost, "/api/v1/watchlists", map[string]any{
+			"id": "019b4a6e-0000-7000-8000-0000000000b1", "name": "Majors",
+			"sections": []any{map[string]any{"name": "", "items": []string{"fake:DEMO"}}, map[string]any{"name": "Crypto", "items": []string{"binance:BTCUSDT"}}},
+		}, nil)
+
+		code, exported := root.do(http.MethodGet, "/api/v1/export", nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET /api/v1/export = %d %s", code, exported)
+		}
+		var archive map[string]any
+		if err := json.Unmarshal([]byte(exported), &archive); err != nil {
+			t.Fatal(err)
+		}
+		if archive["format"] != "wickframe-export" || archive["version"] != float64(1) {
+			t.Errorf("archive format %v, version %v", archive["format"], archive["version"])
+		}
+		var counts struct {
+			Layouts    int `json:"layouts"`
+			Watchlists int `json:"watchlists"`
+		}
+		ann.must(http.StatusOK, http.MethodPost, "/api/v1/import", archive, &counts)
+		if counts.Layouts != 1 || counts.Watchlists != 1 {
+			t.Errorf("imported %+v, want the one layout and one watchlist", counts)
+		}
+		var again map[string]any
+		ann.must(http.StatusOK, http.MethodGet, "/api/v1/export", nil, &again)
+		for _, a := range []map[string]any{archive, again} {
+			delete(a, "exportedAt")
+			for _, l := range a["layouts"].([]any) { //nolint:forcetypeassert // the archive's schema
+				l.(map[string]any)["default"] = false //nolint:forcetypeassert // the archive's schema
+			}
+		}
+		if diff := cmp.Diff(archive, again); diff != "" {
+			t.Errorf("ann's export differs from the one she imported (-root +ann):\n%s", diff)
+		}
+
+		root.must(http.StatusOK, http.MethodPost, "/api/v1/import", archive, nil)
+		var names struct {
+			Items []struct {
+				Name string `json:"name"`
+			} `json:"items"`
+		}
+		root.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, &names)
+		if got := names.Items; len(got) != 2 || got[0].Name != "Swing" || got[1].Name != "Swing (2)" {
+			t.Errorf("root's layouts after importing their own export = %+v, want Swing and Swing (2)", got)
+		}
+
+		archive["version"] = 2
+		if code, body := ann.do(http.MethodPost, "/api/v1/import", archive); code != http.StatusUnprocessableEntity || !strings.Contains(body, "newer") {
+			t.Errorf("a newer archive = %d %s, want 422", code, body)
+		}
+		archive["version"], archive["format"] = 1, "something-else"
+		if code, _ := ann.do(http.MethodPost, "/api/v1/import", archive); code != http.StatusUnprocessableEntity {
+			t.Errorf("another format = %d, want 422", code)
+		}
+	})
+
 	t.Run("signing out, a new password and a new role end sessions at once", func(t *testing.T) {
 		s := startServer(t, settings(t))
 		s.setUp(t)
@@ -401,7 +483,7 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		}
 		one.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, nil)
 
-		ann := addMember(one, "ann")
+		ann := addAnn(one)
 		annc := s.signIn(t, "ann", "ann password")
 		one.must(http.StatusOK, http.MethodPatch, "/api/v1/users/"+ann.ID, map[string]string{"role": "admin"}, nil, "If-Match", `"1"`)
 		if code, _ := annc.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {

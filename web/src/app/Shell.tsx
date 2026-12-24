@@ -16,6 +16,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link to="/settings/sources" className="text-sm underline">
             Data sources
           </Link>
+          <Link to="/settings/data" className="text-sm underline">
+            Export and import
+          </Link>
           <AccountLinks />
         </nav>
       </header>
