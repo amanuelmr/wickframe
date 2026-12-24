@@ -226,3 +226,30 @@ func TestNotAvailableValuesRoundTripAsNull(t *testing.T) {
 		t.Errorf("Unmarshal = %+v, %v", v, err)
 	}
 }
+
+func TestATickWithAnOperandUnavailableChangesNothing(t *testing.T) {
+	for _, p := range []Policy{OncePerBar, EveryTime} {
+		st, _ := Step(above70, p, 10_000, State{}, tick(0, 69, 0))
+		after, r := Step(above70, p, 10_000, st, Update{T: 0, Now: 1, Values: Values{A: 69.5, B: NA, Upper: NA, Ref: NA}, Unavailable: true})
+		want, _ := json.Marshal(st)
+		got, _ := json.Marshal(after)
+		if !r.Ignored || string(got) != string(want) {
+			t.Errorf("%s: result %+v, state %s; want it ignored, state still %s", p, r, got, want)
+		}
+	}
+}
+
+func TestLateBarsReArmEveryTimeByBarTime(t *testing.T) {
+	var st State
+	var fired []int64
+	for i, a := range []float64{71, 69, 71} { // a minute apart, evaluated in the same instant
+		var r Result
+		st, r = Step(Condition{Op: GreaterThan}, EveryTime, 10_000, st, Update{T: int64(i) * bar, Closed: true, Now: 5, Values: vs(a), Late: true})
+		if r.Fire {
+			fired = append(fired, int64(i)*bar)
+		}
+	}
+	if !slices.Equal(fired, []int64{0, 2 * bar}) {
+		t.Errorf("fired on bars %v, want 0 and %d: each a minute past a 10 s re-arm", fired, 2*bar)
+	}
+}
