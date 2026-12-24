@@ -134,7 +134,10 @@ function Row({
         const uses = (err.problem.errors ?? []).map(
           (e) => `the ${e.location?.slice(0, -1)} “${e.value}”`,
         );
-        setInUse(`${uses.join(', ')} use${uses.length === 1 ? 's' : ''} it`);
+        const who = new Intl.ListFormat('en', { type: 'conjunction' }).format(uses);
+        setInUse(
+          `${who[0]?.toUpperCase()}${who.slice(1)} use${uses.length === 1 ? 's' : ''} “${s.name}” and will show it as not configured. Delete it anyway?`,
+        );
       } else await run(() => Promise.reject(err));
     }
   };
@@ -186,13 +189,29 @@ function Row({
         </td>
         <td className="max-w-xs break-words text-muted-foreground">{s.status.lastError}</td>
         <td className="whitespace-nowrap text-right">
-          {mode === 'delete' ? (
-            <span className="flex items-center justify-end gap-2">
-              <span>
-                {inUse
-                  ? `Delete “${s.name}”, which ${inUse}?`
-                  : `Delete “${s.name}”? Its candles stay.`}
-              </span>
+          <span className="flex justify-end gap-2">
+            <button type="button" aria-label={`Test ${s.name}`} onClick={() => void runTest()}>
+              Test
+            </button>
+            <button
+              type="button"
+              aria-label={`Edit ${s.name}`}
+              disabled={!connector}
+              onClick={() => setMode('edit')}
+            >
+              Edit
+            </button>
+            <button type="button" aria-label={`Delete ${s.name}`} onClick={() => setMode('delete')}>
+              Delete
+            </button>
+          </span>
+        </td>
+      </tr>
+      {mode === 'delete' && (
+        <tr>
+          <td colSpan={7} className="pb-2">
+            <span className="flex items-center gap-2">
+              <span>{inUse || `Delete “${s.name}”? Its candles stay.`}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -206,30 +225,9 @@ function Row({
                 {inUse ? 'Delete anyway' : 'Delete'}
               </button>
             </span>
-          ) : (
-            <span className="flex justify-end gap-2">
-              <button type="button" aria-label={`Test ${s.name}`} onClick={() => void runTest()}>
-                Test
-              </button>
-              <button
-                type="button"
-                aria-label={`Edit ${s.name}`}
-                disabled={!connector}
-                onClick={() => setMode('edit')}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${s.name}`}
-                onClick={() => setMode('delete')}
-              >
-                Delete
-              </button>
-            </span>
-          )}
-        </td>
-      </tr>
+          </td>
+        </tr>
+      )}
       <tr>
         <td colSpan={7} role="status" className={test ? 'pb-2' : 'p-0'}>
           {test}

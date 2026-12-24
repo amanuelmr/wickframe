@@ -194,12 +194,14 @@ test('delete asks first, and again with what uses a source in use', async () => 
   const row = await screenWithSources();
   fireEvent.click(row.getByRole('button', { name: 'Delete Mine' }));
   expect(requests).toHaveLength(0);
-  expect(row.getByText('Delete “Mine”? Its candles stay.')).toBeDefined();
-  fireEvent.click(row.getByRole('button', { name: 'Delete' }));
+  expect(screen.getByText('Delete “Mine”? Its candles stay.')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   expect(
-    await row.findByText('Delete “Mine”, which the watchlist “Crypto”, the layout “Main” use it?'),
+    await screen.findByText(
+      'The watchlist “Crypto” and the layout “Main” use “Mine” and will show it as not configured. Delete it anyway?',
+    ),
   ).toBeDefined();
-  fireEvent.click(row.getByRole('button', { name: 'Delete anyway' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete anyway' }));
   await waitFor(() =>
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
       'DELETE /api/v1/sources/s1',
