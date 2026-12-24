@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chartTheme, createCandleChart, type OutputKind, type Readout } from './candle-chart';
+import {
+  chartTheme,
+  createCandleChart,
+  firstPaintMark,
+  liveMark,
+  type OutputKind,
+  type Readout,
+} from './candle-chart';
 
 // Lightweight Charts draws on a canvas, which jsdom lacks; this records what the engine asks of it.
 const lwc = vi.hoisted(() => {
@@ -119,6 +126,28 @@ describe('chartTheme', () => {
 describe('createCandleChart', () => {
   afterEach(() => {
     lwc.state.series = [];
+  });
+
+  it('marks the frame that draws the first bars once, and only the latest live update', () => {
+    const frame = globalThis.requestAnimationFrame;
+    vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => {
+      draw(0);
+      return 0;
+    });
+    performance.clearMarks();
+    const marks = (name: string) => performance.getEntriesByName(name, 'mark').length;
+    const bar = (t: number) => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 3, rev: 0 });
+    const chart = createCandleChart(document.createElement('div'));
+
+    chart.setData([]);
+    expect(marks(firstPaintMark)).toBe(0);
+    chart.setData([bar(60_000)]);
+    chart.setData([bar(60_000), bar(120_000)]);
+    expect(marks(firstPaintMark)).toBe(1);
+    chart.update(bar(180_000));
+    chart.update(bar(180_000));
+    expect([marks(firstPaintMark), marks(liveMark)]).toEqual([1, 1]);
+    vi.stubGlobal('requestAnimationFrame', frame);
   });
 
   it('draws each indicator in one colour of its own, a channel with thinner bands', () => {
