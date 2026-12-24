@@ -47,6 +47,7 @@ func builtins() *Registry {
 	r.register(ichimokuDescriptor, newIchimoku)
 	r.register(volumeDescriptor, newVolume)
 	r.register(mfiDescriptor, newMFI)
+	r.register(vwapDescriptor, newVWAP)
 	return r
 }
 

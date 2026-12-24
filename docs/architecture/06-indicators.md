@@ -54,7 +54,7 @@ An `Output` is a fixed-size array of `float64` values (`MaxOutputs`, 5), one per
 declared output (for example MACD has `macd`, `signal`, `histogram`). The slots
 past the declared outputs are `NaN`. **Invalid values are `NaN`
 internally** and are serialised as JSON `null`. They occur during warm-up and when
-an output is undefined (for example Parabolic SAR at a reversal).
+an output is undefined (for example VWAP before any volume has traded in its period).
 
 ### 2.3 Descriptor (registry metadata)
 
@@ -92,7 +92,13 @@ a range gives the range the same values as one from the first bar, within the
 reference tolerance (§6), which a test checks for every built-in on every
 dataset. Each formula page states the indicator's rule.
 
-Parabolic SAR has no closed-form settle period; its formula page states the measured bound.
+An **anchored** indicator (VWAP, anchored OBV) starts over at the open of each
+anchor period, such as a session, and its descriptor gives the period that
+holds a bar (`anchor(params)`). Its values depend on every bar of their period
+and on none before it, so its settle period is 0 counted from the period's
+first bar, and the cache computes a range from that bar (§4) instead of a
+fixed number of bars before it. Parabolic SAR has no closed-form settle
+period; its formula page states the measured bound.
 
 ## 3. Built-in indicator set (M1)
 
@@ -115,7 +121,7 @@ This covers FR-IND-01's list plus common extras.
 | RSI with no price change | 50, the neutral value (matches TA-Lib since 0.8; earlier versions gave 0). |
 | Window sums | Compensated (Neumaier) running sums, so a large value that leaves the window leaves no rounding error behind. TA-Lib's plain running sums can drift, so their fixtures are computed per window. |
 | Standard deviation (Bollinger) | **Population** standard deviation (matches TA-Lib and most charting platforms). |
-| VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. |
+| VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. On a daily or longer chart each bar is its own session. |
 | MFI with no money flow | 50, the neutral value, as for RSI. TA-Lib gives 0 whenever a window's flow is under 1. |
 | Displaced outputs (Ichimoku) | Computed at their bar; the chart draws the spans `displacement − 1` bars ahead and the lagging line as many behind, counting bars, so a gap does not change the distance. |
 | Source price | `close` by default; `hl2`, `hlc3`, `ohlc4` are available. |
@@ -139,8 +145,9 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
   their input bars: at least the last 5,000, and up to 1,000 more so that the
   ring always starts at a snapshot. A new series loads its newest bars
   cache-first, plus `warmUp + settle` bars before them. Ring bars within
-  `warmUp + settle` bars of the first one loaded are not served from the
-  ring; REST computes them by replay instead.
+  `warmUp + settle` bars of the first one loaded, or for an anchored indicator
+  in the anchor period it is in, are not served from the ring; REST computes
+  them by replay instead.
 * **Snapshots:** every 1,000 closed bars the cache stores an in-memory snapshot of
   the indicator state.
 * **Corrections and backfills:** a closed bar older than the newest one (a `rev`
@@ -152,7 +159,8 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
   A gap closed as unrecoverable replays the ring from the first bar after it,
   where the indicator starts over (§3.1).
 * **Older ranges** are computed by **replay** from stored candles: start at
-  `from − (warmUp + settle)` bars, loaded through the cache-first history
+  `from − (warmUp + settle)` bars, or for an anchored indicator at the open of
+  the anchor period `from` is in, loaded through the cache-first history
   path, and discard the outputs before `from`. Where the source has no bars
   that early, the replay starts at its first bar: values that would need
   older bars are `null`, and those within `warmUp + settle` bars of the
