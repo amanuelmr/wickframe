@@ -31,6 +31,9 @@ Guidelines) adapted to Wickframe.
 |---|---|
 | System | `GET /system/info` (version, mode, features) · `GET /system/status` (sources, jobs) |
 | Session | `GET /session` (the mode, whether first-run setup is required, and the signed-in user) · `POST /session` (sign in: a new session, so one planted earlier is worthless) · `DELETE /session` (sign out) · `PUT /session/password` (needs the current password; ends the user's other sessions) · `POST /setup` (the first admin, with the setup token the server logged). Server mode only; in personal mode `GET /session` says so and the rest are 404 |
+| Tokens | `GET/POST /tokens` · `DELETE /tokens/{id}` (the signed-in user's API tokens; `POST` returns the secret, `wf_<id>_<secret>`, that once only). Session only, server mode only |
+| Audit | `GET /audit?pageSize=&pageToken=` (the append-only security log, newest first: sign-ins, signing out, setup, password and role changes, users added, tokens made and revoked, source changes; never a secret). Admins only |
+| Archive | `GET /export` (the caller's layouts with their drawings, and watchlists, as a versioned JSON archive: `format`, `version`, `exportedAt`, `layouts`, `watchlists`, and `alerts` and `settings`, empty until they exist) · `POST /import` (adds an archive's contents with new IDs; a name in use gets " (2)"; validated before anything is stored; up to 100 MiB; a newer `version` is a 422) |
 | Users | `GET/POST /users` · `PATCH /users/{id}` (the role, with `If-Match`; ends the user's sessions; the last admin cannot become a member). Admins only, server mode only |
 | Data sources | `GET/POST /sources` (every source with its status: `connected`, `connecting` with `retryAt`, `error` with `lastError`, and with `retryAt` when its catalogue sync failed, or `disabled`; and its terms URL and freshness) · `GET/PATCH/DELETE /sources/{id}` (PATCH with `If-Match`; the connector and slug never change; DELETE is a 409 naming the watchlists and layouts that use the source unless `force=true`, and keeps its candles) · `POST /sources/{id}:test` (instrument discovery and one recent candle within 15 s: 502 naming the failed step, 504 on timeout) · `GET /connectors` (available connector types and settings schemas). Secret settings are write-only, sent in `credentials`; responses show `configured` and, for a long enough value, its last 4 characters |
 | Instruments | `GET /instruments?query=&source=&kind=&pageSize=&pageToken=` (local catalogue only; `query` is a case-insensitive prefix of the symbol or display name) · `GET /instruments/{key}` |
@@ -135,6 +138,13 @@ domain, resolvable URLs can be introduced in a new API major version.
   | `write` | Create, update and delete own workspace resources |
   | `alerts` | Manage own alerts and channels |
   | `admin` | User management, sources, system settings (admin users only) |
+
+  An operation's scope follows from its access: an admin's operation needs
+  `admin`, a `GET` needs `read`, and any other method `write`. A token never
+  calls the operations that manage tokens, sign out or change the password,
+  which need a session, so a leaked token cannot mint others. A token's `admin`
+  scope grants nothing once its user is no longer an admin. The WebSocket takes
+  a token with `read`.
 
 * Authorisation is enforced in the **service layer** (owner checks), not only in
   handlers, so every entry point (HTTP, WS, CLI) is covered.

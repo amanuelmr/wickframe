@@ -72,7 +72,7 @@ Theme and colours are preferences, not part of a layout.
 | `password_credentials` | `user_id`, `hash text` (PHC string with Argon2id params), `failures`, `locked_until` (the lockout), `updated_at` | PK `user_id` |
 | `webauthn_credentials`, `totp_secrets`, `oidc_links` | per [ADR-0014](../adr/0014-authentication.md) | |
 | `sessions` | the scs store schema (`token`, `data`, `expiry`) | PK `token`; index `expiry` |
-| `api_tokens` | `id`, `user_id`, `name`, `hash bytea`, `scopes text`, `expires_at`, `last_used_at`, `created_at`, `revoked_at` | PK; UNIQUE `hash` |
+| `api_tokens` | `id`, `user_id`, `name`, `hash bytea` (SHA-256 of the secret, never the secret), `scopes text` (comma-separated), `expires_at`, `last_used_at` (to the minute), `created_at`, `revoked_at` (0 for never, in each time) | PK; UNIQUE `hash`; index `(user_id, created_at)` |
 | `audit_log` | `id uuid`, `at ms`, `actor_id uuid NULL`, `action text`, `target text`, `ip text`, `user_agent text`, `outcome text`, `detail json` (strings only; never a secret) | PK; index `(at)`; **append-only**: the repository has no update or delete, and triggers refuse `UPDATE` and `DELETE` in both dialects, and `TRUNCATE` in PostgreSQL |
 
 ## 2. Candle storage
