@@ -4,6 +4,7 @@ package indicator_test
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/amanuelmr/wickframe/internal/indicator"
@@ -82,6 +83,7 @@ func TestSettle(t *testing.T) {
 		{"macd", map[string]any{}, 0, 0, 476},
 		// Wilder smoothing twice from the first DI at bar 14, less the warm-up of 27.
 		{"adx", map[string]any{}, 0, 0, 733},
+		{"sar", map[string]any{}, 0, 0, 1100}, // measured, and checked on random candles below
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(tt.params)
@@ -92,6 +94,33 @@ func TestSettle(t *testing.T) {
 		// Each smoothing in the chain settles in the least m with (1−α)^m < 1e-12.
 		if m := n / max(tt.chain, 1); m > 0 && tt.chain > 0 && (math.Pow(1-tt.alpha, float64(m)) >= 1e-12 || math.Pow(1-tt.alpha, float64(m-1)) < 1e-12) {
 			t.Errorf("%s %v: settle %d is not %d times the least m with (1−α)^m < 1e-12", tt.id, tt.params, n, tt.chain)
+		}
+	}
+}
+
+// SAR's settle period is measured, not derived, so it is checked on random
+// candles too, built as the fuzz test builds them.
+func TestSAR_SettleHoldsOnRandomCandles(t *testing.T) {
+	t.Parallel()
+	d, _ := indicator.Builtins.Lookup("sar")
+	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // reproducible candles, not a secret
+	for k := range 20 {
+		data := make([]byte, 16*3000)
+		for i := range data {
+			data[i] = byte(r.IntN(256)) //nolint:gosec // under 256
+		}
+		bars := candles(data)
+		for _, params := range []map[string]any{nil, {"acceleration": 0.01, "maximum": 0.1}} {
+			p, _ := d.Resolve(params)
+			from0 := replay(t, "sar", params, bars)
+			for start := 1; start+d.WarmUp(p)+d.Settle(p) < len(bars); start += 97 {
+				later := replay(t, "sar", params, bars[start:])
+				for i := start + d.WarmUp(p) + d.Settle(p); i < len(bars); i++ {
+					if !within(later[i-start][0], from0[i][0], math.Abs(bars[i].C)) {
+						t.Fatalf("set %d %v started at bar %d: bar %d is %.17g, from bar 0 %.17g", k, params, start, i, later[i-start][0], from0[i][0])
+					}
+				}
+			}
 		}
 	}
 }
