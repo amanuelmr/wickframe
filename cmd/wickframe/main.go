@@ -131,7 +131,16 @@ func newConfigCmd() *cobra.Command {
 		_, err = fmt.Fprint(cmd.OutOrStdout(), o.Print())
 		return err
 	}
-	cmd.AddCommand(validate, printCmd)
+	docs := &cobra.Command{
+		Use:   "docs",
+		Short: "Print the configuration reference, in Markdown",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprint(cmd.OutOrStdout(), config.Reference())
+			return err
+		},
+	}
+	cmd.AddCommand(validate, printCmd, docs)
 	return cmd
 }
 

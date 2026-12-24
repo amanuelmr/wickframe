@@ -80,6 +80,7 @@ wickframe/
 |---|---|---|
 | `internal/store/*/db/` | sqlc | Yes. Reviewable; builds without the generator. |
 | `api/openapi.yaml` | `wickframe openapi` | Yes. The API diff is reviewed in pull requests. |
+| `docs/guide/configuration.md` | `wickframe config docs` | Yes. A test also fails when it differs from the keys. |
 | `web/src/api/generated/` | orval ([ADR-0019](../adr/0019-typescript-api-client-generator.md)) | Yes |
 | `testdata/indicators/*` | `tools/refgen` | Yes |
 | `web/src/app/routeTree.gen.ts` | TanStack Router Vite plugin | Yes. `tsc` needs it before the first build. |

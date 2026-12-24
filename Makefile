@@ -32,6 +32,7 @@ generate:
 	go tool -modfile=tools/go.mod sqlc generate -f internal/store/sqlite/sqlc.yaml
 	go tool -modfile=tools/go.mod sqlc generate -f internal/store/postgres/sqlc.yaml
 	go run ./cmd/wickframe openapi > api/openapi.yaml
+	go run ./cmd/wickframe config docs > docs/guide/configuration.md
 	cd web && pnpm generate
 
 migration:

@@ -95,8 +95,8 @@ storage:
 features: {}                # feature flags, all default off
 ```
 
-The full, generated reference lives in the user documentation (`wickframe config
-docs` emits Markdown from the schema).
+The full reference, generated from the keys by `wickframe config docs`, is the
+[configuration reference](../guide/configuration.md).
 
 ### 2.3 Data sources and the secret key
 

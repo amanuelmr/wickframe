@@ -188,3 +188,13 @@ func TestShutdownDelayIsADurationOfAtMostFifteenSeconds(t *testing.T) {
 		}
 	}
 }
+
+func TestTheConfigurationReferenceInTheDocsIsUpToDate(t *testing.T) {
+	got, err := os.ReadFile(filepath.Join("..", "..", "docs", "guide", "configuration.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(config.Reference(), string(got)); diff != "" {
+		t.Errorf("docs/guide/configuration.md is not config.Reference(); run make generate (-want +got):\n%s", diff)
+	}
+}
