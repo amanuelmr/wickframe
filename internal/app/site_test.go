@@ -210,24 +210,23 @@ func TestAnUnspecifiedListenAddressAnswersTheLoopbackNamesOnItsPort(t *testing.T
 	}
 }
 
-func TestRunWithAllowRemoteListensOffLoopbackAndWarns(t *testing.T) {
+// testKey is a valid secret key for the tests that need one.
+const testKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+func TestServerModeListensOffLoopback(t *testing.T) {
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var logs syncBuffer
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, ln, options(t, t.TempDir(), map[string]any{"server.allowRemote": true}), slog.New(slog.NewTextHandler(&logs, nil)))
+		done <- Run(ctx, ln, options(t, t.TempDir(), map[string]any{"mode": "server", "security.secretKey": testKey}), slog.New(slog.DiscardHandler))
 	}()
 	waitReady(t, "127.0.0.1:"+strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
 	cancel()
 	if err := <-done; err != nil {
 		t.Errorf("Run = %v, want nil", err)
-	}
-	if !strings.Contains(logs.String(), "level=WARN msg=\"server.allowRemote is on: Wickframe has no sign-in yet") {
-		t.Errorf("missing the allowRemote warning, logs:\n%s", logs.String())
 	}
 }
 

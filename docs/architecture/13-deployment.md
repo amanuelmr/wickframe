@@ -53,15 +53,14 @@ with `knadh/koanf` v2; the CLI uses `spf13/cobra`.
 ### 2.2 Key settings (initial)
 
 Implemented today: `mode`, `server.listen`, `server.publicURL`,
-`server.allowRemote`, `server.shutdownDelay`, `server.admin.listen`, `dataDir`, `database.*`, `sources`, `security.*` and
-`log.*`. The rest are planned.
+`server.shutdownDelay`, `server.admin.listen`, `dataDir`, `database.*`, `sources`,
+`security.*`, `auth.session.*` and `log.*`. The rest are planned.
 
 ```yaml
 mode: personal              # personal | server
 server:
-  listen: "127.0.0.1:7317"  # loopback only until sign-in exists (FR-USER-01), in either mode
+  listen: "127.0.0.1:7317"  # loopback only in personal mode, which has no sign-in (FR-USER-01)
   publicURL: ""             # the URL browsers use, such as behind a reverse proxy on this host; the only Host answered and Origin allowed
-  allowRemote: false        # true lets listen be any address, for a container whose port is published on the host's loopback (§3, 11 T1); warns at every start
   shutdownDelay: 0s         # up to 15s: on SIGTERM /readyz answers 503 this long before the listener closes, so a load balancer stops first
   trustedProxies: []        # CIDRs allowed to set X-Forwarded-*
   targets: ["all"]          # ADR-0003 roles
@@ -80,8 +79,10 @@ sources: ["binance"]        # connectors stored as data sources on the first sta
 security:
   secretKey: ""             # base64; or secretKeyFile. One is required in server mode (11 §5)
   secretKeyFile: ""
-auth:
-  enabled: false            # forced true in server mode
+auth:                       # server mode, which always requires sign-in (ADR-0014)
+  session:
+    idleTimeout: 168h       # a session unused this long ends
+    lifetime: 720h          # a session ends this long after sign-in, used or not
   oidc: {}                  # issuer, clientID, clientSecretFile, scopes, roleClaim…
 log:
   level: info
@@ -133,12 +134,15 @@ credentials are entered again.
 * `ENTRYPOINT ["/wickframe"]`, `CMD ["serve"]`. Data directory: `/data` (a volume,
   owned by the nonroot user).
 * Exposes 7317 and sets `WICKFRAME_SERVER_LISTEN=0.0.0.0:7317`, since inside the
-  container's network namespace a published port cannot reach 127.0.0.1. It does
-  not set `server.allowRemote`, so the image refuses to start until the operator
-  sets `WICKFRAME_SERVER_ALLOW_REMOTE=true`, and should publish the port on the
-  host's loopback only, `-p 127.0.0.1:7317:7317` (11-security T1). The `Host`
-  check answers only `127.0.0.1`, `localhost` and `[::1]` on port 7317 unless
-  `server.publicURL` is set, so publish the same port number, or set the URL.
+  container's network namespace a published port cannot reach 127.0.0.1, and
+  `WICKFRAME_MODE=server`, which requires sign-in and so may listen there
+  (11-security T1). Server mode requires a secret key, so the image refuses to
+  start until the operator supplies one, as a file with
+  `WICKFRAME_SECURITY_SECRET_KEY_FILE`. The `Host` check answers only
+  `127.0.0.1`, `localhost` and `[::1]` on port 7317 unless `server.publicURL` is
+  set, so publish the same port number, or set the URL. The session cookie is
+  `Secure`, so browsers keep it only over https or on a loopback address: reach
+  the server from elsewhere through a reverse proxy that terminates TLS.
 * Health check: `HEALTHCHECK` runs `/wickframe healthcheck`, a subcommand that loads
   the configuration as `serve` does and requests `/livez` on `server.listen` (there
   is no curl in distroless).
@@ -156,8 +160,6 @@ services:
     image: ghcr.io/amanuelmr/wickframe:0.1   # pin a digest in production
     restart: unless-stopped
     environment:
-      WICKFRAME_MODE: server
-      WICKFRAME_SERVER_ALLOW_REMOTE: "true"   # published on the host's loopback only, below
       WICKFRAME_SERVER_PUBLIC_URL: https://charts.example.com
       WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s
       WICKFRAME_DATABASE_DRIVER: postgres
@@ -198,10 +200,10 @@ volumes:
 
 This is illustrative. The maintained files live in `deploy/compose/` and are
 exercised by CI: `docker-compose.yml` (this one; `./init-secrets.sh` creates the
-secrets) and `docker-compose.sqlite.yml` (Wickframe alone, with SQLite and a
-generated key in its volume). Both set `WICKFRAME_SERVER_ALLOW_REMOTE: "true"`
-with the port published on the host's loopback, `WICKFRAME_SERVER_SHUTDOWN_DELAY:
-5s`, and `stop_grace_period: 40s`, since Docker's default 10 s would kill the
+secrets) and `docker-compose.sqlite.yml` (Wickframe alone, with SQLite and the
+key from the same script). Both run the image in server mode with the port
+published on the host's loopback, `WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s`, and
+`stop_grace_period: 40s`, since Docker's default 10 s would kill the
 server partway through its 30 s shutdown. Compose mounts the secret files as they
 are on the host, so `init-secrets.sh` makes them readable by the containers'
 users and the `secrets/` directory private; the server's warning that other

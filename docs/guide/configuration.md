@@ -13,9 +13,8 @@ shows each value and where it came from, but never a secret's value.
 | Key | Environment variable | Flag | Default | |
 |---|---|---|---|---|
 | `mode` | `WICKFRAME_MODE` |  | `personal` | `personal` or `server`; server mode requires a secret key. |
-| `server.listen` | `WICKFRAME_SERVER_LISTEN` | `--addr` | `127.0.0.1:7317` | The address to listen on; a loopback address until sign-in exists, unless `server.allowRemote` is set. |
+| `server.listen` | `WICKFRAME_SERVER_LISTEN` | `--addr` | `127.0.0.1:7317` | The address to listen on; a loopback address in personal mode, which has no sign-in. |
 | `server.publicURL` | `WICKFRAME_SERVER_PUBLIC_URL` | `--public-url` |  | The URL browsers use, such as behind a reverse proxy; the only `Host` answered and `Origin` allowed. |
-| `server.allowRemote` | `WICKFRAME_SERVER_ALLOW_REMOTE` |  | `false` | Lets `server.listen` be any address, for a container whose port is published on the host's loopback; warns at every start. |
 | `server.shutdownDelay` | `WICKFRAME_SERVER_SHUTDOWN_DELAY` |  | `0s` | Up to `15s`: on SIGTERM, `/readyz` answers 503 this long before the listener closes, so a load balancer stops first. |
 | `server.admin.listen` | `WICKFRAME_SERVER_ADMIN_LISTEN` |  |  | A second address, such as `127.0.0.1:7318`, that then serves `/metrics` instead of the main listener. |
 | `dataDir` | `WICKFRAME_DATA_DIR` | `--data-dir` |  | The data directory; by default `$XDG_DATA_HOME/wickframe`, `~/Library/Application Support/Wickframe` or `%LocalAppData%\Wickframe`. |

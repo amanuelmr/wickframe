@@ -23,13 +23,13 @@ type site struct {
 	origins []string // the origins that may open a WebSocket
 }
 
-// loopback refuses an address that is not loopback: until there is sign-in,
-// anyone who can reach the server can use it (FR-USER-01, 11-security T1).
+// loopback refuses an address that is not loopback: personal mode has no
+// sign-in, so anyone who can reach it can use it (FR-USER-01, 11-security T1).
 func loopback(key string, addr net.Addr) error {
 	if tcp, ok := addr.(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
 		return nil
 	}
-	return fmt.Errorf("%s is %s, which is not loopback: until Wickframe has sign-in it listens only on 127.0.0.1, ::1 or localhost, in personal and server mode; reach it from elsewhere through a reverse proxy on this host, with server.publicURL", key, addr)
+	return fmt.Errorf("%s is %s, which is not loopback: personal mode has no sign-in, so it listens only on 127.0.0.1, ::1 or localhost; to listen elsewhere, run in server mode, which requires sign-in", key, addr)
 }
 
 // newSite works out the site from the public URL, or else from the loopback

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 
-# Creates the secrets docker-compose.yml reads, keeping any that exist. Compose
+# Creates the secrets both Compose files read, keeping any that exist. Compose
 # mounts them as they are on the host, so the files are readable by the
 # containers' users and the directory keeps other users out.
 set -euo pipefail
