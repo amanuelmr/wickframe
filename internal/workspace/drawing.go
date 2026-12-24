@@ -130,8 +130,12 @@ func NewService(repo Repository, clk clock.Clock) *Service {
 	return &Service{repo: repo, layouts: repo, watchlists: repo, clock: clk}
 }
 
-// Drawings returns the drawings of an owner's layout on an instrument.
+// Drawings returns the drawings of an owner's layout on an instrument, or
+// ErrNotFound if the layout is not the owner's.
 func (s *Service) Drawings(ctx context.Context, owner, layout id.ID, instrument string) ([]Drawing, error) {
+	if _, err := s.layouts.Layout(ctx, owner, layout); err != nil {
+		return nil, fmt.Errorf("drawings: %w", err)
+	}
 	ds, err := s.repo.Drawings(ctx, owner, layout, instrument)
 	if err != nil {
 		return nil, fmt.Errorf("drawings %s: %w", instrument, err)

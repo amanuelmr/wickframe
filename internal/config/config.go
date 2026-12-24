@@ -29,6 +29,7 @@ type Config struct {
 	// Sources are the connectors of the data sources stored on the first start.
 	Sources  []string `koanf:"sources"`
 	Security Security `koanf:"security"`
+	Auth     Auth     `koanf:"auth"`
 	Log      Log      `koanf:"log"`
 }
 
@@ -63,6 +64,14 @@ type Database struct {
 type Security struct {
 	SecretKey     string `koanf:"secretKey"`
 	SecretKeyFile string `koanf:"secretKeyFile"`
+}
+
+// Auth is how server mode signs users in (ADR-0014).
+type Auth struct {
+	Session struct {
+		IdleTimeout string `koanf:"idleTimeout"`
+		Lifetime    string `koanf:"lifetime"`
+	} `koanf:"session"`
 }
 
 // Log is how the server logs.
@@ -113,6 +122,8 @@ var keys = []key{
 	{name: "sources", def: []string{"binance"}, flag: "sources", doc: "The connectors stored as data sources on the first start, comma-separated; ignored once sources are stored."},
 	{name: "security.secretKey", def: "", secret: true, doc: "The base64 key that seals data source credentials; personal mode generates one in the data directory if no key is set."},
 	{name: "security.secretKeyFile", def: "", doc: "A file holding the secret key, instead of `security.secretKey`."},
+	{name: "auth.session.idleTimeout", def: "168h", doc: "Server mode: a session unused this long ends."},
+	{name: "auth.session.lifetime", def: "720h", doc: "Server mode: a session ends this long after sign-in, used or not."},
 	{name: "log.level", def: "info", doc: "`debug`, `info`, `warn` or `error`."},
 	{name: "log.format", def: "auto", doc: "`json`, `text`, or `auto`: text on a terminal, JSON otherwise."},
 }
@@ -377,6 +388,13 @@ func (c Config) validate(o Origins) error {
 	}
 	if d, err := time.ParseDuration(c.Server.ShutdownDelay); err != nil || d < 0 || d > MaxShutdownDelay {
 		errs = append(errs, bad("server.shutdownDelay", c.Server.ShutdownDelay, "want a duration from 0s to "+MaxShutdownDelay.String()+", such as 5s"))
+	}
+	idle, errIdle := time.ParseDuration(c.Auth.Session.IdleTimeout)
+	if errIdle != nil || idle <= 0 {
+		errs = append(errs, bad("auth.session.idleTimeout", c.Auth.Session.IdleTimeout, "want a positive duration, such as 168h"))
+	}
+	if life, err := time.ParseDuration(c.Auth.Session.Lifetime); err != nil || life <= 0 || errIdle == nil && life < idle {
+		errs = append(errs, bad("auth.session.lifetime", c.Auth.Session.Lifetime, "want a positive duration no shorter than auth.session.idleTimeout, such as 720h"))
 	}
 	switch c.Database.Driver {
 	case "sqlite":

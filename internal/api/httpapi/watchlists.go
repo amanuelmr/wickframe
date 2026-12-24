@@ -15,7 +15,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
@@ -98,6 +97,7 @@ func registerWatchlists(api huma.API, s Services) {
 	}}
 	huma.Register(api, huma.Operation{
 		OperationID: "listWatchlists",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/watchlists",
 		Summary:     "Watchlists",
@@ -113,7 +113,7 @@ func registerWatchlists(api huma.API, s Services) {
 			}
 			after = string(b)
 		}
-		ws, err := s.Workspace.Watchlists(ctx, identity.PersonalOwner, after, in.PageSize+1, firstItems(s))
+		ws, err := s.Workspace.Watchlists(ctx, owner(ctx), after, in.PageSize+1, firstItems(s))
 		if err != nil {
 			s.Log.ErrorContext(ctx, "list watchlists", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -133,6 +133,7 @@ func registerWatchlists(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID:   "createWatchlist",
+		Metadata:      allow(member),
 		Method:        http.MethodPost,
 		Path:          "/api/v1/watchlists",
 		Summary:       "Create a watchlist",
@@ -144,7 +145,7 @@ func registerWatchlists(api huma.API, s Services) {
 		if err != nil {
 			return nil, invalidField("body.id", "must be a UUID", in.Body.ID)
 		}
-		w, err := s.Workspace.CreateWatchlist(ctx, identity.PersonalOwner,
+		w, err := s.Workspace.CreateWatchlist(ctx, owner(ctx),
 			workspace.Watchlist{ID: wid, Name: in.Body.Name, Sections: fromSections(in.Body.Sections)})
 		if errors.Is(err, workspace.ErrVersionMismatch) {
 			return nil, huma.Error409Conflict("a watchlist with this id exists")
@@ -153,6 +154,7 @@ func registerWatchlists(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "getWatchlist",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/watchlists/{id}",
 		Summary:     "Watchlist",
@@ -163,7 +165,7 @@ func registerWatchlists(api huma.API, s Services) {
 		if err != nil {
 			return nil, huma.Error404NotFound("no watchlist " + in.ID)
 		}
-		w, err := s.Workspace.Watchlist(ctx, identity.PersonalOwner, wid)
+		w, err := s.Workspace.Watchlist(ctx, owner(ctx), wid)
 		return watchlistResponse(ctx, s, w, err, "")
 	})
 	change := func(ctx context.Context, rawID, ifMatch string, name *string, sections []workspace.Section) (*watchlistOutput, error) {
@@ -175,9 +177,9 @@ func registerWatchlists(api huma.API, s Services) {
 		if err != nil {
 			return nil, err
 		}
-		w, err := s.Workspace.UpdateWatchlist(ctx, identity.PersonalOwner, wid, expected, name, sections)
+		w, err := s.Workspace.UpdateWatchlist(ctx, owner(ctx), wid, expected, name, sections)
 		if errors.Is(err, workspace.ErrVersionMismatch) {
-			stored, err := s.Workspace.Watchlist(ctx, identity.PersonalOwner, wid)
+			stored, err := s.Workspace.Watchlist(ctx, owner(ctx), wid)
 			if err == nil {
 				p, _ := huma.NewError(http.StatusPreconditionFailed, "the watchlist changed elsewhere").(*Problem)
 				return nil, &watchlistConflict{Problem: *p, Watchlist: toWatchlist(stored)}
@@ -193,6 +195,7 @@ func registerWatchlists(api huma.API, s Services) {
 	precondition := "If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the watchlist as stored."
 	huma.Register(api, huma.Operation{
 		OperationID: "updateWatchlist",
+		Metadata:    allow(member),
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/watchlists/{id}",
 		Summary:     "Rename a watchlist",
@@ -205,6 +208,7 @@ func registerWatchlists(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "setWatchlistItems",
+		Metadata:    allow(member),
 		Method:      http.MethodPut,
 		Path:        "/api/v1/watchlists/{id}/items",
 		Summary:     "Replace a watchlist's rows",
@@ -217,6 +221,7 @@ func registerWatchlists(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID:   "deleteWatchlist",
+		Metadata:      allow(member),
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/watchlists/{id}",
 		Summary:       "Delete a watchlist",
@@ -228,7 +233,7 @@ func registerWatchlists(api huma.API, s Services) {
 		if err != nil {
 			return nil, huma.Error404NotFound("no watchlist " + in.ID)
 		}
-		err = s.Workspace.DeleteWatchlist(ctx, identity.PersonalOwner, wid)
+		err = s.Workspace.DeleteWatchlist(ctx, owner(ctx), wid)
 		switch {
 		case errors.Is(err, workspace.ErrNotFound):
 			return nil, huma.Error404NotFound("no watchlist " + in.ID)

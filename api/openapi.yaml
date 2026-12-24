@@ -189,6 +189,27 @@ components:
       required:
         - connector
       type: object
+    CreateUserInputBody:
+      additionalProperties: false
+      properties:
+        password:
+          maxLength: 128
+          minLength: 1
+          type: string
+        role:
+          enum:
+            - admin
+            - member
+          type: string
+        username:
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - username
+        - password
+        - role
+      type: object
     CreateWatchlistInputBody:
       additionalProperties: false
       properties:
@@ -209,6 +230,21 @@ components:
       required:
         - id
         - name
+      type: object
+    Credentials:
+      additionalProperties: false
+      properties:
+        password:
+          maxLength: 128
+          minLength: 1
+          type: string
+        username:
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - username
+        - password
       type: object
     Deletion:
       additionalProperties: false
@@ -373,9 +409,12 @@ components:
           enum:
             - about:blank
             - urn:wickframe:problem:bad-request
+            - urn:wickframe:problem:unauthorized
+            - urn:wickframe:problem:forbidden
             - urn:wickframe:problem:not-found
             - urn:wickframe:problem:conflict
             - urn:wickframe:problem:validation-error
+            - urn:wickframe:problem:too-many-requests
             - urn:wickframe:problem:internal-error
             - urn:wickframe:problem:source-error
           type: string
@@ -628,9 +667,12 @@ components:
           enum:
             - about:blank
             - urn:wickframe:problem:bad-request
+            - urn:wickframe:problem:unauthorized
+            - urn:wickframe:problem:forbidden
             - urn:wickframe:problem:not-found
             - urn:wickframe:problem:conflict
             - urn:wickframe:problem:validation-error
+            - urn:wickframe:problem:too-many-requests
             - urn:wickframe:problem:internal-error
             - urn:wickframe:problem:source-error
           type: string
@@ -762,6 +804,21 @@ components:
         - title
         - schema
       type: object
+    PasswordInputBody:
+      additionalProperties: false
+      properties:
+        current:
+          maxLength: 128
+          minLength: 1
+          type: string
+        password:
+          maxLength: 128
+          minLength: 1
+          type: string
+      required:
+        - current
+        - password
+      type: object
     PatchLayoutInputBody:
       additionalProperties: false
       properties:
@@ -804,6 +861,17 @@ components:
         slug:
           description: "Cannot change: anything but the stored slug is a 422."
           type: string
+      type: object
+    PatchUserInputBody:
+      additionalProperties: false
+      properties:
+        role:
+          enum:
+            - admin
+            - member
+          type: string
+      required:
+        - role
       type: object
     PatchWatchlistInputBody:
       additionalProperties: false
@@ -850,9 +918,12 @@ components:
           enum:
             - about:blank
             - urn:wickframe:problem:bad-request
+            - urn:wickframe:problem:unauthorized
+            - urn:wickframe:problem:forbidden
             - urn:wickframe:problem:not-found
             - urn:wickframe:problem:conflict
             - urn:wickframe:problem:validation-error
+            - urn:wickframe:problem:too-many-requests
             - urn:wickframe:problem:internal-error
             - urn:wickframe:problem:source-error
           type: string
@@ -894,6 +965,46 @@ components:
           type: string
       required:
         - configured
+      type: object
+    SessionOutputBody:
+      additionalProperties: false
+      properties:
+        mode:
+          description: "Personal mode has no accounts: everyone is its owner."
+          enum:
+            - personal
+            - server
+          type: string
+        setupRequired:
+          description: "Server mode has no admin yet: first-run setup makes one."
+          type: boolean
+        user:
+          $ref: "#/components/schemas/User"
+          description: The signed-in user; absent when signed out.
+      required:
+        - mode
+        - setupRequired
+      type: object
+    SetupInputBody:
+      additionalProperties: false
+      properties:
+        password:
+          maxLength: 128
+          minLength: 1
+          type: string
+        token:
+          description: The setup token the server logged on its first start in server mode.
+          maxLength: 64
+          minLength: 1
+          type: string
+        username:
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - token
+        - username
+        - password
       type: object
     Shift:
       additionalProperties: false
@@ -992,9 +1103,12 @@ components:
           enum:
             - about:blank
             - urn:wickframe:problem:bad-request
+            - urn:wickframe:problem:unauthorized
+            - urn:wickframe:problem:forbidden
             - urn:wickframe:problem:not-found
             - urn:wickframe:problem:conflict
             - urn:wickframe:problem:validation-error
+            - urn:wickframe:problem:too-many-requests
             - urn:wickframe:problem:internal-error
             - urn:wickframe:problem:source-error
           type: string
@@ -1071,6 +1185,44 @@ components:
         - from
         - to
       type: object
+    User:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        role:
+          enum:
+            - admin
+            - member
+          type: string
+        username:
+          type: string
+        version:
+          description: The stored version, also sent as the ETag.
+          format: int32
+          type: integer
+      required:
+        - id
+        - username
+        - role
+        - version
+        - createdAt
+      type: object
+    UsersOutputBody:
+      additionalProperties: false
+      properties:
+        items:
+          description: By username.
+          items:
+            $ref: "#/components/schemas/User"
+          type: array
+      required:
+        - items
+      type: object
     Watchlist:
       additionalProperties: false
       properties:
@@ -1121,9 +1273,12 @@ components:
           enum:
             - about:blank
             - urn:wickframe:problem:bad-request
+            - urn:wickframe:problem:unauthorized
+            - urn:wickframe:problem:forbidden
             - urn:wickframe:problem:not-found
             - urn:wickframe:problem:conflict
             - urn:wickframe:problem:validation-error
+            - urn:wickframe:problem:too-many-requests
             - urn:wickframe:problem:internal-error
             - urn:wickframe:problem:source-error
           type: string
@@ -1349,12 +1504,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/DrawingList"
           description: OK
-        default:
+        "404":
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-          description: Error
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
       summary: Drawings
       tags:
         - Drawings
@@ -1906,6 +2073,194 @@ paths:
       summary: Change a layout
       tags:
         - Layouts
+  /api/v1/session:
+    delete:
+      description: Ends this session at once.
+      operationId: signOut
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Sign out
+      tags:
+        - Session
+    get:
+      description: Returns the mode, whether first-run setup is required, and the signed-in user.
+      operationId: getSession
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+      summary: Get the session
+      tags:
+        - Session
+    post:
+      description: Signs in with a username and password, in a new session. A wrong username or password and a locked account get the same 401; 5 failures in a row lock an account for a while, longer each time. Each client address has 10 attempts a minute.
+      operationId: signIn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Sign in
+      tags:
+        - Session
+  /api/v1/session/password:
+    put:
+      description: Replaces the signed-in user's password, given the current one. Every other session of theirs ends at once.
+      operationId: changePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Change your password
+      tags:
+        - Session
+  /api/v1/setup:
+    post:
+      description: Makes the first admin with the setup token the server logged, and signs them in. The admin takes over everything made in personal mode on this database.
+      operationId: setUp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Make the first admin
+      tags:
+        - Session
   /api/v1/sources:
     get:
       description: Every data source, with its status.
@@ -2173,6 +2528,150 @@ paths:
       summary: Test a data source
       tags:
         - Sources
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsersOutputBody"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: List users
+      tags:
+        - Users
+    post:
+      operationId: createUser
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Add a user
+      tags:
+        - Users
+  /api/v1/users/{id}:
+    patch:
+      description: "Changes a user's role, as a JSON Merge Patch, and ends their sessions, so their next one has the new role. The last admin cannot become a member. If-Match must name the stored version: without it the answer is 428, and for another version 412."
+      operationId: updateUser
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: The stored version; required.
+          in: header
+          name: If-Match
+          schema:
+            description: The stored version; required.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchUserInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Failed
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "428":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Required
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Change a user's role
+      tags:
+        - Users
   /api/v1/watchlists:
     get:
       description: Returns the caller's watchlists by name. The first read gives an owner with none a watchlist of a few instruments of the first source.

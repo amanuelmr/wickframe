@@ -15,22 +15,24 @@ import (
 
 func TestEnvNamesSplitEachWordOfAKey(t *testing.T) {
 	for key, want := range map[string]string{ //nolint:gosec // variable names, not credentials
-		"mode":                   "WICKFRAME_MODE",
-		"server.listen":          "WICKFRAME_SERVER_LISTEN",
-		"server.publicURL":       "WICKFRAME_SERVER_PUBLIC_URL",
-		"server.admin.listen":    "WICKFRAME_SERVER_ADMIN_LISTEN",
-		"server.allowRemote":     "WICKFRAME_SERVER_ALLOW_REMOTE",
-		"server.shutdownDelay":   "WICKFRAME_SERVER_SHUTDOWN_DELAY",
-		"dataDir":                "WICKFRAME_DATA_DIR",
-		"database.driver":        "WICKFRAME_DATABASE_DRIVER",
-		"database.migrate":       "WICKFRAME_DATABASE_MIGRATE",
-		"database.sqlite.path":   "WICKFRAME_DATABASE_SQLITE_PATH",
-		"database.postgres.dsn":  "WICKFRAME_DATABASE_POSTGRES_DSN",
-		"sources":                "WICKFRAME_SOURCES",
-		"security.secretKey":     "WICKFRAME_SECURITY_SECRET_KEY",
-		"security.secretKeyFile": "WICKFRAME_SECURITY_SECRET_KEY_FILE",
-		"log.level":              "WICKFRAME_LOG_LEVEL",
-		"log.format":             "WICKFRAME_LOG_FORMAT",
+		"mode":                     "WICKFRAME_MODE",
+		"server.listen":            "WICKFRAME_SERVER_LISTEN",
+		"server.publicURL":         "WICKFRAME_SERVER_PUBLIC_URL",
+		"server.admin.listen":      "WICKFRAME_SERVER_ADMIN_LISTEN",
+		"server.allowRemote":       "WICKFRAME_SERVER_ALLOW_REMOTE",
+		"server.shutdownDelay":     "WICKFRAME_SERVER_SHUTDOWN_DELAY",
+		"dataDir":                  "WICKFRAME_DATA_DIR",
+		"database.driver":          "WICKFRAME_DATABASE_DRIVER",
+		"database.migrate":         "WICKFRAME_DATABASE_MIGRATE",
+		"database.sqlite.path":     "WICKFRAME_DATABASE_SQLITE_PATH",
+		"database.postgres.dsn":    "WICKFRAME_DATABASE_POSTGRES_DSN",
+		"sources":                  "WICKFRAME_SOURCES",
+		"security.secretKey":       "WICKFRAME_SECURITY_SECRET_KEY",
+		"security.secretKeyFile":   "WICKFRAME_SECURITY_SECRET_KEY_FILE",
+		"auth.session.idleTimeout": "WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT",
+		"auth.session.lifetime":    "WICKFRAME_AUTH_SESSION_LIFETIME",
+		"log.level":                "WICKFRAME_LOG_LEVEL",
+		"log.format":               "WICKFRAME_LOG_FORMAT",
 	} {
 		if got := config.Env(key); got != want {
 			t.Errorf("Env(%q) = %s, want %s", key, got, want)
@@ -54,6 +56,8 @@ func valueFor(key string) string {
 		return "sqlite"
 	case "database.migrate", "server.allowRemote":
 		return "false"
+	case "auth.session.idleTimeout", "auth.session.lifetime":
+		return "720h"
 	case "server.shutdownDelay":
 		return "5s"
 	case "log.level":
@@ -174,6 +178,26 @@ func TestAllowRemoteLiftsTheLoopbackRuleForTheMainListenerOnly(t *testing.T) {
 	_, _, err = config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_LISTEN=7317"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "want a host:port") {
 		t.Errorf("allowRemote with listen 7317 = %v, want a host:port", err)
+	}
+}
+
+func TestSessionsLastAPositiveTimeNoLongerIdleThanTheirLifetime(t *testing.T) {
+	c, _, err := config.Load("", nil, nil)
+	if err != nil || c.Auth.Session.IdleTimeout != "168h" || c.Auth.Session.Lifetime != "720h" {
+		t.Fatalf("defaults = %+v, %v; want 7 and 30 days", c.Auth.Session, err)
+	}
+	for _, env := range [][]string{
+		{"WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT=0s"},
+		{"WICKFRAME_AUTH_SESSION_LIFETIME=-1h"},
+		{"WICKFRAME_AUTH_SESSION_LIFETIME=7"},
+		{"WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT=2h", "WICKFRAME_AUTH_SESSION_LIFETIME=1h"},
+	} {
+		if _, _, err := config.Load("", env, nil); err == nil || !strings.Contains(err.Error(), "auth.session") {
+			t.Errorf("%q = %v, want an auth.session error", env, err)
+		}
+	}
+	if _, _, err := config.Load("", []string{"WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT=1h", "WICKFRAME_AUTH_SESSION_LIFETIME=1h"}, nil); err != nil {
+		t.Errorf("idle and lifetime both 1h = %v", err)
 	}
 }
 

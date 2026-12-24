@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json/v2"
+	"io"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/coder/websocket"
+
+	"github.com/amanuelmr/wickframe/internal/identity"
+)
+
+const adminPassword = "admin password 1"
+
+// server is Wickframe in server mode, run by startServer.
+type server struct {
+	base  string // http://127.0.0.1:port
+	token string // the setup token it logged
+}
+
+// startServer runs Wickframe in server mode on loopback with the keys set,
+// over the default SQLite database unless they say otherwise.
+func startServer(t *testing.T, set map[string]any) server {
+	t.Helper()
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	all := map[string]any{"mode": "server", "security.secretKey": base64.StdEncoding.EncodeToString(key)}
+	maps.Copy(all, set)
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs syncBuffer
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), all), slog.New(slog.NewTextHandler(&logs, nil))) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run = %v", err)
+		}
+	})
+	waitReady(t, ln.Addr().String())
+	m := regexp.MustCompile(`setup token ([A-Za-z0-9_-]+)`).FindStringSubmatch(logs.String())
+	if m == nil {
+		t.Fatalf("no setup token in the logs:\n%s", logs.String())
+	}
+	return server{base: "http://" + ln.Addr().String(), token: m[1]}
+}
+
+// client is a browser of one session: it keeps the session cookie, which Go's
+// cookie jar would not send over http as it is Secure.
+type client struct {
+	t      *testing.T
+	base   string
+	cookie *http.Cookie
+}
+
+func (s server) client(t *testing.T) *client { return &client{t: t, base: s.base} }
+
+// do sends a request as a same-origin page would, and returns the status and
+// body.
+func (c *client) do(method, path string, body any, header ...string) (int, string) {
+	c.t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		r = strings.NewReader(string(b))
+	}
+	req, err := http.NewRequestWithContext(c.t.Context(), method, c.base+path, r)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", c.base)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	for i := 0; i+1 < len(header); i += 2 {
+		if header[i+1] == "" {
+			req.Header.Del(header[i])
+		} else {
+			req.Header.Set(header[i], header[i+1])
+		}
+	}
+	if c.cookie != nil {
+		req.AddCookie(c.cookie)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	for _, k := range res.Cookies() {
+		if k.Name == SessionCookie {
+			c.cookie = k
+		}
+	}
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
+// must sends a request that must answer want, and decodes its body into out.
+func (c *client) must(want int, method, path string, body, out any, header ...string) {
+	c.t.Helper()
+	code, got := c.do(method, path, body, header...)
+	if code != want {
+		c.t.Fatalf("%s %s = %d %s, want %d", method, path, code, got, want)
+	}
+	if out != nil {
+		if err := json.Unmarshal([]byte(got), out); err != nil {
+			c.t.Fatalf("%s %s: %v in %s", method, path, err, got)
+		}
+	}
+}
+
+type apiUser struct {
+	ID      string `json:"id"`
+	Role    string `json:"role"`
+	Version int32  `json:"version"`
+}
+
+// setUp makes the first admin and returns their signed-in client.
+func (s server) setUp(t *testing.T) *client {
+	t.Helper()
+	c := s.client(t)
+	c.must(http.StatusOK, http.MethodPost, "/api/v1/setup", map[string]string{"token": s.token, "username": "root", "password": adminPassword}, nil)
+	return c
+}
+
+// signIn returns a new client signed in as username.
+func (s server) signIn(t *testing.T, username, password string) *client {
+	t.Helper()
+	c := s.client(t)
+	c.must(http.StatusOK, http.MethodPost, "/api/v1/session", map[string]string{"username": username, "password": password}, nil)
+	return c
+}
+
+// addMember has admin add a member and returns them.
+func addMember(admin *client, username string) apiUser {
+	var u apiUser
+	admin.must(http.StatusCreated, http.MethodPost, "/api/v1/users", map[string]string{"username": username, "password": username + " password", "role": "member"}, &u)
+	return u
+}
+
+// runAuthSuite runs the server-mode security tests (ADR-0014 Confirmation,
+// 11-security T2-T5), each on a server started with the keys settings returns.
+func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
+	t.Run("everything but signing in needs a session", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		c := s.client(t)
+		var session struct {
+			Mode          string `json:"mode"`
+			SetupRequired bool   `json:"setupRequired"`
+		}
+		c.must(http.StatusOK, http.MethodGet, "/api/v1/session", nil, &session)
+		if session.Mode != "server" || !session.SetupRequired {
+			t.Errorf("session = %+v, want server mode needing setup", session)
+		}
+		for _, path := range []string{"/api/v1/layouts", "/api/v1/watchlists", "/api/v1/sources", "/api/v1/users", "/api/v1/candles?instrument=fake:DEMO&tf=1m"} {
+			if code, body := c.do(http.MethodGet, path, nil); code != http.StatusUnauthorized {
+				t.Errorf("GET %s signed out = %d %s, want 401", path, code, body)
+			}
+		}
+		_, res, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(s.base, "http")+"/api/v1/ws",
+			&websocket.DialOptions{Subprotocols: []string{"wickframe.v1"}})
+		if res != nil {
+			_ = res.Body.Close()
+		}
+		if err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("WebSocket signed out = %v, %v, want 401", res, err)
+		}
+	})
+
+	t.Run("setup needs the logged token once and sets a __Host- cookie", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		c := s.client(t)
+		if code, body := c.do(http.MethodPost, "/api/v1/setup", map[string]string{"token": "wrong", "username": "root", "password": adminPassword}); code != http.StatusForbidden {
+			t.Fatalf("setup with a wrong token = %d %s, want 403", code, body)
+		}
+		c.must(http.StatusOK, http.MethodPost, "/api/v1/setup", map[string]string{"token": s.token, "username": "root", "password": adminPassword}, nil)
+		k := c.cookie
+		if k == nil || !k.Secure || !k.HttpOnly || k.SameSite != http.SameSiteLaxMode || k.Path != "/" || k.Domain != "" {
+			t.Errorf("session cookie = %+v, want __Host-wf_session, Secure, HttpOnly, SameSite=Lax, Path=/ and no Domain", k)
+		}
+		var me struct {
+			User *apiUser `json:"user"`
+		}
+		c.must(http.StatusOK, http.MethodGet, "/api/v1/session", nil, &me)
+		if me.User == nil || me.User.Role != "admin" || me.User.ID != identity.PersonalOwner.String() {
+			t.Errorf("signed-in user = %+v, want the personal owner as admin", me.User)
+		}
+		if code, body := s.client(t).do(http.MethodPost, "/api/v1/setup", map[string]string{"token": s.token, "username": "evil", "password": adminPassword}); code != http.StatusForbidden {
+			t.Errorf("setup again with the used token = %d %s, want 403", code, body)
+		}
+	})
+
+	t.Run("signing in starts a new session, so a planted one is worthless", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		s.setUp(t)
+		c := s.signIn(t, "root", adminPassword)
+		planted := *c.cookie
+		c.must(http.StatusOK, http.MethodPost, "/api/v1/session", map[string]string{"username": "root", "password": adminPassword}, nil)
+		if c.cookie.Value == planted.Value {
+			t.Fatal("signing in kept the session token it was sent")
+		}
+		old := s.client(t)
+		old.cookie = &planted
+		if code, _ := old.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {
+			t.Errorf("the token from before signing in = %d, want 401", code)
+		}
+		c.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, nil)
+	})
+
+	t.Run("a page from another origin cannot change anything", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		c := s.setUp(t)
+		body := map[string]any{"id": "019b4a6e-0000-7000-8000-000000000001", "name": "x", "sections": []any{}}
+		// A browser that sends Sec-Fetch-Site, and an older one that sends only Origin.
+		for _, h := range [][]string{{"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site"}, {"Origin", "https://evil.example", "Sec-Fetch-Site", ""}} {
+			if code, got := c.do(http.MethodPost, "/api/v1/watchlists", body, h...); code != http.StatusForbidden {
+				t.Errorf("POST with %q = %d %s, want 403", h, code, got)
+			}
+			if code, got := c.do(http.MethodDelete, "/api/v1/session", nil, h...); code != http.StatusForbidden {
+				t.Errorf("signing out with %q = %d %s, want 403", h, code, got)
+			}
+		}
+		c.must(http.StatusCreated, http.MethodPost, "/api/v1/watchlists", body, nil)
+		c.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, nil, "Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site")
+	})
+
+	t.Run("one user cannot reach another's layouts, drawings or watchlists", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		admin := s.setUp(t)
+		addMember(admin, "ann")
+		ann := s.signIn(t, "ann", "ann password")
+
+		var layouts struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		}
+		admin.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, &layouts)
+		lid := layouts.Items[0].ID
+		var watchlists struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		}
+		admin.must(http.StatusOK, http.MethodGet, "/api/v1/watchlists", nil, &watchlists)
+		wid := watchlists.Items[0].ID
+		const did = "019b4a6e-0000-7000-8000-0000000000d1"
+		admin.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", map[string]any{
+			"layout": lid, "instrument": "fake:DEMO",
+			"upserts": []any{map[string]any{
+				"id": did, "tool": "horizontal_line", "anchors": []any{map[string]any{"t": 0, "p": 1}},
+				"style": map[string]any{"color": "ink", "width": 1, "dash": false}, "v": 1, "z": 0, "locked": false, "hidden": false, "version": 0,
+			}},
+		}, nil)
+
+		for _, r := range []struct {
+			method, path string
+			body         any
+		}{
+			{http.MethodGet, "/api/v1/layouts/" + lid, nil},
+			{http.MethodPatch, "/api/v1/layouts/" + lid, map[string]string{"name": "mine"}},
+			{http.MethodDelete, "/api/v1/layouts/" + lid, nil},
+			{http.MethodGet, "/api/v1/drawings?layout=" + lid + "&instrument=fake:DEMO", nil},
+			{http.MethodPost, "/api/v1/drawings:batchUpdate", map[string]any{"layout": lid, "instrument": "fake:DEMO", "deletes": []any{map[string]any{"id": did, "version": 1}}}},
+			{http.MethodGet, "/api/v1/watchlists/" + wid, nil},
+			{http.MethodPatch, "/api/v1/watchlists/" + wid, map[string]string{"name": "mine"}},
+			{http.MethodPut, "/api/v1/watchlists/" + wid + "/items", map[string]any{"sections": []any{map[string]any{"name": "", "items": []string{}}}}},
+			{http.MethodDelete, "/api/v1/watchlists/" + wid, nil},
+		} {
+			if code, body := ann.do(r.method, r.path, r.body, "If-Match", `"1"`); code != http.StatusNotFound {
+				t.Errorf("ann: %s %s = %d %s, want 404", r.method, r.path, code, body)
+			}
+		}
+		var annLayouts struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		}
+		ann.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, &annLayouts)
+		if len(annLayouts.Items) != 1 || annLayouts.Items[0].ID == lid {
+			t.Errorf("ann's layouts = %+v, want only her own", annLayouts.Items)
+		}
+		admin.must(http.StatusOK, http.MethodGet, "/api/v1/layouts/"+lid, nil, nil)
+		for _, r := range [][2]string{{http.MethodGet, "/api/v1/users"}, {http.MethodPost, "/api/v1/sources"}, {http.MethodPost, "/api/v1/users"}} {
+			if code, body := ann.do(r[0], r[1], map[string]string{}); code != http.StatusForbidden {
+				t.Errorf("ann: %s %s = %d %s, want 403", r[0], r[1], code, body)
+			}
+		}
+	})
+
+	t.Run("failed sign-ins lock the account and are limited per address", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		s.setUp(t)
+		c := s.client(t)
+		for range identity.LockAfter {
+			if code, _ := c.do(http.MethodPost, "/api/v1/session", map[string]string{"username": "root", "password": "wrong password"}); code != http.StatusUnauthorized {
+				t.Fatalf("a wrong password = %d, want 401", code)
+			}
+		}
+		code, locked := c.do(http.MethodPost, "/api/v1/session", map[string]string{"username": "root", "password": adminPassword})
+		_, unknown := c.do(http.MethodPost, "/api/v1/session", map[string]string{"username": "nobody", "password": adminPassword})
+		if code != http.StatusUnauthorized || locked != unknown {
+			t.Errorf("the right password while locked = %d %s, want the 401 an unknown user gets: %s", code, locked, unknown)
+		}
+		for range 10 {
+			code, _ = c.do(http.MethodPost, "/api/v1/session", map[string]string{"username": "nobody", "password": "x"})
+		}
+		if code != http.StatusTooManyRequests {
+			t.Errorf("sign-in attempt %d in a minute = %d, want 429", identity.LockAfter+12, code)
+		}
+	})
+
+	t.Run("signing out, a new password and a new role end sessions at once", func(t *testing.T) {
+		s := startServer(t, settings(t))
+		s.setUp(t)
+		one, two := s.signIn(t, "root", adminPassword), s.signIn(t, "root", adminPassword)
+		one.must(http.StatusNoContent, http.MethodPut, "/api/v1/session/password", map[string]string{"current": adminPassword, "password": adminPassword + "!"}, nil)
+		if code, _ := two.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {
+			t.Errorf("another session after a password change = %d, want 401", code)
+		}
+		one.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, nil)
+
+		ann := addMember(one, "ann")
+		annc := s.signIn(t, "ann", "ann password")
+		one.must(http.StatusOK, http.MethodPatch, "/api/v1/users/"+ann.ID, map[string]string{"role": "admin"}, nil, "If-Match", `"1"`)
+		if code, _ := annc.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {
+			t.Errorf("ann's session after her role changed = %d, want 401", code)
+		}
+
+		one.must(http.StatusNoContent, http.MethodDelete, "/api/v1/session", nil, nil)
+		if code, _ := one.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {
+			t.Errorf("the session after signing out = %d, want 401", code)
+		}
+	})
+}
+
+func TestServerModeSecurityOnSQLite(t *testing.T) {
+	runAuthSuite(t, func(*testing.T) map[string]any { return nil })
+}

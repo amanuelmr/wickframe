@@ -66,6 +66,7 @@ func paged(page marketdata.Page, limit int, from int64) (int, *int64, bool) {
 func registerCandles(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "getCandles",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/candles",
 		Summary:     "Candle history",

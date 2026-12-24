@@ -11,11 +11,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
@@ -28,7 +31,11 @@ type Services struct {
 	Indicators  *cache.Cache
 	Sources     *marketdata.SourceService
 	Workspace   *workspace.Service
-	Log         *slog.Logger
+	Identity    *identity.Service
+	// Sessions are server mode's; nil in personal mode, which has no accounts.
+	Sessions *scs.SessionManager
+	Clock    clock.Clock
+	Log      *slog.Logger
 }
 
 // New registers the API's operations on mux and returns the API, whose
@@ -41,6 +48,8 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	// The default hook adds a $schema field to every response body.
 	config.CreateHooks = nil
 	api := humago.New(verbMux{mux}, config)
+	api.UseMiddleware(s.authorize(api))
+	registerAuth(api, s)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)
@@ -59,7 +68,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 
 // Problem is an RFC 9457 Problem Details error response.
 type Problem struct {
-	Type   string              `json:"type" doc:"Stable identifier of the problem; clients branch on it, never on title or detail." enum:"about:blank,urn:wickframe:problem:bad-request,urn:wickframe:problem:not-found,urn:wickframe:problem:conflict,urn:wickframe:problem:validation-error,urn:wickframe:problem:internal-error,urn:wickframe:problem:source-error"`
+	Type   string              `json:"type" doc:"Stable identifier of the problem; clients branch on it, never on title or detail." enum:"about:blank,urn:wickframe:problem:bad-request,urn:wickframe:problem:unauthorized,urn:wickframe:problem:forbidden,urn:wickframe:problem:not-found,urn:wickframe:problem:conflict,urn:wickframe:problem:validation-error,urn:wickframe:problem:too-many-requests,urn:wickframe:problem:internal-error,urn:wickframe:problem:source-error"`
 	Title  string              `json:"title"`
 	Status int                 `json:"status"`
 	Detail string              `json:"detail,omitempty"`
@@ -76,6 +85,9 @@ func (p *Problem) ContentType(_ string) string { return "application/problem+jso
 
 var problemTypes = map[int]string{
 	http.StatusBadRequest:          "urn:wickframe:problem:bad-request",
+	http.StatusUnauthorized:        "urn:wickframe:problem:unauthorized",
+	http.StatusForbidden:           "urn:wickframe:problem:forbidden",
+	http.StatusTooManyRequests:     "urn:wickframe:problem:too-many-requests",
 	http.StatusNotFound:            "urn:wickframe:problem:not-found",
 	http.StatusConflict:            "urn:wickframe:problem:conflict",
 	http.StatusUnprocessableEntity: "urn:wickframe:problem:validation-error",

@@ -26,5 +26,7 @@ shows each value and where it came from, but never a secret's value.
 | `sources` | `WICKFRAME_SOURCES` | `--sources` | `binance` | The connectors stored as data sources on the first start, comma-separated; ignored once sources are stored. |
 | `security.secretKey` | `WICKFRAME_SECURITY_SECRET_KEY` |  |  | The base64 key that seals data source credentials; personal mode generates one in the data directory if no key is set. Secret: never printed. |
 | `security.secretKeyFile` | `WICKFRAME_SECURITY_SECRET_KEY_FILE` |  |  | A file holding the secret key, instead of `security.secretKey`. |
+| `auth.session.idleTimeout` | `WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT` |  | `168h` | Server mode: a session unused this long ends. |
+| `auth.session.lifetime` | `WICKFRAME_AUTH_SESSION_LIFETIME` |  | `720h` | Server mode: a session ends this long after sign-in, used or not. |
 | `log.level` | `WICKFRAME_LOG_LEVEL` |  | `info` | `debug`, `info`, `warn` or `error`. |
 | `log.format` | `WICKFRAME_LOG_FORMAT` |  | `auto` | `json`, `text`, or `auto`: text on a terminal, JSON otherwise. |

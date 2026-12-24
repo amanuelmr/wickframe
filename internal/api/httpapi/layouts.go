@@ -15,7 +15,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -105,6 +104,7 @@ type layoutConflict struct {
 func registerLayouts(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listLayouts",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/layouts",
 		Summary:     "Layouts",
@@ -120,7 +120,7 @@ func registerLayouts(api huma.API, s Services) {
 			}
 			after = string(b)
 		}
-		ls, err := s.Workspace.Layouts(ctx, identity.PersonalOwner, after, in.PageSize+1, firstInstrument(s))
+		ls, err := s.Workspace.Layouts(ctx, owner(ctx), after, in.PageSize+1, firstInstrument(s))
 		if err != nil {
 			s.Log.ErrorContext(ctx, "list layouts", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -142,6 +142,7 @@ func registerLayouts(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID:   "createLayout",
+		Metadata:      allow(member),
 		Method:        http.MethodPost,
 		Path:          "/api/v1/layouts",
 		Summary:       "Create a layout",
@@ -166,7 +167,7 @@ func registerLayouts(api huma.API, s Services) {
 		if err != nil {
 			return nil, err
 		}
-		l, err := s.Workspace.CreateLayout(ctx, identity.PersonalOwner,
+		l, err := s.Workspace.CreateLayout(ctx, owner(ctx),
 			workspace.Layout{ID: lid, Name: in.Body.Name, Doc: doc, Default: in.Body.Default}, from)
 		switch {
 		case errors.Is(err, workspace.ErrVersionMismatch):
@@ -178,6 +179,7 @@ func registerLayouts(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "getLayout",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/layouts/{id}",
 		Summary:     "Layout",
@@ -188,11 +190,12 @@ func registerLayouts(api huma.API, s Services) {
 		if err != nil {
 			return nil, huma.Error404NotFound("no layout " + in.ID)
 		}
-		l, err := s.Workspace.Layout(ctx, identity.PersonalOwner, lid)
+		l, err := s.Workspace.Layout(ctx, owner(ctx), lid)
 		return layoutResponse(ctx, s, l, err, "")
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "updateLayout",
+		Metadata:    allow(member),
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/layouts/{id}",
 		Summary:     "Change a layout",
@@ -225,9 +228,9 @@ func registerLayouts(api huma.API, s Services) {
 		if p.Name != nil {
 			name = *p.Name
 		}
-		l, err := s.Workspace.UpdateLayout(ctx, identity.PersonalOwner, lid, expected, p)
+		l, err := s.Workspace.UpdateLayout(ctx, owner(ctx), lid, expected, p)
 		if errors.Is(err, workspace.ErrVersionMismatch) {
-			stored, err := s.Workspace.Layout(ctx, identity.PersonalOwner, lid)
+			stored, err := s.Workspace.Layout(ctx, owner(ctx), lid)
 			if err == nil {
 				var out layout
 				if out, err = toLayout(stored); err == nil {
@@ -241,6 +244,7 @@ func registerLayouts(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID:   "deleteLayout",
+		Metadata:      allow(member),
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/layouts/{id}",
 		Summary:       "Delete a layout",
@@ -253,7 +257,7 @@ func registerLayouts(api huma.API, s Services) {
 		if err != nil {
 			return nil, huma.Error404NotFound("no layout " + in.ID)
 		}
-		err = s.Workspace.DeleteLayout(ctx, identity.PersonalOwner, lid)
+		err = s.Workspace.DeleteLayout(ctx, owner(ctx), lid)
 		switch {
 		case errors.Is(err, workspace.ErrNotFound):
 			return nil, huma.Error404NotFound("no layout " + in.ID)
