@@ -56,7 +56,7 @@ Theme and colours are preferences, not part of a layout.
 
 | Table | Columns | Keys |
 |---|---|---|
-| `alerts` | `id`, `owner_id`, `name`, `instrument_key text`, `tf`, `condition json`, `policy text`, `rearm_ms int`, `expires_at ms` (0 for never), `enabled bool`, `version int`, timestamps | PK; index `(owner_id, id)`; index `(instrument_key, tf) WHERE enabled` |
+| `alerts` | `id`, `owner_id`, `name`, `instrument_key text`, `tf`, `condition json`, `policy text`, `rearm_ms int`, `expires_at ms` (0 for never), `enabled bool`, `version int`, `generation int` ([07-alerts §2.2](07-alerts.md#22-state-persistence)), timestamps | PK; index `(owner_id, id)`; index `(instrument_key, tf) WHERE enabled` |
 | `alert_channels` | `alert_id`, `channel_id` | PK `(alert_id, channel_id)` |
 | `alert_state` | `alert_id`, `state json` ([07-alerts §2.2](07-alerts.md#22-state-persistence)), `updated_at` | PK `alert_id` |
 | `alert_events` | `id uuid`, `alert_id`, `bar_t ms`, `fired_at ms`, `vals json`, `late bool` | PK; index `(alert_id, id)` |
