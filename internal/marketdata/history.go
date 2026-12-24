@@ -30,7 +30,7 @@ type History struct {
 	candles    CandleRepository
 	store      HistoryStore
 	clk        clock.Clock
-	connectors map[string]Connector // by source slug
+	connectors Connectors
 
 	mu      sync.Mutex
 	flights map[Series]*flight
@@ -48,7 +48,10 @@ type HistoryStore interface {
 }
 
 // NewHistory returns a History that fetches from connectors by source slug.
-func NewHistory(candles CandleRepository, store HistoryStore, clk clock.Clock, connectors map[string]Connector) *History {
+func NewHistory(candles CandleRepository, store HistoryStore, clk clock.Clock, connectors Connectors) *History {
+	if connectors == nil {
+		connectors = ConnectorMap{}
+	}
 	return &History{candles: candles, store: store, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
 }
 
@@ -78,7 +81,7 @@ type Page struct {
 // *SourceError.
 func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Range, limit int) (Page, error) {
 	s := Series{InstrumentID: in.ID, TF: tf}
-	c := h.connectors[in.Source]
+	c := h.connectors.Connector(in.Source)
 	if c == nil {
 		return h.page(ctx, in, tf, r, r.From, limit)
 	}
@@ -168,7 +171,7 @@ func (h *History) DayOpen(ctx context.Context, in Instrument, day int64) (float6
 	tf, per, windows := TF1m, int64(1), []int64{1, 60, 1440}
 	// Past the source's 1m depth, such as Kraken's 12 hours, the day's first
 	// 1h bar opens with the same trade.
-	if c := h.connectors[in.Source]; c != nil {
+	if c := h.connectors.Connector(in.Source); c != nil {
 		if oldest, ok := oldestOpen(c.Info(), TF1m, h.clk.Now()); ok && oldest > day {
 			tf, per, windows = TF1h, 60, []int64{60, 1440}
 		}
@@ -196,7 +199,7 @@ func (h *History) LastClosedT(ctx context.Context, in Instrument, tf Timeframe) 
 	if err != nil {
 		return 0, fmt.Errorf("history %s: %w", in.Key(), err)
 	}
-	if h.connectors[in.Source] == nil {
+	if h.connectors.Connector(in.Source) == nil {
 		return stored, nil
 	}
 	return max(stored, barsBefore(barOpen(h.clk.Now(), tf), tf, 1).UnixMilli()), nil
@@ -214,7 +217,7 @@ func (h *History) page(ctx context.Context, in Instrument, tf Timeframe, r Range
 	}
 	// A page holds every bar the source has in its span, so a period missing
 	// from a source with a bar for every period is one the source lacks.
-	if c := h.connectors[in.Source]; c != nil && slices.Contains(c.Info().Capabilities, CapabilityEveryPeriod) {
+	if c := h.connectors.Connector(in.Source); c != nil && slices.Contains(c.Info().Capabilities, CapabilityEveryPeriod) {
 		if err := h.markMissing(ctx, Series{InstrumentID: in.ID, TF: tf}, holes(cs, tf)); err != nil {
 			return Page{}, err
 		}

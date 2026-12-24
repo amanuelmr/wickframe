@@ -52,7 +52,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", opts.DataDir, "sources", opts.Sources)
 	clk := clock.System{}
 	limiters := marketdata.NewHostLimiters(clk)
-	connectors := make(map[string]marketdata.Connector, len(opts.Sources))
+	connectors := make(marketdata.ConnectorMap, len(opts.Sources))
 	for _, slug := range opts.Sources {
 		c, err := newConnector(slug, clk, limiters)
 		if err != nil {

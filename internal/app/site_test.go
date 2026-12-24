@@ -100,7 +100,7 @@ func TestARebindingRequestIsRefusedBeforeTheSourceIsAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
-	history := marketdata.NewHistory(store, store, clock.System{}, map[string]marketdata.Connector{"src": countingSource{calls: &calls}})
+	history := marketdata.NewHistory(store, store, clock.System{}, marketdata.ConnectorMap{"src": countingSource{calls: &calls}})
 	mux := http.NewServeMux()
 	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Log: slog.New(slog.DiscardHandler)})
 	upgraded := false

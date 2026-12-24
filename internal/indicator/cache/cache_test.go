@@ -249,7 +249,7 @@ func newRig(t *testing.T, stored []marketdata.Candle, src *source) *rig {
 	t.Helper()
 	r := &rig{store: &memStore{}, candles: bus.New[marketdata.CandleUpdate](), gaps: bus.New[marketdata.Gap](), events: bus.New[cache.Event](), t: t}
 	r.store.upsert(stored...)
-	connectors := map[string]marketdata.Connector{}
+	connectors := marketdata.ConnectorMap{}
 	if src != nil {
 		connectors[in.Source] = src
 	}

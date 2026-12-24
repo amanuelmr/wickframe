@@ -81,7 +81,7 @@ func (s *source) connector() *stubConnector {
 }
 
 func newHistory(store *memStore, src *source) *marketdata.History {
-	return marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": src.connector()})
+	return marketdata.NewHistory(store, store, clock.NewFake(now), marketdata.ConnectorMap{"src": src.connector()})
 }
 
 // bars returns the bars of a page.
@@ -186,7 +186,7 @@ func TestHistoryReportsCompleteAtARecentlyListedPairsFirstBar(t *testing.T) {
 
 func TestHistoryScrollsBackThroughAPairThatTradesRarely(t *testing.T) {
 	src := &source{every: 3000, now: time.UnixMilli(listT + 100*1440*minute + 30_000)}
-	h := marketdata.NewHistory(newMemStore(), newMemStore(), clock.NewFake(src.now), map[string]marketdata.Connector{"src": src.connector()})
+	h := marketdata.NewHistory(newMemStore(), newMemStore(), clock.NewFake(src.now), marketdata.ConnectorMap{"src": src.connector()})
 	var got []int64
 	to := int64(math.MaxInt64)
 	for call := 0; ; call++ {
@@ -284,7 +284,7 @@ func TestHistoryAsksOnceForLoadsOfASeriesMomentsApart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store, src := newMemStore(), &source{block: make(chan struct{})}
 		// The bubble's clock, moved so the source's bars are in the past.
-		h := marketdata.NewHistory(store, store, offsetClock(time.Until(now)), map[string]marketdata.Connector{"src": src.connector()})
+		h := marketdata.NewHistory(store, store, offsetClock(time.Until(now)), marketdata.ConnectorMap{"src": src.connector()})
 		var wg sync.WaitGroup
 		for range 2 {
 			wg.Go(func() {
@@ -324,7 +324,7 @@ func TestHistoryFetchesABarAsSoonAsItsCalendarPeriodEnds(t *testing.T) {
 			return nil, nil
 		}}
 		store := newMemStore()
-		h := marketdata.NewHistory(store, store, clock.NewFake(at), map[string]marketdata.Connector{"src": c})
+		h := marketdata.NewHistory(store, store, clock.NewFake(at), marketdata.ConnectorMap{"src": c})
 		if _, err := h.Candles(t.Context(), aaa, tt.tf, all, 3); err != nil {
 			t.Fatal(err)
 		}
@@ -418,7 +418,7 @@ func TestHistoryAsksForNothingOlderThanTheSourcesDepth(t *testing.T) {
 		store, src := newMemStore(), &source{}
 		c := src.connector()
 		c.depth, c.native = 10, []marketdata.Timeframe{marketdata.TF1m}
-		h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": marketdata.Derive(c, clock.NewFake(now))})
+		h := marketdata.NewHistory(store, store, clock.NewFake(now), marketdata.ConnectorMap{"src": marketdata.Derive(c, clock.NewFake(now))})
 		p, err := h.Candles(t.Context(), aaa, tt.tf, all, 100)
 		if err != nil || !p.Complete {
 			t.Fatalf("%v Candles = complete %v, %v; want complete at the depth", tt.tf, p.Complete, err)
@@ -523,7 +523,7 @@ func TestHistoryMarksAnOutageOfASourceWithABarForEveryPeriod(t *testing.T) {
 		store, src := newMemStore(), &source{quiet: []int64{993, 994, 995}}
 		c := src.connector()
 		c.caps = tt.caps
-		h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+		h := marketdata.NewHistory(store, store, clock.NewFake(now), marketdata.ConnectorMap{"src": c})
 		got, err := bars(h.Candles(t.Context(), aaa, marketdata.TF1m, all, 7))
 		if err != nil || len(got) != 7 {
 			t.Fatalf("%s: Candles = %d bars, %v", tt.name, len(got), err)
@@ -538,7 +538,7 @@ func TestHistoryTrimsAnUnrecoverableGapWhenABarIsLaterStoredInIt(t *testing.T) {
 	store, src := newMemStore(), &source{quiet: []int64{993, 994, 995}}
 	c := src.connector()
 	c.caps = []marketdata.Capability{marketdata.CapabilityEveryPeriod}
-	h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), marketdata.ConnectorMap{"src": c})
 	if _, err := h.Candles(t.Context(), aaa, marketdata.TF1m, all, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +564,7 @@ func TestHistoryMarksStoredBarsOlderThanTheSourcesDepthCutOffFromTheRest(t *test
 	store, src := newMemStore(), &source{}
 	c := src.connector()
 	c.depth = 10 // the forming 1000 and 991 to 999
-	h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), marketdata.ConnectorMap{"src": c})
 	// A stream stored 900 to 949, before the source's depth; 950 to 990 are
 	// gone from the source. 960 to 969 were covered, as minutes without trades.
 	var old []marketdata.Candle
@@ -635,7 +635,7 @@ func TestHistoryDayOpenReadsTheDaysFirstHourPastTheSourcesMinuteDepth(t *testing
 	c := src.connector()
 	// 100 bars reach back past listT in 1h, but only to minute 901 in 1m.
 	c.depth, c.native = 100, []marketdata.Timeframe{marketdata.TF1m, marketdata.TF1h}
-	h := marketdata.NewHistory(store, store, clock.NewFake(now), map[string]marketdata.Connector{"src": c})
+	h := marketdata.NewHistory(store, store, clock.NewFake(now), marketdata.ConnectorMap{"src": c})
 	open, ok, err := h.DayOpen(t.Context(), aaa, listT)
 	if err != nil || !ok || open != 1 {
 		t.Fatalf("DayOpen = %v, %v, %v, want the open of the first hour", open, ok, err)

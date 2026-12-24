@@ -172,7 +172,7 @@ func (g *Gaps) backfill(ctx context.Context) error {
 		return nil
 	}
 	instruments := make(map[int32]Instrument)
-	for source := range g.history.connectors {
+	for _, source := range g.history.connectors.Slugs() {
 		ins, err := g.store.SourceInstruments(ctx, source)
 		if err != nil {
 			return fmt.Errorf("backfill: %w", err)
@@ -236,7 +236,10 @@ func (g *Gaps) retryLater(in Instrument, gap Gap, err error) {
 // closed, oldest first, and closes the gap. The part older than the source's
 // history depth cannot be fetched, which makes the gap unrecoverable.
 func (g *Gaps) recover(ctx context.Context, in Instrument, gap Gap) error {
-	c := g.history.connectors[in.Source]
+	c := g.history.connectors.Connector(in.Source)
+	if c == nil { // its source was disabled; the gap waits for it
+		return nil
+	}
 	r, status := gap.Range, GapBackfilled
 	if oldest, ok := oldestOpen(c.Info(), gap.TF, g.clk.Now()); ok && r.From < oldest {
 		r.From, status = min(oldest, r.To), GapUnrecoverable
