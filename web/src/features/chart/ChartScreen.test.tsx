@@ -188,7 +188,8 @@ test("source attribution names the instrument's source and links its terms", asy
           slug: 'binance',
           name: 'Binance',
           termsURL: 'https://www.binance.com/en/terms',
-          freshness: 'realtime',
+          freshness: 'delayed(15m0s)',
+          status: { state: 'connecting', retryAt: '2026-12-24T09:31:05Z' },
         },
       ],
     },
@@ -197,7 +198,9 @@ test("source attribution names the instrument's source and links its terms", asy
   const link = await screen.findByRole('link', { name: 'Terms of use' });
   expect(link.getAttribute('href')).toBe('https://www.binance.com/en/terms');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-  expect(screen.getByText(/Data from Binance/)).toBeDefined();
+  expect(
+    screen.getByText(/^Data from Binance · Connecting, retrying at 09:31:05 UTC · Delayed 15m ·/),
+  ).toBeDefined();
 });
 
 test('a chart notice shows the refusal, or a retry button when the server cannot be reached', () => {
