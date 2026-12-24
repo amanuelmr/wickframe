@@ -167,6 +167,11 @@ def stoch(p, bars, t=None):
     return {"k": k, "d": d}
 
 
+def cci(p, bars, t=None):
+    _, h, l, c, _ = bars
+    return {"cci": talib.CCI(h, l, c, timeperiod=p["length"])}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -239,6 +244,11 @@ CASES = {
         {"length": 1, "smoothK": 1, "smoothD": 1},
         {"length": 14, "smoothK": 1, "smoothD": 3},
         {"length": 50, "smoothK": 3, "smoothD": 5},
+    ]),
+    "cci": (cci, [
+        {"length": 2},
+        {"length": 20},
+        {"length": 200},
     ]),
 }
 

@@ -40,6 +40,7 @@ func builtins() *Registry {
 	r.register(donchianDescriptor, newDonchian)
 	r.register(macdDescriptor, newMACD)
 	r.register(stochDescriptor, newStoch)
+	r.register(cciDescriptor, newCCI)
 	return r
 }
 
