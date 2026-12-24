@@ -34,6 +34,7 @@ type StreamState string
 const (
 	StreamConnected    StreamState = "connected"
 	StreamDisconnected StreamState = "disconnected"
+	StreamDisabled     StreamState = "disabled" // its source was disabled or deleted
 )
 
 // Streams streams a source's series while they have users, packed onto
@@ -71,6 +72,8 @@ type streamConn struct {
 	subs    map[StreamSub]bool
 	changes chan []StreamSub // the newest set; a send replaces an unread one
 	cancel  context.CancelFunc
+	retryAt time.Time // when it restarts after err, until an update arrives
+	err     error
 }
 
 // NewStreams returns Streams for a connector, which sends updates to sink with
@@ -223,7 +226,10 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 		if s.clk.Now().Sub(started) >= stableStream {
 			failures = 0
 		}
+		delay := reconnectBackoff.Delay(failures)
+		failures++
 		s.mu.Lock()
+		c.retryAt, c.err = s.clk.Now().Add(delay), err
 		down := make([]string, 0, len(c.subs))
 		for sub := range c.subs {
 			use := s.series[sub]
@@ -234,8 +240,6 @@ func (s *Streams) keep(ctx context.Context, c *streamConn) {
 		for _, topic := range down {
 			s.statuses.Publish(topic, StreamDisconnected)
 		}
-		delay := reconnectBackoff.Delay(failures)
-		failures++
 		s.log.Warn("market data stream ended", "source", s.c.Info().ID, "series", len(subs), logx.KeyErr, err, "restart_in", delay)
 		timer := time.NewTimer(delay)
 		select {
@@ -255,6 +259,7 @@ func (s *Streams) deliver(u CandleUpdate) {
 	back := use != nil && !use.up
 	if use != nil {
 		use.up = true
+		use.conn.retryAt, use.conn.err = time.Time{}, nil
 		u.InstrumentID = use.id
 		u.Resumed = u.Closed && use.resumed
 		use.resumed = use.resumed && !u.Closed
@@ -272,6 +277,19 @@ func (s *Streams) deliver(u CandleUpdate) {
 	if use != nil {
 		s.sink.Candle(u)
 	}
+}
+
+// Failing returns the earliest time a failed connection restarts and why it
+// failed, or a zero time when none is failing.
+func (s *Streams) Failing() (retryAt time.Time, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		if !c.retryAt.IsZero() && (retryAt.IsZero() || c.retryAt.Before(retryAt)) {
+			retryAt, err = c.retryAt, c.err
+		}
+	}
+	return retryAt, err
 }
 
 type sinkFunc func(CandleUpdate)

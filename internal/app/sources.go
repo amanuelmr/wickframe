@@ -50,7 +50,7 @@ func syncCatalogue(ctx context.Context, repo marketdata.InstrumentRepository, sl
 	log.Info("synced the instrument catalogue", "source", slug, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
 }
 
-func refreshCatalogues(ctx context.Context, repo marketdata.InstrumentRepository, slugs []string, connectors marketdata.ConnectorMap, log *slog.Logger) error {
+func refreshCatalogues(ctx context.Context, repo marketdata.InstrumentRepository, connectors marketdata.Connectors, log *slog.Logger) error {
 	for {
 		timer := time.NewTimer(catalogueRefresh + rand.N(time.Hour)) //nolint:gosec // jitter, not security
 		select {
@@ -59,8 +59,10 @@ func refreshCatalogues(ctx context.Context, repo marketdata.InstrumentRepository
 			return nil
 		case <-timer.C:
 		}
-		for _, slug := range slugs {
-			syncCatalogue(ctx, repo, slug, connectors[slug], log)
+		for _, slug := range connectors.Slugs() {
+			if c := connectors.Connector(slug); c != nil {
+				syncCatalogue(ctx, repo, slug, c, log)
+			}
 		}
 	}
 }
