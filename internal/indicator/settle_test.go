@@ -80,6 +80,8 @@ func TestSettle(t *testing.T) {
 		{"willr", map[string]any{}, 0, 0, 0},
 		// The slow EMA settles at 25 + 360, the signal 124 after, less the warm-up of 33.
 		{"macd", map[string]any{}, 0, 0, 476},
+		// Wilder smoothing twice from the first DI at bar 14, less the warm-up of 27.
+		{"adx", map[string]any{}, 0, 0, 733},
 	} {
 		d, _ := indicator.Builtins.Lookup(tt.id)
 		p, _ := d.Resolve(tt.params)

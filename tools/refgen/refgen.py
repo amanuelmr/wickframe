@@ -177,6 +177,16 @@ def willr(p, bars, t=None):
     return {"r": talib.WILLR(h, l, c, timeperiod=p["length"])}
 
 
+def adx(p, bars, t=None):
+    _, h, l, c, _ = bars
+    n = p["length"]
+    return {
+        "adx": talib.ADX(h, l, c, timeperiod=n),
+        "plusDI": talib.PLUS_DI(h, l, c, timeperiod=n),
+        "minusDI": talib.MINUS_DI(h, l, c, timeperiod=n),
+    }
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -259,6 +269,11 @@ CASES = {
         {"length": 2},
         {"length": 14},
         {"length": 200},
+    ]),
+    "adx": (adx, [
+        {"length": 2},
+        {"length": 14},
+        {"length": 100},
     ]),
 }
 
