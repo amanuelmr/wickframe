@@ -16,6 +16,7 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as WatchlistsRouteImport } from './routes/watchlists'
 import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
 import { Route as SettingsAuditRouteImport } from './routes/settings/audit'
+import { Route as SettingsDataRouteImport } from './routes/settings/data'
 import { Route as SettingsPasswordRouteImport } from './routes/settings/password'
 import { Route as SettingsSourcesRouteImport } from './routes/settings/sources'
 import { Route as SettingsTokensRouteImport } from './routes/settings/tokens'
@@ -46,6 +47,11 @@ const SettingsAuditRoute = SettingsAuditRouteImport.update({
   path: '/settings/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsDataRoute = SettingsDataRouteImport.update({
+  id: '/settings/data',
+  path: '/settings/data',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsPasswordRoute = SettingsPasswordRouteImport.update({
   id: '/settings/password',
   path: '/settings/password',
@@ -73,6 +79,7 @@ export interface FileRoutesByFullPath {
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/audit': typeof SettingsAuditRoute
+  '/settings/data': typeof SettingsDataRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
   '/settings/tokens': typeof SettingsTokensRoute
@@ -84,6 +91,7 @@ export interface FileRoutesByTo {
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/audit': typeof SettingsAuditRoute
+  '/settings/data': typeof SettingsDataRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
   '/settings/tokens': typeof SettingsTokensRoute
@@ -96,6 +104,7 @@ export interface FileRoutesById {
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/audit': typeof SettingsAuditRoute
+  '/settings/data': typeof SettingsDataRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
   '/settings/tokens': typeof SettingsTokensRoute
@@ -109,6 +118,7 @@ export interface FileRouteTypes {
     | '/watchlists'
     | '/chart/$layoutId'
     | '/settings/audit'
+    | '/settings/data'
     | '/settings/password'
     | '/settings/sources'
     | '/settings/tokens'
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
     | '/watchlists'
     | '/chart/$layoutId'
     | '/settings/audit'
+    | '/settings/data'
     | '/settings/password'
     | '/settings/sources'
     | '/settings/tokens'
@@ -131,6 +142,7 @@ export interface FileRouteTypes {
     | '/watchlists'
     | '/chart/$layoutId'
     | '/settings/audit'
+    | '/settings/data'
     | '/settings/password'
     | '/settings/sources'
     | '/settings/tokens'
@@ -143,6 +155,7 @@ export interface RootRouteChildren {
   WatchlistsRoute: typeof WatchlistsRoute
   ChartLayoutIdRoute: typeof ChartLayoutIdRoute
   SettingsAuditRoute: typeof SettingsAuditRoute
+  SettingsDataRoute: typeof SettingsDataRoute
   SettingsPasswordRoute: typeof SettingsPasswordRoute
   SettingsSourcesRoute: typeof SettingsSourcesRoute
   SettingsTokensRoute: typeof SettingsTokensRoute
@@ -186,6 +199,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsAuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/data': {
+      id: '/settings/data'
+      path: '/settings/data'
+      fullPath: '/settings/data'
+      preLoaderRoute: typeof SettingsDataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/password': {
       id: '/settings/password'
       path: '/settings/password'
@@ -223,6 +243,7 @@ const rootRouteChildren: RootRouteChildren = {
   WatchlistsRoute: WatchlistsRoute,
   ChartLayoutIdRoute: ChartLayoutIdRoute,
   SettingsAuditRoute: SettingsAuditRoute,
+  SettingsDataRoute: SettingsDataRoute,
   SettingsPasswordRoute: SettingsPasswordRoute,
   SettingsSourcesRoute: SettingsSourcesRoute,
   SettingsTokensRoute: SettingsTokensRoute,

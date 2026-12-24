@@ -149,8 +149,9 @@ const listDrawings = `-- name: ListDrawings :many
 
 SELECT id, instrument_key, tool, anchors, style, text, v, z, locked, hidden, version, updated_at
 FROM drawings
-WHERE owner_id = ?1 AND layout_id = ?2 AND instrument_key = ?3
-ORDER BY z, id
+WHERE owner_id = ?1 AND layout_id = ?2
+    AND (CAST(?3 AS TEXT) = '' OR instrument_key = ?3)
+ORDER BY instrument_key, z, id
 `
 
 type ListDrawingsParams struct {
@@ -175,6 +176,7 @@ type ListDrawingsRow struct {
 }
 
 // SPDX-License-Identifier: AGPL-3.0-only
+// An empty instrument_key lists every instrument's.
 func (q *Queries) ListDrawings(ctx context.Context, arg ListDrawingsParams) ([]ListDrawingsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDrawings, arg.OwnerID, arg.LayoutID, arg.InstrumentKey)
 	if err != nil {

@@ -1,10 +1,12 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
 
+-- An empty instrument_key lists every instrument's.
 -- name: ListDrawings :many
 SELECT id, instrument_key, tool, anchors, style, text, v, z, locked, hidden, version, updated_at
 FROM drawings
-WHERE owner_id = sqlc.arg(owner_id) AND layout_id = sqlc.arg(layout_id) AND instrument_key = sqlc.arg(instrument_key)
-ORDER BY z, id;
+WHERE owner_id = sqlc.arg(owner_id) AND layout_id = sqlc.arg(layout_id)
+    AND (CAST(sqlc.arg(instrument_key) AS TEXT) = '' OR instrument_key = sqlc.arg(instrument_key))
+ORDER BY instrument_key, z, id;
 
 -- An existing ID inserts nothing, which the caller reports as a stale version.
 -- name: InsertDrawing :execrows

@@ -59,6 +59,218 @@ export interface Anchor {
   t: number;
 }
 
+export type ArchiveAlertsItem = {[key: string]: unknown};
+
+export type ArchiveFormat = typeof ArchiveFormat[keyof typeof ArchiveFormat];
+
+
+export const ArchiveFormat = {
+  'wickframe-export': 'wickframe-export',
+} as const;
+
+/**
+ * Empty until settings exist.
+ */
+export type ArchiveSettings = {[key: string]: unknown};
+
+/**
+ * Parameter values; defaults where left out.
+ */
+export type IndicatorInstanceParams = {[key: string]: unknown};
+
+export interface IndicatorInstance {
+  /**
+     * Indicator id, as in GET /indicators.
+     * @minLength 1
+     */
+  id: string;
+  /** Parameter values; defaults where left out. */
+  params: IndicatorInstanceParams;
+}
+
+export interface TimeRange {
+  /** Unix ms UTC. */
+  from: number;
+  /** Unix ms UTC. */
+  to: number;
+}
+
+export type PaneTf = typeof PaneTf[keyof typeof PaneTf];
+
+
+export const PaneTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+/**
+ * Chart type.
+ */
+export type PaneType = typeof PaneType[keyof typeof PaneType];
+
+
+export const PaneType = {
+  candles: 'candles',
+  bars: 'bars',
+  line: 'line',
+  area: 'area',
+} as const;
+
+export interface Pane {
+  /**
+     * In the order they were added, which sets their colours.
+     * @maxItems 10
+     */
+  indicators: IndicatorInstance[];
+  /**
+     * Instrument key, such as binance:BTCUSDT.
+     * @pattern ^[^:]+:.+$
+     */
+  instrument: string;
+  /** The visible time range; the newest bars when absent. */
+  range?: TimeRange;
+  tf: PaneTf;
+  /** Chart type. */
+  type: PaneType;
+  volume: boolean;
+}
+
+export interface LayoutDoc {
+  /**
+     * The layout's charts; one until grids exist.
+     * @minItems 1
+     * @maxItems 1
+     */
+  panes: Pane[];
+}
+
+/**
+ * The chart's ink or one of its series colours, by token, so the drawing follows the theme.
+ */
+export type DrawingStyleColor = typeof DrawingStyleColor[keyof typeof DrawingStyleColor];
+
+
+export const DrawingStyleColor = {
+  ink: 'ink',
+  'series-1': 'series-1',
+  'series-2': 'series-2',
+  'series-3': 'series-3',
+  'series-4': 'series-4',
+  'series-5': 'series-5',
+  'series-6': 'series-6',
+} as const;
+
+export interface DrawingStyle {
+  /** The chart's ink or one of its series colours, by token, so the drawing follows the theme. */
+  color: DrawingStyleColor;
+  dash: boolean;
+  /** A Fibonacci retracement's levels, as fractions of its height. */
+  levels?: number[];
+  /**
+     * Line width in CSS pixels.
+     * @minimum 1
+     * @maximum 4
+     */
+  width: number;
+}
+
+export type ArchivedDrawingTool = typeof ArchivedDrawingTool[keyof typeof ArchivedDrawingTool];
+
+
+export const ArchivedDrawingTool = {
+  trend_line: 'trend_line',
+  ray: 'ray',
+  horizontal_line: 'horizontal_line',
+  vertical_line: 'vertical_line',
+  rectangle: 'rectangle',
+  fib_retracement: 'fib_retracement',
+  text: 'text',
+} as const;
+
+export interface ArchivedDrawing {
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
+  anchors: Anchor[];
+  hidden: boolean;
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+  locked: boolean;
+  style: DrawingStyle;
+  /** @maxLength 500 */
+  text?: string;
+  tool: ArchivedDrawingTool;
+  v: number;
+  z: number;
+}
+
+export interface ArchivedLayout {
+  /** Whether it opened on start where it was exported; an import keeps the importer's default. */
+  default: boolean;
+  doc: LayoutDoc;
+  /** On every instrument. */
+  drawings: ArchivedDrawing[];
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+}
+
+export interface WatchlistSection {
+  /**
+     * Instrument keys, such as binance:BTCUSDT, in order, each once.
+     * @maxItems 500
+     */
+  items: string[];
+  /**
+     * Empty for the first section, which holds the rows above the first header; the others are named, uniquely whatever their case.
+     * @maxLength 80
+     */
+  name: string;
+}
+
+export interface ArchivedWatchlist {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  sections: WatchlistSection[];
+}
+
+export interface Archive {
+  /**
+     * Empty until alerts exist.
+     * @maxItems 0
+     */
+  alerts: ArchiveAlertsItem[];
+  /** When it was exported; an import ignores it. */
+  exportedAt?: string;
+  format: ArchiveFormat;
+  layouts: ArchivedLayout[];
+  /** Empty until settings exist. */
+  settings: ArchiveSettings;
+  /**
+     * The archive format's version; an import refuses a newer one than the server's.
+     * @minimum 1
+     */
+  version: number;
+  watchlists: ArchivedWatchlist[];
+}
+
 export type AuditEntryAction = typeof AuditEntryAction[keyof typeof AuditEntryAction];
 
 
@@ -132,36 +344,6 @@ export interface Deletion {
   id: string;
   /** @minimum 1 */
   version: number;
-}
-
-/**
- * The chart's ink or one of its series colours, by token, so the drawing follows the theme.
- */
-export type DrawingStyleColor = typeof DrawingStyleColor[keyof typeof DrawingStyleColor];
-
-
-export const DrawingStyleColor = {
-  ink: 'ink',
-  'series-1': 'series-1',
-  'series-2': 'series-2',
-  'series-3': 'series-3',
-  'series-4': 'series-4',
-  'series-5': 'series-5',
-  'series-6': 'series-6',
-} as const;
-
-export interface DrawingStyle {
-  /** The chart's ink or one of its series colours, by token, so the drawing follows the theme. */
-  color: DrawingStyleColor;
-  dash: boolean;
-  /** A Fibonacci retracement's levels, as fractions of its height. */
-  levels?: number[];
-  /**
-     * Line width in CSS pixels.
-     * @minimum 1
-     * @maximum 4
-     */
-  width: number;
 }
 
 export type DrawingTool = typeof DrawingTool[keyof typeof DrawingTool];
@@ -355,88 +537,6 @@ export interface ConnectorType {
   termsURL: string;
 }
 
-/**
- * Parameter values; defaults where left out.
- */
-export type IndicatorInstanceParams = {[key: string]: unknown};
-
-export interface IndicatorInstance {
-  /**
-     * Indicator id, as in GET /indicators.
-     * @minLength 1
-     */
-  id: string;
-  /** Parameter values; defaults where left out. */
-  params: IndicatorInstanceParams;
-}
-
-export interface TimeRange {
-  /** Unix ms UTC. */
-  from: number;
-  /** Unix ms UTC. */
-  to: number;
-}
-
-export type PaneTf = typeof PaneTf[keyof typeof PaneTf];
-
-
-export const PaneTf = {
-  '1m': '1m',
-  '3m': '3m',
-  '5m': '5m',
-  '15m': '15m',
-  '30m': '30m',
-  '1h': '1h',
-  '2h': '2h',
-  '4h': '4h',
-  '6h': '6h',
-  '12h': '12h',
-  '1D': '1D',
-  '1W': '1W',
-  '1M': '1M',
-} as const;
-
-/**
- * Chart type.
- */
-export type PaneType = typeof PaneType[keyof typeof PaneType];
-
-
-export const PaneType = {
-  candles: 'candles',
-  bars: 'bars',
-  line: 'line',
-  area: 'area',
-} as const;
-
-export interface Pane {
-  /**
-     * In the order they were added, which sets their colours.
-     * @maxItems 10
-     */
-  indicators: IndicatorInstance[];
-  /**
-     * Instrument key, such as binance:BTCUSDT.
-     * @pattern ^[^:]+:.+$
-     */
-  instrument: string;
-  /** The visible time range; the newest bars when absent. */
-  range?: TimeRange;
-  tf: PaneTf;
-  /** Chart type. */
-  type: PaneType;
-  volume: boolean;
-}
-
-export interface LayoutDoc {
-  /**
-     * The layout's charts; one until grids exist.
-     * @minItems 1
-     * @maxItems 1
-     */
-  panes: Pane[];
-}
-
 export interface CreateLayoutInputBody {
   /** A layout whose drawings are copied into the new one. */
   copyDrawingsFrom?: string;
@@ -534,19 +634,6 @@ export interface CreateUserInputBody {
   username: string;
 }
 
-export interface WatchlistSection {
-  /**
-     * Instrument keys, such as binance:BTCUSDT, in order, each once.
-     * @maxItems 500
-     */
-  items: string[];
-  /**
-     * Empty for the first section, which holds the rows above the first header; the others are named, uniquely whatever their case.
-     * @maxLength 80
-     */
-  name: string;
-}
-
 export interface CreateWatchlistInputBody {
   /** Made by the client, so a retry cannot create it twice. */
   id: string;
@@ -614,6 +701,13 @@ export interface DrawingConflict {
 export interface DrawingList {
   /** The drawings on the instrument, by z. */
   items: Drawing[];
+}
+
+export interface ImportOutputBody {
+  /** How many layouts were added. */
+  layouts: number;
+  /** How many watchlists were added. */
+  watchlists: number;
 }
 
 /**
@@ -1819,6 +1913,196 @@ export const useBatchUpdateDrawings = <TError = ErrorType<Problem | DrawingConfl
         TContext
       > => {
       return useMutation(getBatchUpdateDrawingsMutationOptions(options), queryClient);
+    }
+
+export const getExportDataUrl = () => {
+
+
+
+
+  return `/api/v1/export`
+}
+
+/**
+ * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * @summary Export your data
+ */
+export const exportData = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Archive> => {
+
+  return apiFetch<Archive>(getExportDataUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportDataQueryKey = () => {
+    return [
+    `/api/v1/export`
+    ] as const;
+    }
+
+
+export const getExportDataQueryOptions = <TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportData>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportDataQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportData>>> = ({ signal }) => exportData({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportData>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportDataQueryResult = NonNullable<Awaited<ReturnType<typeof exportData>>>
+export type ExportDataQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * @summary Export your data
+ */
+export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportData>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportData>>,
+          TError,
+          Awaited<ReturnType<typeof exportData>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * @summary Export your data
+ */
+export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportData>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportData>>,
+          TError,
+          Awaited<ReturnType<typeof exportData>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * @summary Export your data
+ */
+export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportData>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the caller's layouts with their drawings, and watchlists, as a versioned JSON archive that import takes back, into any account.
+ * @summary Export your data
+ */
+export function useExportData<TData = Awaited<ReturnType<typeof exportData>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportData>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportDataQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getImportDataUrl = () => {
+
+
+
+
+  return `/api/v1/import`
+}
+
+/**
+ * Adds an export archive's layouts, with their drawings, and watchlists to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
+ * @summary Import an archive
+ */
+export const importData = async (archive: Archive, options?: Parameters<typeof apiFetch>[1]): Promise<ImportOutputBody> => {
+
+  return apiFetch<ImportOutputBody>(getImportDataUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(archive)
+  }
+);}
+
+
+
+
+
+export const getImportDataMutationKey = () => ['importData'] as const;
+
+export const getImportDataMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importData>>, TError,ImportDataMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importData>>, TError,ImportDataMutationVariables, TContext> => {
+
+const mutationKey = getImportDataMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importData>>, ImportDataMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importData(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportDataMutationResult = NonNullable<Awaited<ReturnType<typeof importData>>>
+    export type ImportDataMutationBody = Archive
+    export type ImportDataMutationError = ErrorType<Problem>
+    export type ImportDataMutationVariables = {data: Archive}
+
+    /**
+ * Adds an export archive's layouts, with their drawings, and watchlists to the caller's, with new IDs; a name already used gets " (2)" and so on, and the caller's default layout stays. Everything is checked before anything is added.
+ * @summary Import an archive
+ */
+export const useImportData = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importData>>, TError,ImportDataMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof importData>>,
+        TError,
+        ImportDataMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportDataMutationOptions(options), queryClient);
     }
 
 export const getListIndicatorsUrl = () => {

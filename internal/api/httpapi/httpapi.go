@@ -58,6 +58,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerAuth(api, s)
 	registerTokens(api, s)
 	registerAudit(api, s)
+	registerArchive(api, s)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)
