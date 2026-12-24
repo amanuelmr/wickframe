@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,6 +68,9 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	key, created, err := secret.LoadKey(secret.Personal, opts.SecretKey, opts.SecretKeyFile, keyFile)
 	if err != nil {
 		return err
+	}
+	if f := cmp.Or(opts.SecretKeyFile, keyFile); opts.SecretKey == "" && secret.Exposed(f) {
+		log.Warn("other users can read the secret key file: make it readable by its owner only", "file", f)
 	}
 	if created {
 		log.Warn("generated the secret key that encrypts data source credentials: back it up, as they cannot be read without it", "file", keyFile)

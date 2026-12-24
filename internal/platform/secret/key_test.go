@@ -64,3 +64,24 @@ func TestLoadKeyFailsWithoutAKeyInServerMode(t *testing.T) {
 		t.Fatalf("server mode generated a key: %v", err)
 	}
 }
+
+func TestExposedReportsAKeyFileOthersCanRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes do not show who can read a file on Windows")
+	}
+	file := filepath.Join(t.TempDir(), "key")
+	for _, c := range []struct {
+		mode os.FileMode
+		want bool
+	}{{0o600, false}, {0o640, true}, {0o444, true}} {
+		if err := os.WriteFile(file, nil, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(file, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		if got := secret.Exposed(file); got != c.want {
+			t.Errorf("Exposed with mode %v = %v, want %v", c.mode, got, c.want)
+		}
+	}
+}

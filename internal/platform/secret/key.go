@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"strings"
 )
 
@@ -24,9 +25,10 @@ const (
 // ErrNoKey is returned in server mode when no master key is given.
 var ErrNoKey = errors.New("no secret key: set WICKFRAME_SECRET_KEY or WICKFRAME_SECRET_KEY_FILE")
 
-// LoadKey returns the master key (11-security §5): value, base64, or else the
-// base64 content of file; with neither, in personal mode, the key in
-// generated, a file it writes with a new key on first run, reporting created.
+// LoadKey returns the master key (11-security §5) from value or file, both
+// base64. With neither, in personal mode, it reads the key from the file
+// generated, creating that file with a new key first if it does not exist,
+// and reports whether it did.
 func LoadKey(mode Mode, value, file, generated string) (key []byte, created bool, err error) {
 	switch {
 	case value != "":
@@ -52,6 +54,13 @@ func LoadKey(mode Mode, value, file, generated string) (key []byte, created bool
 		return nil, false, fmt.Errorf("write secret key: %w", err)
 	}
 	return key, true, nil
+}
+
+// Exposed reports whether users other than its owner can read file. It is
+// false on Windows, where file modes do not show it.
+func Exposed(file string) bool {
+	fi, err := os.Stat(file)
+	return err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o044 != 0
 }
 
 func readKey(file string) ([]byte, error) {
