@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -353,4 +354,29 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 
 func TestServerModeSecurityOnSQLite(t *testing.T) {
 	runAuthSuite(t, func(*testing.T) map[string]any { return nil })
+}
+
+func TestSignInLimitsFollowXForwardedForOnlyFromATrustedProxy(t *testing.T) {
+	attempt := func(c *client, i int) int {
+		code, _ := c.do(http.MethodPost, "/api/v1/session", map[string]string{"username": "nobody", "password": "x"},
+			"X-Forwarded-For", "198.51.100."+strconv.Itoa(i))
+		return code
+	}
+	s := startServer(t, nil)
+	c := s.client(t)
+	code := 0
+	for i := range 11 {
+		code = attempt(c, i)
+	}
+	if code != http.StatusTooManyRequests {
+		t.Errorf("attempt 11 from an untrusted client naming a new address each time = %d, want 429", code)
+	}
+
+	s = startServer(t, map[string]any{"server.trustedProxies": []string{"127.0.0.0/8"}})
+	c = s.client(t)
+	for i := range 11 {
+		if code := attempt(c, i); code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d from client %d behind a trusted proxy = %d, want 401", i+1, i, code)
+		}
+	}
 }

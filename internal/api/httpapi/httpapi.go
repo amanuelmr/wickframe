@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/alexedwards/scs/v2"
@@ -34,8 +35,11 @@ type Services struct {
 	Identity    *identity.Service
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
 	Sessions *scs.SessionManager
-	Clock    clock.Clock
-	Log      *slog.Logger
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
+	// client a sign-in is limited for.
+	TrustedProxies []netip.Prefix
+	Clock          clock.Clock
+	Log            *slog.Logger
 }
 
 // New registers the API's operations on mux and returns the API, whose

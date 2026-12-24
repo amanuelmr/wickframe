@@ -53,7 +53,7 @@ with `knadh/koanf` v2; the CLI uses `spf13/cobra`.
 ### 2.2 Key settings (initial)
 
 Implemented today: `mode`, `server.listen`, `server.publicURL`,
-`server.shutdownDelay`, `server.admin.listen`, `dataDir`, `database.*`, `sources`,
+`server.trustedProxies`, `server.shutdownDelay`, `server.admin.listen`, `dataDir`, `database.*`, `sources`,
 `security.*`, `auth.session.*` and `log.*`. The rest are planned.
 
 ```yaml
@@ -62,7 +62,7 @@ server:
   listen: "127.0.0.1:7317"  # loopback only in personal mode, which has no sign-in (FR-USER-01)
   publicURL: ""             # the URL browsers use, such as behind a reverse proxy on this host; the only Host answered and Origin allowed
   shutdownDelay: 0s         # up to 15s: on SIGTERM /readyz answers 503 this long before the listener closes, so a load balancer stops first
-  trustedProxies: []        # CIDRs allowed to set X-Forwarded-*
+  trustedProxies: []        # CIDRs of reverse proxies whose X-Forwarded-For names the client (the sign-in limit's)
   targets: ["all"]          # ADR-0003 roles
   admin:
     listen: ""              # e.g. "127.0.0.1:7318": then /metrics is served only there (pprof is planned)
@@ -230,6 +230,14 @@ location / {
 
 Caddy's `reverse_proxy` passes the `Host` header by default, so it needs no
 extra setting.
+
+Sign-in attempts are limited per client address. Behind a proxy every request
+comes from the proxy's address, so set `server.trustedProxies` to it, as a CIDR:
+a request from a trusted proxy is then from the rightmost address in
+`X-Forwarded-For` that is not itself a trusted proxy. nginx appends the address
+with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, and Caddy
+does by default. A request from anywhere else is from its own address, whatever
+`X-Forwarded-For` it sends.
 
 ## 5. Upgrades
 
