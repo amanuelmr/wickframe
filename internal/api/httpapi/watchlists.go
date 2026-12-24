@@ -317,8 +317,23 @@ func firstItems(s Services) func(context.Context) []string {
 				return keys
 			}
 		}
+		// The first sync failed, as when the source was unreachable: what is
+		// stored now would otherwise outlast it.
+		all, _ := s.Sources.Sources(ctx)
+		for _, src := range all {
+			if symbols, ok := wellKnown[src.Connector]; ok && slices.Contains(running, src.Slug) {
+				return []string{src.Slug + ":" + symbols[0], src.Slug + ":" + symbols[1]}
+			}
+		}
 		return []string{"fake:DEMO"}
 	}
+}
+
+// wellKnown are BTC and ETH in dollars, as each connector names them.
+var wellKnown = map[string][2]string{
+	"binance":  {"BTCUSDT", "ETHUSDT"},
+	"kraken":   {"BTC/USD", "ETH/USD"},
+	"coinbase": {"BTC-USD", "ETH-USD"},
 }
 
 // pick returns the key of base's instrument quoted in USD, USDT or USDC, in

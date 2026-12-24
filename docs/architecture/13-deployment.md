@@ -113,8 +113,10 @@ blocks some countries, the US among them).
 If Binance cannot be reached on the first start, the server still starts, and
 Settings → Sources lists it with the catalogue error; it is still shown as
 connected. Its catalogue is fetched again on the daily refresh, or at once when the
-source is turned off and on. Until then it has no instruments, so the first layout
-and watchlist fall back to `fake:DEMO`, which shows no data.
+source is turned off and on. The first layout and watchlist still open its BTC and
+ETH dollar pairs (`binance:BTCUSDT`, `binance:ETHUSDT`), which show data once the
+catalogue is in. Startup waits for the first sync (up to 30 s), so a browser
+opened meanwhile gets 503 until it ends.
 
 Their credentials are encrypted with the master key (11-security §5), read from
 `security.secretKey` (`WICKFRAME_SECURITY_SECRET_KEY`, base64) or the file named by
