@@ -28,6 +28,9 @@ func TestContract(t *testing.T) {
 	t.Run("candles", func(t *testing.T) {
 		storetest.TestCandles(t, func(t *testing.T) marketdata.CandleRepository { return newStore(t) })
 	})
+	t.Run("history reads", func(t *testing.T) {
+		storetest.TestHistoryReads(t, func(t *testing.T) storetest.HistoryRepository { return newStore(t) })
+	})
 	t.Run("instruments", func(t *testing.T) {
 		storetest.TestInstruments(t, func(t *testing.T) marketdata.InstrumentRepository { return newStore(t) })
 	})
@@ -83,4 +86,16 @@ func TestConnectionSettings(t *testing.T) {
 	if _, err := s.read.ExecContext(t.Context(), "DELETE FROM candles"); err == nil {
 		t.Error("a write through the read pool succeeded, want query_only to reject it")
 	}
+}
+
+func BenchmarkHistoryReads(b *testing.B) {
+	s, err := Open(b.Context(), filepath.Join(b.TempDir(), "wickframe.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = s.Close() })
+	if err := s.Migrate(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+	storetest.BenchmarkHistoryReads(b, s)
 }
