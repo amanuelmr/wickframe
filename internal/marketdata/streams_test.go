@@ -34,7 +34,7 @@ type streamStub struct {
 }
 
 func (s *streamStub) Info() marketdata.ConnectorInfo {
-	return marketdata.ConnectorInfo{ID: "stub", Limits: marketdata.Limits{MaxStreamsPerConnection: s.max}}
+	return marketdata.ConnectorInfo{ID: "stub", StreamTimeframes: s.native, Limits: marketdata.Limits{MaxStreamsPerConnection: s.max}}
 }
 
 func (s *streamStub) record(event string, subs []marketdata.StreamSub) {

@@ -52,13 +52,10 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", opts.DataDir, "sources", opts.Sources)
 	clk := clock.System{}
 	limiters := marketdata.NewHostLimiters(clk)
-	connectors := make(marketdata.ConnectorMap, len(opts.Sources))
 	for _, slug := range opts.Sources {
-		c, err := newConnector(slug, clk, limiters)
-		if err != nil {
+		if _, err := newConnector(slug, clk, limiters); err != nil {
 			return err
 		}
-		connectors[slug] = marketdata.Derive(c, clk)
 	}
 
 	if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
@@ -72,34 +69,27 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err := store.Migrate(ctx); err != nil {
 		return err
 	}
-	for _, slug := range opts.Sources {
-		syncCatalogue(ctx, store, slug, connectors[slug], log)
-	}
 
 	hub := bus.New[marketdata.CandleUpdate]()
 	persister := marketdata.NewPersister(store, hub)
-	history := marketdata.NewHistory(store, store, clk, connectors)
+	statuses := bus.New[marketdata.StreamState]()
+	pub := &publisher{hub: hub, log: log}
+	build := func(s marketdata.Source) (marketdata.Connector, error) {
+		return newConnector(s.Connector, clk, limiters)
+	}
+	sources := marketdata.NewRegistry(build, store, pub, statuses, clk, log)
+	history := marketdata.NewHistory(store, store, clk, sources)
 	backfills := bus.New[marketdata.Gap]()
 	gaps := marketdata.NewGaps(store, history, hub, backfills, clk, log)
-	children := []supervise.Child{{Name: "persister", Run: persister.Run}, {Name: "gaps", Run: gaps.Run}}
-	statuses := bus.New[marketdata.StreamState]()
-	streams := make(map[string]*marketdata.Streams, len(connectors))
-	infos := make(map[string]marketdata.ConnectorInfo, len(connectors))
+	pub.gaps = gaps
+	infos := make(map[string]marketdata.ConnectorInfo, len(opts.Sources))
 	for _, slug := range opts.Sources {
-		streams[slug] = marketdata.NewStreams(connectors[slug], publisher{hub, gaps, log}, statuses, clk, log)
-		infos[slug] = connectors[slug].Info()
-		children = append(children, supervise.Child{Name: "streams " + slug, Run: streams[slug].Run})
-	}
-	acquire := func(in marketdata.Instrument, tf marketdata.Timeframe) func() {
-		if s := streams[in.Source]; s != nil {
-			return s.Acquire(in, tf)
-		}
-		return func() {}
+		sources.Apply(marketdata.Source{Connector: slug, Slug: slug, Enabled: true})
+		infos[slug] = sources.Connector(slug).Info()
 	}
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
-	children = append(children, supervise.Child{Name: "indicators", Run: indicators.Run})
 	gateway := ws.New(ws.Config{
-		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: acquire,
+		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: sources.Acquire,
 		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk,
 	})
 
@@ -108,14 +98,18 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
 
-	children = append(children,
-		supervise.Child{Name: "catalogue", Run: func(ctx context.Context) error {
-			return refreshCatalogues(ctx, store, opts.Sources, connectors, log)
+	children := []supervise.Child{
+		{Name: "persister", Run: persister.Run},
+		{Name: "gaps", Run: gaps.Run},
+		{Name: "sources", Run: sources.Run},
+		{Name: "indicators", Run: indicators.Run},
+		{Name: "catalogue", Run: func(ctx context.Context) error {
+			return refreshCatalogues(ctx, store, sources, log)
 		}},
-		supervise.Child{Name: "http", Run: func(ctx context.Context) error {
+		{Name: "http", Run: func(ctx context.Context) error {
 			return serveHTTP(ctx, ln, names.check(mux), gateway)
 		}},
-	)
+	}
 	// Children stop in reverse: the API first, the persister last.
 	return supervise.New(log, clk, children...).Run(ctx)
 }
