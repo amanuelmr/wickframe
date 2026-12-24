@@ -723,7 +723,7 @@ export const SourceStatusState = {
 
 export interface SourceStatus {
   lastError?: string;
-  /** While connecting, when a failed stream is tried again. */
+  /** When a failed stream, or a failed catalogue sync, is tried again. */
   retryAt?: string;
   state: SourceStatusState;
 }

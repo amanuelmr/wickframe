@@ -236,7 +236,7 @@ flowchart LR
 | `/chart/$layoutId?symbol=&tf=` | Main charting workspace: a layout's chart, or with `symbol` the chart the URL names, in that layout |
 | `/alerts` · `/alerts/$id` | Alert list and editor, history |
 | `/watchlists` | Watchlist management (also a chart side panel) |
-| `/settings/*` | Data sources, notification channels, account, API tokens, appearance. `/settings/sources` lists each source's name, connector, status in words (connected, connecting with when it retries, error, disabled), freshness, an enabled toggle and its last error; adds and edits a source with a form generated from its connector's settings schema, where a secret field shows "configured …1234" and replaces the value only when one is typed; tests a source inline, and asks before deleting one, again naming what uses it. Under the chart, the source's name is followed by the same status and freshness (FR-DATA-13) |
+| `/settings/*` | Data sources, notification channels, account, API tokens, appearance. `/settings/sources` lists each source's name, connector, status in words (connected, connecting or error with when it retries, disabled), freshness, an enabled toggle and its last error; adds and edits a source with a form generated from its connector's settings schema, where a secret field shows "configured …1234" and replaces the value only when one is typed; tests a source inline, and asks before deleting one, again naming what uses it. Under the chart, the source's name is followed by the same status and freshness (FR-DATA-13) |
 | `/admin/*` | Users, system status (server mode, admin role) |
 | `/login` | Server mode authentication |
 

@@ -14,6 +14,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/platform/retry"
 )
 
 // SourceState is how a configured source is doing.
@@ -23,7 +24,7 @@ type SourceState string
 const (
 	SourceConnected  SourceState = "connected" // running, and every stream it has open is up
 	SourceConnecting SourceState = "connecting"
-	SourceFailed     SourceState = "error" // enabled, but it could not start
+	SourceFailed     SourceState = "error" // enabled, but it could not start or sync its catalogue
 	SourceDisabled   SourceState = "disabled"
 )
 
@@ -62,11 +63,13 @@ type Registry struct {
 }
 
 type runningSource struct {
+	slug    string
 	c       Connector
 	streams *Streams
 	cancel  context.CancelFunc
-	done    chan struct{} // closed when its goroutine ends, once started
+	done    chan struct{} // closed when its goroutines end, once started
 	syncErr error         // the last catalogue sync's
+	retryAt time.Time     // when a failed catalogue sync is tried again
 }
 
 // streamUse is one Acquire, which a source that starts later or again
@@ -87,8 +90,11 @@ func NewRegistry(life context.Context, build func(Source) (Connector, error), re
 	}
 }
 
-// catalogueTimeout bounds the catalogue sync that Apply waits for.
+// catalogueTimeout bounds a catalogue sync.
 const catalogueTimeout = 30 * time.Second
+
+// catalogueBackoff spaces the syncs of a catalogue whose last sync failed.
+var catalogueBackoff = retry.Backoff{Base: 30 * time.Second, Max: 30 * time.Minute}
 
 // Apply stops the source's running connector, if any, and starts it again if
 // it is enabled. A source that cannot start is kept with its error. Apply
@@ -125,24 +131,12 @@ func (r *Registry) Apply(s Source) {
 		return
 	}
 	c = Derive(c, r.clk)
-	rs := &runningSource{c: c, streams: NewStreams(c, r.sink, r.statuses, r.clk, r.log)}
+	rs := &runningSource{slug: s.Slug, c: c, streams: NewStreams(c, r.sink, r.statuses, r.clk, r.log)}
 	r.mu.Lock()
 	r.syncing[s.Slug] = true
 	r.mu.Unlock()
 	// Not the caller's ctx: a change applies whether or not its request waits.
-	sctx, cancel := context.WithTimeout(r.life, catalogueTimeout)
-	start := r.clk.Now()
-	diff, err := SyncCatalogue(sctx, r.repo, s.Slug, c)
-	cancel()
-	if r.CatalogueSynced != nil {
-		r.CatalogueSynced(s.Slug, r.clk.Now().Sub(start))
-	}
-	if err != nil {
-		r.log.Error("could not sync the instrument catalogue", "source", s.Slug, logx.KeyErr, err)
-	} else {
-		r.log.Info("synced the instrument catalogue", "source", s.Slug, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
-	}
-	rs.syncErr = err
+	rs.syncErr = r.syncCatalogue(r.life, rs)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.syncing, s.Slug)
@@ -198,15 +192,70 @@ func (r *Registry) stop(slug string) {
 	}
 }
 
-// start runs a source's streams under Run's ctx.
+// start runs a source's streams under Run's ctx, and syncs its catalogue
+// again until a sync succeeds if the last one failed.
 // It is called with r.mu held.
 func (r *Registry) start(runCtx context.Context, rs *runningSource) {
 	ctx, cancel := context.WithCancel(runCtx)
 	rs.cancel, rs.done = cancel, make(chan struct{})
+	resync := rs.syncErr != nil
 	r.wg.Go(func() {
 		defer close(rs.done)
+		var wg sync.WaitGroup
+		if resync {
+			wg.Go(func() { r.resync(ctx, rs) })
+		}
 		_ = rs.streams.Run(ctx)
+		wg.Wait()
 	})
+}
+
+// syncCatalogue syncs a source's catalogue and logs the outcome.
+func (r *Registry) syncCatalogue(ctx context.Context, rs *runningSource) error {
+	ctx, cancel := context.WithTimeout(ctx, catalogueTimeout)
+	defer cancel()
+	start := r.clk.Now()
+	diff, err := SyncCatalogue(ctx, r.repo, rs.slug, rs.c)
+	if r.CatalogueSynced != nil {
+		r.CatalogueSynced(rs.slug, r.clk.Now().Sub(start))
+	}
+	if err != nil {
+		r.log.Error("could not sync the instrument catalogue", "source", rs.slug, logx.KeyErr, err)
+		return err
+	}
+	r.log.Info("synced the instrument catalogue", "source", rs.slug, "new", len(diff.New), "delisted", len(diff.Delisted), "changed", len(diff.Changed))
+	return nil
+}
+
+// resync syncs a source's catalogue with backoff until a sync succeeds or ctx
+// ends. As stop waits for it, a sync never outlives the source it was for.
+func (r *Registry) resync(ctx context.Context, rs *runningSource) {
+	for attempt := 0; ; attempt++ {
+		delay := catalogueBackoff.Delay(attempt)
+		r.mu.Lock()
+		rs.retryAt = r.clk.Now().Add(delay)
+		r.mu.Unlock()
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		err := r.syncCatalogue(ctx, rs)
+		if ctx.Err() != nil {
+			return
+		}
+		r.mu.Lock()
+		rs.syncErr = err
+		if err == nil {
+			rs.retryAt = time.Time{}
+		}
+		r.mu.Unlock()
+		if err == nil {
+			return
+		}
+	}
 }
 
 // publish sends state to every series of the source in use.
@@ -294,8 +343,9 @@ func (r *Registry) Status(slug string) SourceStatus {
 	r.mu.Lock()
 	rs, failed, syncing := r.running[slug], r.failed[slug], r.syncing[slug]
 	var syncErr error
+	var syncAt time.Time
 	if rs != nil {
-		syncErr = rs.syncErr
+		syncErr, syncAt = rs.syncErr, rs.retryAt
 	}
 	r.mu.Unlock()
 	switch {
@@ -306,10 +356,10 @@ func (r *Registry) Status(slug string) SourceStatus {
 	case rs == nil:
 		return SourceStatus{State: SourceDisabled}
 	}
-	st := SourceStatus{State: SourceConnected}
 	if syncErr != nil {
-		st.LastError = syncErr.Error()
+		return SourceStatus{State: SourceFailed, RetryAt: syncAt, LastError: syncErr.Error()}
 	}
+	st := SourceStatus{State: SourceConnected}
 	if retryAt, err := rs.streams.Failing(); !retryAt.IsZero() {
 		st.State, st.RetryAt = SourceConnecting, retryAt
 		if err != nil {

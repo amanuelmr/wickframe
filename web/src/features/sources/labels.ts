@@ -13,7 +13,7 @@ export function statusLabel(status: SourceStatus): string {
     case 'connecting':
       return status.retryAt ? `Connecting, retrying at ${utcTime(status.retryAt)}` : 'Connecting';
     case 'error':
-      return 'Error';
+      return status.retryAt ? `Error, retrying at ${utcTime(status.retryAt)}` : 'Error';
     default:
       return 'Disabled';
   }

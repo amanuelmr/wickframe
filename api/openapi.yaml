@@ -1021,7 +1021,7 @@ components:
         lastError:
           type: string
         retryAt:
-          description: While connecting, when a failed stream is tried again.
+          description: When a failed stream, or a failed catalogue sync, is tried again.
           format: date-time
           type: string
         state:

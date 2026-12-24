@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -284,4 +285,112 @@ func TestRegistryAppliesASourceWhileAnotherSyncsItsCatalogue(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Apply waited for another source's catalogue")
 	}
+}
+
+// flakyCatalogue fails its first fails catalogue syncs; with block set, every
+// sync after the first waits for its context to end.
+type flakyCatalogue struct {
+	*streamStub
+	fails int
+	block bool
+
+	mu    sync.Mutex
+	calls int
+}
+
+func (c *flakyCatalogue) Instruments(ctx context.Context) ([]marketdata.Instrument, error) {
+	c.mu.Lock()
+	c.calls++
+	n := c.calls
+	c.mu.Unlock()
+	if c.block && n > 1 {
+		<-ctx.Done()
+		return nil, fmt.Errorf("instruments: %w", ctx.Err())
+	}
+	if n <= c.fails {
+		return nil, errors.New("catalogue unreachable")
+	}
+	return c.streamStub.Instruments(ctx)
+}
+
+func (c *flakyCatalogue) syncs() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
+}
+
+// runFlaky runs a Registry whose sources all build c, stopped when the test
+// ends, and returns it with its instrument store.
+func runFlaky(t *testing.T, c *flakyCatalogue) (*marketdata.Registry, *memStore) {
+	t.Helper()
+	store := newMemStore()
+	r := marketdata.NewRegistry(t.Context(), func(marketdata.Source) (marketdata.Connector, error) { return c, nil }, store,
+		sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = r.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return r, store
+}
+
+func TestRegistryReportsAFailedCatalogueSyncAndRetriesItUntilItSucceeds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &flakyCatalogue{streamStub: &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}, fails: 2}
+		r, store := runFlaky(t, c)
+		r.Apply(stubSource)
+		synctest.Wait()
+		for i, within := range []time.Duration{30 * time.Second, time.Minute} {
+			got := r.Status("stub")
+			if got.State != marketdata.SourceFailed || got.LastError != "sync stub catalogue: catalogue unreachable" ||
+				got.RetryAt.Before(time.Now()) || got.RetryAt.After(time.Now().Add(within)) {
+				t.Fatalf("after %d failed syncs: %+v, want an error retrying within %v", i+1, got, within)
+			}
+			time.Sleep(time.Until(got.RetryAt) + time.Millisecond)
+			synctest.Wait()
+		}
+		if got := r.Status("stub"); got != (marketdata.SourceStatus{State: marketdata.SourceConnected}) {
+			t.Errorf("after the sync succeeded: %+v, want connected", got)
+		}
+		if _, err := store.Instrument(t.Context(), "stub", "A"); err != nil {
+			t.Errorf("instrument after the sync succeeded: %v", err)
+		}
+	})
+}
+
+func TestRegistryEndsACatalogueRetryWhenTheSourceIsDisabledOrDeleted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &flakyCatalogue{streamStub: &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}, fails: 1, block: true}
+		r, store := runFlaky(t, c)
+		r.Apply(stubSource)
+		synctest.Wait()
+		time.Sleep(time.Until(r.Status("stub").RetryAt) + time.Millisecond)
+		synctest.Wait()
+		if c.syncs() != 2 {
+			t.Fatalf("syncs = %d, want the retry in flight", c.syncs())
+		}
+		disabled := stubSource
+		disabled.Enabled, disabled.Version = false, 1
+		r.Apply(disabled)
+		if got := r.Status("stub"); got != (marketdata.SourceStatus{State: marketdata.SourceDisabled}) {
+			t.Errorf("after disabling: %+v, want disabled", got)
+		}
+		r.Remove("stub")
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if got := r.Status("stub"); got != (marketdata.SourceStatus{State: marketdata.SourceDisabled}) {
+			t.Errorf("an hour after deleting: %+v, want disabled", got)
+		}
+		if c.syncs() != 2 {
+			t.Errorf("syncs = %d an hour after deleting, want no more than the 2 before", c.syncs())
+		}
+		if _, err := store.Instrument(t.Context(), "stub", "A"); err == nil {
+			t.Error("the cancelled retry stored the catalogue")
+		}
+	})
 }
