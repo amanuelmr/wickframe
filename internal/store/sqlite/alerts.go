@@ -85,7 +85,7 @@ func (s *Store) UpdateAlert(ctx context.Context, owner id.ID, a alert.Alert, exp
 		n, err := q.UpdateAlert(ctx, db.UpdateAlertParams{
 			Name: a.Name, InstrumentKey: a.Instrument, Tf: int64(a.TF), Condition: string(cond), Policy: string(a.Policy),
 			RearmMs: a.Rearm.Milliseconds(), ExpiresAt: a.ExpiresAt, Enabled: boolInt(a.Enabled), Version: int64(a.Version),
-			UpdatedAt: a.UpdatedAt, ID: a.ID[:], OwnerID: owner[:], Expected: int64(expected),
+			UpdatedAt: a.UpdatedAt, ID: a.ID[:], OwnerID: owner[:], Expected: int64(expected), Reset: boolInt(reset),
 		})
 		if err != nil {
 			return err
@@ -145,6 +145,7 @@ func (s *Store) Enabled(ctx context.Context) ([]alert.Owned, error) {
 		if out[i], err = toOwned(db.Alert{
 			ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
 			RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			Generation: r.Generation,
 		}, r.State); err != nil {
 			return nil, err
 		}
@@ -161,13 +162,33 @@ func (s *Store) OwnedAlert(ctx context.Context, a id.ID) (alert.Owned, error) {
 	return toOwned(db.Alert{
 		ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
 		RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Generation: r.Generation,
 	}, r.State)
 }
 
 // Commit implements alert.Repository.
 func (s *Store) Commit(ctx context.Context, c alert.Commit) error {
 	return s.inTx(ctx, func(q *db.Queries) error {
+		live := map[id.ID]bool{}
+		check := func(a id.ID) (bool, error) {
+			if ok, seen := live[a]; seen {
+				return ok, nil
+			}
+			g, err := q.LiveAlertGeneration(ctx, a[:])
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return false, err
+			}
+			want, ok := c.Generations[a]
+			live[a] = err == nil && ok && int64(want) == g
+			return live[a], nil
+		}
 		for a, st := range c.States {
+			if ok, err := check(a); err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			b, err := json.Marshal(st)
 			if err != nil {
 				return err
@@ -177,6 +198,12 @@ func (s *Store) Commit(ctx context.Context, c alert.Commit) error {
 			}
 		}
 		for _, e := range c.Events {
+			if ok, err := check(e.Alert); err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			vals, err := json.Marshal(e.Values)
 			if err != nil {
 				return err
@@ -193,6 +220,12 @@ func (s *Store) Commit(ctx context.Context, c alert.Commit) error {
 			}
 		}
 		for _, a := range c.Disable {
+			if ok, err := check(a); err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			if err := q.DisableAlert(ctx, db.DisableAlertParams{UpdatedAt: c.At, ID: a[:]}); err != nil {
 				return err
 			}
@@ -218,7 +251,7 @@ func toOwned(r db.Alert, state sql.NullString) (alert.Owned, error) {
 	if err != nil {
 		return alert.Owned{}, err
 	}
-	o := alert.Owned{Owner: id.ID(r.OwnerID), Alert: a}
+	o := alert.Owned{Owner: id.ID(r.OwnerID), Alert: a, Generation: int32(r.Generation)} //nolint:gosec // a count of resets
 	if state.Valid {
 		if err := json.Unmarshal([]byte(state.String), &o.State); err != nil {
 			return alert.Owned{}, fmt.Errorf("alert %s state: %w", a.ID, err)

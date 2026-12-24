@@ -14,6 +14,7 @@ CREATE TABLE alerts (
     expires_at     bigint   NOT NULL,
     enabled        boolean  NOT NULL,
     version        integer  NOT NULL CHECK (version > 0),
+    generation     integer  NOT NULL DEFAULT 0,
     created_at     bigint   NOT NULL,
     updated_at     bigint   NOT NULL
 );

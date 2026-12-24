@@ -34,7 +34,7 @@ func TestOutbox(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 	events := make([]alert.Event, 0, 3)
 	for i := range 3 {
 		events = append(events, alert.Event{ID: id.New(time.UnixMilli(T0 + int64(i))), Alert: a.ID, BarT: T0, FiredAt: T0 + int64(i), Values: alert.Values{A: 2, B: 1, Upper: alert.NA, Ref: alert.NA}})
-		if err := s.Commit(t.Context(), alert.Commit{Events: events[i : i+1], At: T0 + int64(i)}); err != nil {
+		if err := s.Commit(t.Context(), alert.Commit{Events: events[i : i+1], At: T0 + int64(i), Generations: map[id.ID]int32{a.ID: 0}}); err != nil {
 			t.Fatal(err)
 		}
 	}

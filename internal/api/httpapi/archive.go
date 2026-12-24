@@ -190,11 +190,8 @@ func registerArchive(api huma.API, s Services) {
 			return nil, huma.Error500InternalServerError("")
 		}
 		for i, al := range alerts {
-			created, err := s.Alerts.Create(ctx, owner(ctx), al)
-			if err == nil && !in.Body.Alerts[i].Enabled {
-				_, err = s.Alerts.SetEnabled(ctx, owner(ctx), created.ID, false)
-			}
-			if err != nil {
+			al.Enabled = in.Body.Alerts[i].Enabled
+			if _, err := s.Alerts.Import(ctx, owner(ctx), al); err != nil {
 				s.Log.ErrorContext(ctx, "import alert", logx.KeyErr, err)
 				return nil, huma.Error500InternalServerError("")
 			}

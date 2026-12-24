@@ -115,7 +115,7 @@ func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (GetAlertRow
 
 const getOwnedAlert = `-- name: GetOwnedAlert :one
 SELECT a.id, a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
-    a.created_at, a.updated_at, s.state
+    a.created_at, a.updated_at, s.state, a.generation
 FROM alerts a LEFT JOIN alert_state s ON s.alert_id = a.id
 WHERE a.id = $1
 `
@@ -135,6 +135,7 @@ type GetOwnedAlertRow struct {
 	CreatedAt     int64
 	UpdatedAt     int64
 	State         []byte
+	Generation    int32
 }
 
 func (q *Queries) GetOwnedAlert(ctx context.Context, id pgtype.UUID) (GetOwnedAlertRow, error) {
@@ -155,6 +156,7 @@ func (q *Queries) GetOwnedAlert(ctx context.Context, id pgtype.UUID) (GetOwnedAl
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.State,
+		&i.Generation,
 	)
 	return i, err
 }
@@ -353,7 +355,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 
 const listEnabledAlerts = `-- name: ListEnabledAlerts :many
 SELECT a.id, a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
-    a.created_at, a.updated_at, s.state
+    a.created_at, a.updated_at, s.state, a.generation
 FROM alerts a LEFT JOIN alert_state s ON s.alert_id = a.id
 WHERE a.enabled = true
 `
@@ -373,6 +375,7 @@ type ListEnabledAlertsRow struct {
 	CreatedAt     int64
 	UpdatedAt     int64
 	State         []byte
+	Generation    int32
 }
 
 func (q *Queries) ListEnabledAlerts(ctx context.Context) ([]ListEnabledAlertsRow, error) {
@@ -399,6 +402,7 @@ func (q *Queries) ListEnabledAlerts(ctx context.Context) ([]ListEnabledAlertsRow
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.State,
+			&i.Generation,
 		); err != nil {
 			return nil, err
 		}
@@ -410,12 +414,23 @@ func (q *Queries) ListEnabledAlerts(ctx context.Context) ([]ListEnabledAlertsRow
 	return items, nil
 }
 
+const liveAlertGeneration = `-- name: LiveAlertGeneration :one
+SELECT generation FROM alerts WHERE id = $1 AND enabled = true
+`
+
+func (q *Queries) LiveAlertGeneration(ctx context.Context, id pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, liveAlertGeneration, id)
+	var generation int32
+	err := row.Scan(&generation)
+	return generation, err
+}
+
 const updateAlert = `-- name: UpdateAlert :execrows
 UPDATE alerts
 SET name = $1, instrument_key = $2, tf = $3, condition = $4,
     policy = $5, rearm_ms = $6, expires_at = $7, enabled = $8,
-    version = $9, updated_at = $10
-WHERE id = $11 AND owner_id = $12 AND version = $13
+    version = $9, updated_at = $10, generation = generation + $11
+WHERE id = $12 AND owner_id = $13 AND version = $14
 `
 
 type UpdateAlertParams struct {
@@ -429,6 +444,7 @@ type UpdateAlertParams struct {
 	Enabled       bool
 	Version       int32
 	UpdatedAt     int64
+	Reset         int32
 	ID            pgtype.UUID
 	OwnerID       pgtype.UUID
 	Expected      int32
@@ -446,6 +462,7 @@ func (q *Queries) UpdateAlert(ctx context.Context, arg UpdateAlertParams) (int64
 		arg.Enabled,
 		arg.Version,
 		arg.UpdatedAt,
+		arg.Reset,
 		arg.ID,
 		arg.OwnerID,
 		arg.Expected,
