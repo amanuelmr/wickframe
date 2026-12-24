@@ -44,8 +44,13 @@ INSERT INTO password_credentials (user_id, hash, failures, locked_until, updated
 VALUES (sqlc.arg(user_id), sqlc.arg(hash), 0, 0, sqlc.arg(updated_at))
 ON CONFLICT (user_id) DO UPDATE SET hash = excluded.hash, failures = 0, locked_until = 0, updated_at = excluded.updated_at;
 
--- name: RecordFailure :exec
-UPDATE password_credentials SET failures = sqlc.arg(failures), locked_until = sqlc.arg(locked_until)
+-- name: RecordFailure :one
+UPDATE password_credentials SET failures = failures + 1
+WHERE user_id = sqlc.arg(user_id)
+RETURNING failures;
+
+-- name: Lock :exec
+UPDATE password_credentials SET locked_until = GREATEST(locked_until, sqlc.arg(until))
 WHERE user_id = sqlc.arg(user_id);
 
 -- name: FindSession :one

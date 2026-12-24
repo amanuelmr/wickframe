@@ -112,8 +112,11 @@ type Repository interface {
 	UpdateUser(ctx context.Context, u User, expected int32) error
 	// SetPassword replaces a user's password and clears its failures.
 	SetPassword(ctx context.Context, user id.ID, hash string, at int64) error
-	// RecordFailure stores a user's failed sign-ins and lock.
-	RecordFailure(ctx context.Context, user id.ID, failures int32, lockedUntil int64) error
+	// RecordFailure counts one more failed sign-in of a user, atomically, and
+	// returns how many there have been in a row.
+	RecordFailure(ctx context.Context, user id.ID) (int32, error)
+	// Lock locks a user until a time, unless they are locked until later.
+	Lock(ctx context.Context, user id.ID, until int64) error
 }
 
 // Service implements accounts, sign-in and first-run setup (FR-USER-02).
@@ -208,13 +211,15 @@ func (s *Service) Authenticate(ctx context.Context, username, pass string) (User
 		return User{}, fmt.Errorf("authenticate %s: %w", u.ID, err)
 	}
 	if !ok {
-		failures, until := pw.Failures+1, int64(0)
+		failures, err := s.repo.RecordFailure(ctx, u.ID)
+		if err != nil {
+			return User{}, fmt.Errorf("authenticate %s: %w", u.ID, err)
+		}
 		if failures >= LockAfter {
 			lock := min(LockFirst<<min(failures-LockAfter, 16), LockMax)
-			until = now.Add(lock).UnixMilli()
-		}
-		if err := s.repo.RecordFailure(ctx, u.ID, failures, until); err != nil {
-			return User{}, fmt.Errorf("authenticate %s: %w", u.ID, err)
+			if err := s.repo.Lock(ctx, u.ID, now.Add(lock).UnixMilli()); err != nil {
+				return User{}, fmt.Errorf("authenticate %s: %w", u.ID, err)
+			}
 		}
 		return User{}, ErrBadCredentials
 	}

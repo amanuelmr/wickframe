@@ -5,6 +5,7 @@ package storetest
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,11 +121,27 @@ func TestUsers(t *testing.T, newRepo func(t *testing.T) identity.Repository) {
 		if err := repo.CreateUser(t.Context(), ann, "h1"); err != nil {
 			t.Fatal(err)
 		}
-		if err := repo.RecordFailure(t.Context(), ann.ID, 5, T0+60_000); err != nil {
-			t.Fatal(err)
+		// Concurrent failures are each counted.
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				if _, err := repo.RecordFailure(t.Context(), ann.ID); err != nil {
+					t.Error(err)
+				}
+			})
 		}
-		if _, pw, _ := repo.UserByName(t.Context(), "ann"); pw != (identity.Password{Hash: "h1", Failures: 5, LockedUntil: T0 + 60_000}) {
-			t.Errorf("after RecordFailure, password = %+v", pw)
+		wg.Wait()
+		if n, err := repo.RecordFailure(t.Context(), ann.ID); n != 6 || err != nil {
+			t.Fatalf("the sixth failure in a row = %d, %v", n, err)
+		}
+		// A lock only ever lengthens.
+		for _, until := range []int64{T0 + 60_000, T0 + 30_000} {
+			if err := repo.Lock(t.Context(), ann.ID, until); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, pw, _ := repo.UserByName(t.Context(), "ann"); pw != (identity.Password{Hash: "h1", Failures: 6, LockedUntil: T0 + 60_000}) {
+			t.Errorf("after the failures and locks, password = %+v", pw)
 		}
 		if err := repo.SetPassword(t.Context(), ann.ID, "h2", T0+1); err != nil {
 			t.Fatal(err)
