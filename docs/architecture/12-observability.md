@@ -97,8 +97,12 @@ the process serves HTTP; detecting a deadlocked supervisor is still to come.
 **Shutdown** (NFR-REL-04), on SIGINT or SIGTERM, within 30 s: `/readyz` turns
 unready, in-flight HTTP requests drain, WebSockets get close code 1001, then the
 components stop in reverse order of starting (data sources, indicators, gaps, and
-last the persister, which writes what it holds), and the database closes. A data
-source's catalogue sync stops when shutdown begins.
+last the persister, which writes what it holds), and the database closes.
+Requests get up to 25 s to drain; the components then get 5 s of their own, so
+a slow request cannot cut the persister short. If they still have not stopped,
+the server exits with an error and leaves the database to the operating system
+rather than close it under them. A data source's catalogue sync stops when
+shutdown begins.
 
 ## 6. `wickframe doctor`
 

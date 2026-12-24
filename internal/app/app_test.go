@@ -389,3 +389,37 @@ func TestMetricsAreServedOnlyOnTheAdminListenerWhenOneIsSet(t *testing.T) {
 	}
 	http.DefaultClient.CloseIdleConnections()
 }
+
+func TestTheComponentsStopAfterARequestOutlastsTheDrain(t *testing.T) {
+	drainTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { drainTimeout = 25 * time.Second })
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), nil), slog.New(slog.DiscardHandler)) }()
+	waitReady(t, ln.Addr().String())
+	http.DefaultClient.CloseIdleConnections()
+
+	// Half a request keeps its connection active until ReadHeaderTimeout.
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.Write([]byte("GET / HTTP/1.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // for the server to read it
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run = %v, want nil: the components, the persister among them, stopped in their own time", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return within 10 s")
+	}
+}
