@@ -12,13 +12,21 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as SetupRouteImport } from './routes/setup'
 import { Route as WatchlistsRouteImport } from './routes/watchlists'
 import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
+import { Route as SettingsPasswordRouteImport } from './routes/settings/password'
 import { Route as SettingsSourcesRouteImport } from './routes/settings/sources'
+import { Route as SettingsUsersRouteImport } from './routes/settings/users'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WatchlistsRoute = WatchlistsRouteImport.update({
@@ -31,45 +39,88 @@ const ChartLayoutIdRoute = ChartLayoutIdRouteImport.update({
   path: '/chart/$layoutId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsPasswordRoute = SettingsPasswordRouteImport.update({
+  id: '/settings/password',
+  path: '/settings/password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsSourcesRoute = SettingsSourcesRouteImport.update({
   id: '/settings/sources',
   path: '/settings/sources',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsUsersRoute = SettingsUsersRouteImport.update({
+  id: '/settings/users',
+  path: '/settings/users',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/setup': typeof SetupRoute
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
+  '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
+  '/settings/users': typeof SettingsUsersRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/setup': typeof SetupRoute
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
+  '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
+  '/settings/users': typeof SettingsUsersRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/setup': typeof SetupRoute
   '/watchlists': typeof WatchlistsRoute
   '/chart/$layoutId': typeof ChartLayoutIdRoute
+  '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
+  '/settings/users': typeof SettingsUsersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/watchlists' | '/chart/$layoutId' | '/settings/sources'
+  fullPaths:
+    | '/'
+    | '/setup'
+    | '/watchlists'
+    | '/chart/$layoutId'
+    | '/settings/password'
+    | '/settings/sources'
+    | '/settings/users'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/watchlists' | '/chart/$layoutId' | '/settings/sources'
+  to:
+    | '/'
+    | '/setup'
+    | '/watchlists'
+    | '/chart/$layoutId'
+    | '/settings/password'
+    | '/settings/sources'
+    | '/settings/users'
   id:
-    '__root__' | '/' | '/watchlists' | '/chart/$layoutId' | '/settings/sources'
+    | '__root__'
+    | '/'
+    | '/setup'
+    | '/watchlists'
+    | '/chart/$layoutId'
+    | '/settings/password'
+    | '/settings/sources'
+    | '/settings/users'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  SetupRoute: typeof SetupRoute
   WatchlistsRoute: typeof WatchlistsRoute
   ChartLayoutIdRoute: typeof ChartLayoutIdRoute
+  SettingsPasswordRoute: typeof SettingsPasswordRoute
   SettingsSourcesRoute: typeof SettingsSourcesRoute
+  SettingsUsersRoute: typeof SettingsUsersRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -79,6 +130,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/watchlists': {
@@ -95,6 +153,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChartLayoutIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/password': {
+      id: '/settings/password'
+      path: '/settings/password'
+      fullPath: '/settings/password'
+      preLoaderRoute: typeof SettingsPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/sources': {
       id: '/settings/sources'
       path: '/settings/sources'
@@ -102,14 +167,24 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsSourcesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/users': {
+      id: '/settings/users'
+      path: '/settings/users'
+      fullPath: '/settings/users'
+      preLoaderRoute: typeof SettingsUsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  SetupRoute: SetupRoute,
   WatchlistsRoute: WatchlistsRoute,
   ChartLayoutIdRoute: ChartLayoutIdRoute,
+  SettingsPasswordRoute: SettingsPasswordRoute,
   SettingsSourcesRoute: SettingsSourcesRoute,
+  SettingsUsersRoute: SettingsUsersRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
