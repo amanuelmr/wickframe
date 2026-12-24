@@ -168,6 +168,10 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		if err != nil {
 			if status := websocket.CloseStatus(err); status != -1 {
 				code = status
+			} else if ctx.Err() != nil {
+				// Shutdown closed it with 1001, and the read ended before it saw the
+				// client's reply, or without one.
+				code = websocket.StatusGoingAway
 			}
 			return
 		}
