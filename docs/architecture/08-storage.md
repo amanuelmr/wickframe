@@ -129,8 +129,9 @@ Coverage ranges are trimmed accordingly.
   recreating the database.
 * **Expand/contract** for breaking schema changes. Release N adds the new
   structure and writes both; release N+1 migrates reads; release N+2 removes the
-  old structure. This keeps an upgrade-then-rollback-of-the-binary safe across one
-  minor version.
+  old structure. Today a rollback still needs the pre-upgrade backup, because
+  startup refuses a newer schema (deployment §5). Planned: a compatibility marker
+  on expand-only migrations, which would let N−1 run against N's schema.
 * Large data migrations run as resumable background jobs, not inside the startup
   migration.
 * A migration that needs code is a Go migration in `migrations/`, registered for

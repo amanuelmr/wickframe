@@ -199,10 +199,11 @@ extra setting.
 * **Procedure:** back up (`wickframe backup`), replace the binary or image, start.
   Migrations run automatically under a lock. `/readyz` turns ready after
   migrations complete.
-* **Rollback:** restore the binary and image of N−1. Because of the
-  expand/contract migration discipline ([storage §3](08-storage.md#3-migrations)),
-  N−1 can run against a schema migrated by N within the same compatibility window,
-  as stated in the release notes. Otherwise, restore the backup.
+* **Rollback:** restore the binary or image of N−1 together with the backup taken
+  before the upgrade. Startup refuses a schema newer than the binary's
+  ([storage §3](08-storage.md#3-migrations)), so N−1 does not start on a database
+  that N migrated. Planned: a compatibility marker on expand-only migrations, so
+  that N−1 can run against a schema migrated by N without restoring the backup.
 * The desktop app updates in-app from signed releases (Wails updater, ADR-0009),
   and always backs up the SQLite file first.
 
