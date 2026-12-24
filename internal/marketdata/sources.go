@@ -300,7 +300,7 @@ func (e *TestError) Unwrap() error { return e.Err }
 
 // Test checks that a source works with a connector of its own: it lists the
 // active instruments, then reads the newest closed 1m bar of the last two
-// hours of one, a BTC one if there is one.
+// hours of one, the first with base BTC if there is one.
 func (s *SourceService) Test(ctx context.Context, src Source) (TestResult, error) {
 	c, err := s.Build(src)
 	if err != nil {
@@ -311,13 +311,14 @@ func (s *SourceService) Test(ctx context.Context, src Source) (TestResult, error
 		return TestResult{}, &TestError{"instruments", err}
 	}
 	var res TestResult
+	btc := false
 	for _, in := range all {
 		if in.Status != StatusActive {
 			continue
 		}
 		res.Instruments++
-		if res.Symbol == "" || strings.Contains(in.Symbol, "BTC") && !strings.Contains(res.Symbol, "BTC") {
-			res.Symbol = in.Symbol
+		if res.Symbol == "" || in.Base == "BTC" && !btc {
+			res.Symbol, btc = in.Symbol, in.Base == "BTC"
 		}
 	}
 	if res.Instruments == 0 {

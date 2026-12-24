@@ -46,8 +46,8 @@ func (c apiSource) Instruments(ctx context.Context) ([]marketdata.Instrument, er
 		return nil, ctx.Err()
 	}
 	return []marketdata.Instrument{
-		{Symbol: "ETHUSD", Status: marketdata.StatusActive},
-		{Symbol: "BTCUSD", Status: marketdata.StatusActive},
+		{Symbol: "ETHBTC", Base: "ETH", Status: marketdata.StatusActive},
+		{Symbol: "BTCUSD", Base: "BTC", Status: marketdata.StatusActive},
 		{Symbol: "OLD", Status: marketdata.StatusDelisted},
 	}, nil
 }
