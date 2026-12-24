@@ -28,7 +28,7 @@ type descriptor struct {
 	ID        string             `json:"id"`
 	Name      string             `json:"name"`
 	ShortName string             `json:"shortName"`
-	Category  indicator.Category `json:"category" enum:"moving_average,momentum,volatility"`
+	Category  indicator.Category `json:"category" enum:"moving_average,momentum,volatility,trend,volume"`
 	Version   int                `json:"version" doc:"Bumped when the outputs' meaning changes; saved layouts record it."`
 	Params    []param            `json:"params" doc:"In the order the settings form shows them."`
 	Outputs   []output           `json:"outputs"`
@@ -45,8 +45,14 @@ type param struct {
 }
 
 type output struct {
-	ID   string               `json:"id"`
-	Kind indicator.OutputKind `json:"kind" enum:"line"`
+	ID    string               `json:"id"`
+	Kind  indicator.OutputKind `json:"kind" enum:"line,dots,histogram,volume"`
+	Shift *shift               `json:"shift,omitempty" doc:"Drawn this many bars from the bar the value is computed at."`
+}
+
+type shift struct {
+	Param string `json:"param"`
+	Sign  int    `json:"sign" enum:"-1,1" doc:"Sign × (the param's value − 1) bars, later if positive."`
 }
 
 type reference struct {
@@ -181,7 +187,7 @@ func newDescriptor(d indicator.Descriptor) descriptor {
 		out.Params = append(out.Params, param{p.ID, p.Title, p.Schema()})
 	}
 	for _, o := range d.Outputs {
-		out.Outputs = append(out.Outputs, output(o))
+		out.Outputs = append(out.Outputs, output{ID: o.ID, Kind: o.Kind, Shift: (*shift)(o.Shift)})
 	}
 	return out
 }

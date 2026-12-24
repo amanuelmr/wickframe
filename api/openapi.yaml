@@ -178,6 +178,8 @@ components:
             - moving_average
             - momentum
             - volatility
+            - trend
+            - volume
           type: string
         id:
           type: string
@@ -619,7 +621,13 @@ components:
         kind:
           enum:
             - line
+            - dots
+            - histogram
+            - volume
           type: string
+        shift:
+          $ref: "#/components/schemas/Shift"
+          description: Drawn this many bars from the bar the value is computed at.
       required:
         - id
         - kind
@@ -783,6 +791,22 @@ components:
           type: string
       required:
         - doc
+      type: object
+    Shift:
+      additionalProperties: false
+      properties:
+        param:
+          type: string
+        sign:
+          description: Sign × (the param's value − 1) bars, later if positive.
+          enum:
+            - -1
+            - 1
+          format: int64
+          type: integer
+      required:
+        - param
+        - sign
       type: object
     Source:
       additionalProperties: false
