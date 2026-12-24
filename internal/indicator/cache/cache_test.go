@@ -447,12 +447,15 @@ func (m *memStore) AddCoverage(_ context.Context, _ marketdata.Series, r marketd
 
 // source is a connector whose history is bars.
 type source struct {
-	bars []marketdata.Candle
-	mu   sync.Mutex
-	reqs []marketdata.HistoryRequest
+	bars  []marketdata.Candle
+	depth int // the bars the source keeps, or 0 for all
+	mu    sync.Mutex
+	reqs  []marketdata.HistoryRequest
 }
 
-func (s *source) Info() marketdata.ConnectorInfo { return marketdata.ConnectorInfo{ID: "src"} }
+func (s *source) Info() marketdata.ConnectorInfo {
+	return marketdata.ConnectorInfo{ID: "src", Limits: marketdata.Limits{HistoryDepth: s.depth}}
+}
 
 func (s *source) Instruments(context.Context) ([]marketdata.Instrument, error) { return nil, nil }
 
@@ -711,4 +714,43 @@ func TestLoadingAnOlderPageChangesNoValueShown(t *testing.T) {
 	r.acquire("obv", params)
 	expect("live", 5500, series(5500, 5999), want)
 	expect("live, in the day its bars start in", 1100, series(1100, 1400), want)
+}
+
+func TestAnAnchoredSeriesServesThePeriodItsSourceDepthStartsIn(t *testing.T) {
+	now := t0 + 30*24*60*minute // newRig's clock
+	all := walk(8, 3000)
+	for i := range all {
+		all[i].T += now - minute - all[len(all)-1].T
+	}
+	const depth = 720 // Kraken's, which starts on a Saturday here, in the week of Monday 26 January
+	src := &source{bars: all, depth: depth}
+	r := newRig(t, nil, src)
+	h := r.acquire("obv", nil)
+	if _, ok := h.Value(t.Context(), update(all[len(all)-1], true)); !ok {
+		t.Fatal("the series did not load")
+	}
+	kept := all[len(all)-depth+1:] // the forming bar is one of the depth bars
+	// The first 100 bars leave the store, so a replay from it would differ.
+	r.store.mu.Lock()
+	for _, b := range kept[:100] {
+		delete(r.store.candles, b.T)
+	}
+	r.store.mu.Unlock()
+	_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "obv", nil, marketdata.Range{From: kept[200].T, To: kept[300].T}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ind, _ := indicator.Builtins.New("obv", nil)
+	want := make([]indicator.Output, 0, 300)
+	for _, b := range kept[:300] {
+		want = append(want, ind.Close(b))
+	}
+	if len(outs) != 100 {
+		t.Fatalf("got %d bars, want 100", len(outs))
+	}
+	for i := range outs {
+		if !same(outs[i], want[200+i]) {
+			t.Fatalf("bar %d of the source's: got %v, want %v, from its first", 200+i, outs[i][0], want[200+i][0])
+		}
+	}
 }
