@@ -36,11 +36,11 @@ Measured on 2026-12-24 at commit 7a1a1f2 (CI run 51606189170).
 | NFR-PERF-03: ≤ 100 ms p95 added | Hub to WebSocket frame read | p95 38 µs | p95 43 µs (2 vCPU, 4 GB) | — | 100 ms |
 | | Candle frame to drawn, in the browser | p50 6–15 ms | — | p50 15 ms | reported only |
 | NFR-PERF-01: first candle paint ≤ 1.0 s p95 | 5,000 stored bars, 3 indicators, 10 loads | p95 213 ms | p95 707 ms (4× throttle) | p95 241 ms | 1.0 s |
-| NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | **46.3 fps (4× throttle): misses** | 57.0 fps | 55 fps (45 fps on CI) |
+| NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | **45–49 fps (4× throttle): misses** | 57.0 fps | 55 fps (45 fps on CI) |
 | NFR-UX-01: live chart ≤ 5 min | Process start to first candle paint, fake source | 1.3 s | — | 1.3 s | 5 s |
 
 NFR-PERF-02 misses its budget on the 4× throttled run: pan and zoom over 20,000
-bars with 5 indicators (11 series) draws 45–46 fps there, with a p95 frame of
+bars with 5 indicators (11 series) draws 45–49 fps there over four runs, with a p95 frame of
 33–50 ms, against 60 fps unthrottled. The test keeps asserting 55 fps, so the
 throttled run fails until the chart draws faster.
 
@@ -98,6 +98,9 @@ if the page requests any host but the server, over HTTP or WebSocket.
 make perf                                  # build, the Go checks, then the browser checks
 cd web && pnpm exec playwright test perf   # the browser checks against bin/wickframe
 ```
+
+`make perf` exits non-zero on the development machine while NFR-PERF-02 misses
+its budget on the 4× throttled run; every other number is still reported.
 
 Locally the browser checks use the installed Google Chrome; set `PW_CHANNEL` to
 use another channel. With `CI` set they run unthrottled only.
