@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   type GetCandlesTf,
   useListIndicators,
   useListSources,
 } from '../../api/generated/wickframe';
 import { useSetting } from '../../lib/settings';
+import { AlertForm } from '../alerts';
 import { Indicators } from '../indicators';
 import { WatchlistPanel } from '../watchlists/WatchlistPanel';
 import { LiveChart } from './LiveChart';
@@ -44,6 +45,7 @@ export function ChartScreen({
   const missing = sources !== undefined && !sources.some((s) => s.slug === slug);
   const [panel, setPanel] = useSetting('wickframe.watchlistPanel', 'closed');
   const open = panel === 'open';
+  const [alerting, setAlerting] = useState(false);
   useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'w' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -121,7 +123,23 @@ export function ChartScreen({
           >
             Watchlist
           </button>
+          <button
+            type="button"
+            aria-expanded={alerting}
+            onClick={() => setAlerting(!alerting)}
+            className="rounded border border-border px-2 py-1"
+          >
+            Alert
+          </button>
         </div>
+        {alerting && (
+          <AlertForm
+            symbol={symbol}
+            tf={tf}
+            indicators={indicators}
+            onDone={() => setAlerting(false)}
+          />
+        )}
         <Indicators
           indicators={indicators}
           onChange={(next) => onChange({ ...search, indicators: next })}
