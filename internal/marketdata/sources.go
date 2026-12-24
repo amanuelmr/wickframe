@@ -205,6 +205,9 @@ func (s *SourceService) fill(src *Source, t ConnectorType, in SourceInput, old m
 		return fmt.Errorf("%w: %w", ErrInvalidSource, err)
 	}
 	src.Settings, _ = json.Marshal(settings)
+	if old != nil && maps.Equal(secrets, old) {
+		return nil // sealing again would change the ciphertext and restart the source
+	}
 	src.Credentials = ""
 	if len(secrets) > 0 {
 		plain, _ := json.Marshal(secrets)

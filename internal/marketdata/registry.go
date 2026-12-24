@@ -3,6 +3,7 @@
 package marketdata
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"maps"
@@ -44,7 +45,8 @@ type Registry struct {
 	clk      clock.Clock
 	log      *slog.Logger
 
-	apply sync.Mutex // one change at a time
+	apply   sync.Mutex        // one change at a time
+	applied map[string]Source // by slug, guarded by apply
 
 	mu      sync.Mutex
 	ctx     context.Context // Run's, while it runs
@@ -75,7 +77,7 @@ type streamUse struct {
 func NewRegistry(build func(Source) (Connector, error), repo InstrumentRepository, sink StreamSink, statuses *bus.Hub[StreamState], clk clock.Clock, log *slog.Logger) *Registry {
 	return &Registry{
 		build: build, repo: repo, sink: sink, statuses: statuses, clk: clk, log: log,
-		running: make(map[string]*runningSource), failed: make(map[string]error), uses: make(map[*streamUse]struct{}),
+		applied: make(map[string]Source), running: make(map[string]*runningSource), failed: make(map[string]error), uses: make(map[*streamUse]struct{}),
 	}
 }
 
@@ -83,11 +85,23 @@ func NewRegistry(build func(Source) (Connector, error), repo InstrumentRepositor
 const catalogueTimeout = 30 * time.Second
 
 // Apply stops the source's running connector, if any, and starts it again if
-// it is enabled. A source that cannot start is kept with its error. It syncs the source's catalogue before
+// it is enabled. A source that cannot start is kept with its error. Apply
+// ignores an older version than the one applied, and does not restart the
+// source when only its name changed. It syncs the source's catalogue before
 // the source runs, so its instruments can be subscribed to once it returns.
 func (r *Registry) Apply(ctx context.Context, s Source) {
 	r.apply.Lock()
 	defer r.apply.Unlock()
+	// Saving and applying a change are two steps, so an older version can
+	// arrive after a newer one.
+	a, ok := r.applied[s.Slug]
+	if ok && s.Version < a.Version {
+		return
+	}
+	r.applied[s.Slug] = s
+	if ok && a.Enabled == s.Enabled && bytes.Equal(a.Settings, s.Settings) && a.Credentials == s.Credentials {
+		return
+	}
 	r.stop(s.Slug)
 	if !s.Enabled {
 		r.publish(s.Slug, StreamDisabled)
@@ -130,6 +144,7 @@ func (r *Registry) Apply(ctx context.Context, s Source) {
 func (r *Registry) Remove(slug string) {
 	r.apply.Lock()
 	defer r.apply.Unlock()
+	delete(r.applied, slug)
 	r.stop(slug)
 	r.publish(slug, StreamDisabled)
 }

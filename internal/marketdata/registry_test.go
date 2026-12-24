@@ -157,6 +157,53 @@ func TestRegistryKeepsASourceThatCannotStartWithItsError(t *testing.T) {
 	})
 }
 
+// buildingRegistry returns a Registry, not running, whose sources build stub,
+// and the settings of each source it built.
+func buildingRegistry(stub *streamStub) (*marketdata.Registry, *[]string) {
+	var built []string
+	build := func(s marketdata.Source) (marketdata.Connector, error) {
+		built = append(built, string(s.Settings))
+		return stub, nil
+	}
+	return marketdata.NewRegistry(build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler)), &built
+}
+
+func TestRegistryKeepsTheNewerVersionWhenAnOlderOneIsAppliedAfterIt(t *testing.T) {
+	r, built := buildingRegistry(&streamStub{})
+	v2, v3 := stubSource, stubSource
+	v2.Version, v2.Settings = 2, []byte(`{"n":"2"}`)
+	v3.Version, v3.Settings = 3, []byte(`{"n":"3"}`)
+	r.Apply(t.Context(), v3)
+	r.Apply(t.Context(), v2)
+	if diff := cmp.Diff([]string{`{"n":"3"}`}, *built); diff != "" || r.Connector("stub") == nil {
+		t.Errorf("built (-want +got):\n%s running: %v", diff, r.Connector("stub") != nil)
+	}
+	r.Remove("stub")
+	reused := v2
+	reused.Version = 1
+	r.Apply(t.Context(), reused)
+	if r.Connector("stub") == nil {
+		t.Error("a new source taking a deleted source's slug did not start")
+	}
+}
+
+func TestRegistryKeepsASourceRunningWhenOnlyItsNameChanges(t *testing.T) {
+	r, built := buildingRegistry(&streamStub{})
+	v1 := stubSource
+	v1.Version, v1.Name, v1.Settings = 1, "Stub", []byte(`{}`)
+	r.Apply(t.Context(), v1)
+	running := r.Connector("stub")
+	v2 := v1
+	v2.Version, v2.Name = 2, "Renamed"
+	r.Apply(t.Context(), v2)
+	stale := v1
+	stale.Settings = []byte(`{"n":"1"}`)
+	r.Apply(t.Context(), stale)
+	if len(*built) != 1 || r.Connector("stub") != running {
+		t.Errorf("built %q, connector kept: %v; want one build, kept, and the stale version ignored", *built, r.Connector("stub") == running)
+	}
+}
+
 func TestRegistryStoresASourcesInstrumentsBeforeApplyReturns(t *testing.T) {
 	store := newMemStore()
 	stub := &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}
