@@ -145,6 +145,18 @@ def rsi(p, bars, t=None):
     return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
 
 
+def macd(p, bars, t=None):
+    # The MACD line from two TA-Lib EMAs and the signal line as the TA-Lib EMA
+    # of it from its first value, not TA-Lib's MACD, which seeds its fast EMA
+    # later (see the formula page).
+    x = source(p["source"], *bars)
+    line = talib.EMA(x, timeperiod=p["fast"]) - talib.EMA(x, timeperiod=p["slow"])
+    first = int(np.argmax(~np.isnan(line)))
+    signal = np.full(len(x), np.nan)
+    signal[first:] = talib.EMA(line[first:], timeperiod=p["signal"])
+    return {"macd": line, "signal": signal, "histogram": line - signal}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -207,6 +219,11 @@ CASES = {
         {"length": 2},
         {"length": 20},
         {"length": 200},
+    ]),
+    "macd": (macd, [
+        {"fast": 2, "slow": 3, "signal": 2, "source": "close"},
+        {"fast": 12, "slow": 26, "signal": 9, "source": "close"},
+        {"fast": 50, "slow": 20, "signal": 30, "source": "hlc3"},
     ]),
 }
 
