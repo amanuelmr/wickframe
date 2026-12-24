@@ -99,9 +99,12 @@ type Update struct {
 	T      int64 // bar open time, Unix ms UTC
 	Rev    int32 // 0, or more for a corrected closed bar
 	Closed bool
-	Now    int64 // wall time, Unix ms: re-arming counts it, not bar time
+	Now    int64 // wall time, Unix ms: re-arming counts it, except on late bars
 	Values Values
 	Late   bool // a bar recovered by backfill after an outage
+	// Unavailable is an operand with no value for a forming tick, such as an
+	// indicator whose series has closed the tick's bar already.
+	Unavailable bool
 }
 
 // State is what an alert's evaluation keeps between updates (07-alerts §2.2),
@@ -139,6 +142,10 @@ type Result struct {
 // does no I/O: the caller stores the state, and any firing, in one
 // transaction, so a crash can never fire twice (A2).
 func Step(c Condition, p Policy, rearmMs int64, st State, u Update) (State, Result) {
+	// Its previous values would be lost to a tick with nothing to compare.
+	if u.Unavailable && !u.Closed {
+		return st, Result{Ignored: true}
+	}
 	if !st.Started {
 		st.Started, st.Armed = true, true
 	}
@@ -180,11 +187,16 @@ func Step(c Condition, p Policy, rearmMs int64, st State, u Update) (State, Resu
 	case EveryTime:
 		// Re-arming needs the condition to have gone false since the last
 		// firing, and rearmMs of wall time; "false right now" alone would miss
-		// a false and true again inside the interval.
+		// a false and true again inside the interval. Late bars, evaluated in
+		// one go after an outage, count their bar times instead.
 		if !truth {
 			st.SeenFalse = true
 		}
-		if !st.Armed && st.SeenFalse && u.Now-st.LastFired >= rearmMs {
+		elapsed := u.Now - st.LastFired
+		if u.Late {
+			elapsed = u.T - st.FiredBarT
+		}
+		if !st.Armed && st.SeenFalse && elapsed >= rearmMs {
 			st.Armed = true
 		}
 		fire = truth && st.Armed
