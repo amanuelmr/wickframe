@@ -78,7 +78,7 @@ func handler(candles marketdata.CandleRepository, store *sqlite.Store, connector
 		Instruments: store,
 		History:     history,
 		Indicators:  cache.New(indicator.Builtins, candles, history, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), log),
-		Sources:     marketdata.NewSourceService(store, nil, nil, marketdata.NewRegistry(nil, store, nil, nil, clock.System{}, log), clock.System{}, log),
+		Sources:     marketdata.NewSourceService(store, nil, nil, marketdata.NewRegistry(context.Background(), nil, store, nil, nil, clock.System{}, log), clock.System{}, log),
 		Workspace:   workspace.NewService(store, clock.System{}),
 		Log:         log,
 	})

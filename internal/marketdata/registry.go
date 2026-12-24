@@ -38,6 +38,7 @@ type SourceStatus struct {
 // Registry runs the enabled sources' connectors and streams, starting,
 // stopping and replacing them as sources change while the server runs.
 type Registry struct {
+	life     context.Context // the server's, which a catalogue sync ends with
 	build    func(Source) (Connector, error)
 	repo     InstrumentRepository
 	sink     StreamSink
@@ -74,9 +75,10 @@ type streamUse struct {
 
 // NewRegistry returns a Registry that builds a source's connector with build,
 // syncs its catalogue into repo when it starts, and streams as Streams do.
-func NewRegistry(build func(Source) (Connector, error), repo InstrumentRepository, sink StreamSink, statuses *bus.Hub[StreamState], clk clock.Clock, log *slog.Logger) *Registry {
+// Catalogue syncs end when life does.
+func NewRegistry(life context.Context, build func(Source) (Connector, error), repo InstrumentRepository, sink StreamSink, statuses *bus.Hub[StreamState], clk clock.Clock, log *slog.Logger) *Registry {
 	return &Registry{
-		build: build, repo: repo, sink: sink, statuses: statuses, clk: clk, log: log,
+		life: life, build: build, repo: repo, sink: sink, statuses: statuses, clk: clk, log: log,
 		locks: make(map[string]*sync.Mutex), applied: make(map[string]Source), syncing: make(map[string]bool), running: make(map[string]*runningSource), failed: make(map[string]error), uses: make(map[*streamUse]struct{}),
 	}
 }
@@ -88,9 +90,9 @@ const catalogueTimeout = 30 * time.Second
 // it is enabled. A source that cannot start is kept with its error. Apply
 // ignores an older version than the one applied, and does not restart the
 // source when only its name changed. It syncs the source's catalogue before
-// the source runs, so its instruments can be subscribed to once it returns,
-// and finishes the sync if ctx is cancelled. Sources change independently.
-func (r *Registry) Apply(ctx context.Context, s Source) {
+// the source runs, so its instruments can be subscribed to once it returns.
+// Sources change independently.
+func (r *Registry) Apply(s Source) {
 	defer r.lock(s.Slug)()
 	// Saving and applying a change are two steps, so an older version can
 	// arrive after a newer one.
@@ -123,7 +125,8 @@ func (r *Registry) Apply(ctx context.Context, s Source) {
 	r.mu.Lock()
 	r.syncing[s.Slug] = true
 	r.mu.Unlock()
-	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), catalogueTimeout)
+	// Not the caller's ctx: a change applies whether or not its request waits.
+	sctx, cancel := context.WithTimeout(r.life, catalogueTimeout)
 	diff, err := SyncCatalogue(sctx, r.repo, s.Slug, c)
 	cancel()
 	if err != nil {

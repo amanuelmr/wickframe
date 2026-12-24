@@ -31,7 +31,7 @@ func runRegistry(t *testing.T, stub *streamStub, statuses *bus.Hub[marketdata.St
 		}
 		return stub, nil
 	}
-	r := marketdata.NewRegistry(build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), statuses, clock.System{}, slog.New(slog.DiscardHandler))
+	r := marketdata.NewRegistry(t.Context(), build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), statuses, clock.System{}, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -52,13 +52,13 @@ func TestRegistryStopsASourceWithoutLeakingGoroutines(t *testing.T) {
 	defer release()
 	before := runtime.NumGoroutine()
 	for range 5 {
-		r.Apply(t.Context(), stubSource)
+		r.Apply(stubSource)
 		if !waitFor(func() bool { return len(stub.started()) > 0 }) {
 			t.Fatal("the source's stream did not start")
 		}
 		off := stubSource
 		off.Enabled = false
-		r.Apply(t.Context(), off)
+		r.Apply(off)
 	}
 	waitFor(func() bool { return runtime.NumGoroutine() <= before })
 	if n := runtime.NumGoroutine(); n > before {
@@ -97,13 +97,13 @@ func TestRegistryStreamsTheSeriesInUseAgainWhenASourceIsEnabledAgain(t *testing.
 		sub := statuses.SubscribeLossless(marketdata.CandleTopic(instA.ID, marketdata.TF1m))
 		defer sub.Close()
 		r := runRegistry(t, stub, statuses)
-		r.Apply(t.Context(), stubSource)
+		r.Apply(stubSource)
 		release := r.Acquire(instA, marketdata.TF1m)
 		expectEvents(t, stub, "enabled", "start A/1m")
 
 		off := stubSource
 		off.Enabled = false
-		r.Apply(t.Context(), off)
+		r.Apply(off)
 		expectEvents(t, stub, "disabled", "end A/1m")
 		if st, err := sub.Next(t.Context()); err != nil || st != marketdata.StreamDisabled {
 			t.Errorf("series status after disabling = %v, %v; want disabled", st, err)
@@ -112,7 +112,7 @@ func TestRegistryStreamsTheSeriesInUseAgainWhenASourceIsEnabledAgain(t *testing.
 			t.Errorf("disabled source: %+v, connector %v; want disabled with none", got, r.Connector("stub"))
 		}
 
-		r.Apply(t.Context(), stubSource)
+		r.Apply(stubSource)
 		expectEvents(t, stub, "enabled again", "start A/1m")
 		release()
 		time.Sleep(marketdata.Linger)
@@ -124,7 +124,7 @@ func TestRegistryReportsAStreamWaitingToReconnect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stub := &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}, fail: make(chan error)}
 		r := runRegistry(t, stub, bus.New[marketdata.StreamState]())
-		r.Apply(t.Context(), stubSource)
+		r.Apply(stubSource)
 		r.Acquire(instA, marketdata.TF1m)
 		synctest.Wait()
 		if got := r.Status("stub"); got != (marketdata.SourceStatus{State: marketdata.SourceConnected}) {
@@ -144,8 +144,8 @@ func TestRegistryKeepsASourceThatCannotStartWithItsError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stub := &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}
 		r := runRegistry(t, stub, bus.New[marketdata.StreamState]())
-		r.Apply(t.Context(), marketdata.Source{Connector: "gone", Slug: "old", Enabled: true})
-		r.Apply(t.Context(), stubSource)
+		r.Apply(marketdata.Source{Connector: "gone", Slug: "old", Enabled: true})
+		r.Apply(stubSource)
 		r.Acquire(instA, marketdata.TF1m)
 		expectEvents(t, stub, "with a broken source beside it", "start A/1m")
 		want := marketdata.SourceStatus{State: marketdata.SourceFailed, LastError: "unknown connector gone"}
@@ -166,7 +166,7 @@ func buildingRegistry(stub *streamStub) (*marketdata.Registry, *[]string) {
 		built = append(built, string(s.Settings))
 		return stub, nil
 	}
-	return marketdata.NewRegistry(build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler)), &built
+	return marketdata.NewRegistry(context.Background(), build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler)), &built
 }
 
 func TestRegistryKeepsTheNewerVersionWhenAnOlderOneIsAppliedAfterIt(t *testing.T) {
@@ -174,15 +174,15 @@ func TestRegistryKeepsTheNewerVersionWhenAnOlderOneIsAppliedAfterIt(t *testing.T
 	v2, v3 := stubSource, stubSource
 	v2.Version, v2.Settings = 2, []byte(`{"n":"2"}`)
 	v3.Version, v3.Settings = 3, []byte(`{"n":"3"}`)
-	r.Apply(t.Context(), v3)
-	r.Apply(t.Context(), v2)
+	r.Apply(v3)
+	r.Apply(v2)
 	if diff := cmp.Diff([]string{`{"n":"3"}`}, *built); diff != "" || r.Connector("stub") == nil {
 		t.Errorf("built (-want +got):\n%s running: %v", diff, r.Connector("stub") != nil)
 	}
 	r.Remove("stub")
 	reused := v2
 	reused.Version = 1
-	r.Apply(t.Context(), reused)
+	r.Apply(reused)
 	if r.Connector("stub") == nil {
 		t.Error("a new source taking a deleted source's slug did not start")
 	}
@@ -192,14 +192,14 @@ func TestRegistryKeepsASourceRunningWhenOnlyItsNameChanges(t *testing.T) {
 	r, built := buildingRegistry(&streamStub{})
 	v1 := stubSource
 	v1.Version, v1.Name, v1.Settings = 1, "Stub", []byte(`{}`)
-	r.Apply(t.Context(), v1)
+	r.Apply(v1)
 	running := r.Connector("stub")
 	v2 := v1
 	v2.Version, v2.Name = 2, "Renamed"
-	r.Apply(t.Context(), v2)
+	r.Apply(v2)
 	stale := v1
 	stale.Settings = []byte(`{"n":"1"}`)
-	r.Apply(t.Context(), stale)
+	r.Apply(stale)
 	if len(*built) != 1 || r.Connector("stub") != running {
 		t.Errorf("built %q, connector kept: %v; want one build, kept, and the stale version ignored", *built, r.Connector("stub") == running)
 	}
@@ -224,18 +224,37 @@ func (c blockedCatalogue) Instruments(ctx context.Context) ([]marketdata.Instrum
 	}
 }
 
-func TestRegistryStoresASourcesInstrumentsBeforeApplyReturnsEvenIfTheCallerGoesAway(t *testing.T) {
+func TestRegistryStoresASourcesInstrumentsBeforeApplyReturns(t *testing.T) {
 	store := newMemStore()
 	stub := &streamStub{stubConnector: stubConnector{instruments: []marketdata.Instrument{instA}, native: []marketdata.Timeframe{marketdata.TF1m}}}
-	released := make(chan struct{})
-	close(released)
-	build := func(marketdata.Source) (marketdata.Connector, error) { return blockedCatalogue{stub, released}, nil }
-	r := marketdata.NewRegistry(build, store, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	r.Apply(ctx, stubSource)
+	build := func(marketdata.Source) (marketdata.Connector, error) { return stub, nil }
+	r := marketdata.NewRegistry(t.Context(), build, store, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
+	r.Apply(stubSource)
 	if _, err := store.Instrument(t.Context(), "stub", "A"); err != nil {
-		t.Errorf("instrument after Apply with a cancelled ctx: %v", err)
+		t.Errorf("instrument after Apply: %v", err)
+	}
+}
+
+func TestRegistryEndsACatalogueSyncWhenTheServerStops(t *testing.T) {
+	stub := &streamStub{stubConnector: stubConnector{native: []marketdata.Timeframe{marketdata.TF1m}}}
+	build := func(marketdata.Source) (marketdata.Connector, error) {
+		return blockedCatalogue{stub, make(chan struct{})}, nil
+	}
+	life, stop := context.WithCancel(t.Context())
+	r := marketdata.NewRegistry(life, build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Apply(stubSource)
+	}()
+	if !waitFor(func() bool { return r.Status("stub").State == marketdata.SourceConnecting }) {
+		t.Fatal("the catalogue sync did not start")
+	}
+	stop()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Apply still syncing a second after the server stopped")
 	}
 }
 
@@ -248,8 +267,8 @@ func TestRegistryAppliesASourceWhileAnotherSyncsItsCatalogue(t *testing.T) {
 		}
 		return stub, nil
 	}
-	r := marketdata.NewRegistry(build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
-	go r.Apply(t.Context(), marketdata.Source{Connector: "stub", Slug: "slow", Enabled: true})
+	r := marketdata.NewRegistry(t.Context(), build, newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.DiscardHandler))
+	go r.Apply(marketdata.Source{Connector: "stub", Slug: "slow", Enabled: true})
 	defer waitFor(func() bool { return r.Connector("slow") != nil })
 	defer close(slow.release)
 	if !waitFor(func() bool { return r.Status("slow").State == marketdata.SourceConnecting }) {
@@ -258,7 +277,7 @@ func TestRegistryAppliesASourceWhileAnotherSyncsItsCatalogue(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		r.Apply(t.Context(), stubSource)
+		r.Apply(stubSource)
 	}()
 	select {
 	case <-done:

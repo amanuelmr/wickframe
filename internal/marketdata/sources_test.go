@@ -47,7 +47,7 @@ func newServices(t *testing.T) services {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	var svc *marketdata.SourceService
-	reg := marketdata.NewRegistry(func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
+	reg := marketdata.NewRegistry(t.Context(), func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
 		store, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, log)
 	svc = marketdata.NewSourceService(store, keys, []marketdata.ConnectorType{keyed}, reg, clock.System{}, log)
 	return services{svc, store, keys, &logs}
@@ -97,7 +97,7 @@ func TestSourceServiceSeedsOnlyAnEmptyStore(t *testing.T) {
 	s := newServices(t)
 	keyless := marketdata.ConnectorType{Info: marketdata.ConnectorInfo{ID: "stub", Name: "Stub"}, New: keyed.New}
 	var svc *marketdata.SourceService
-	reg := marketdata.NewRegistry(func(src marketdata.Source) (marketdata.Connector, error) { return svc.Build(src) },
+	reg := marketdata.NewRegistry(t.Context(), func(src marketdata.Source) (marketdata.Connector, error) { return svc.Build(src) },
 		newMemStore(), sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, slog.New(slog.NewTextHandler(s.logs, nil)))
 	svc = marketdata.NewSourceService(s.repo, s.keys, []marketdata.ConnectorType{keyless}, reg, clock.System{}, slog.New(slog.NewTextHandler(s.logs, nil)))
 
@@ -219,7 +219,7 @@ func TestSourceServiceStartsTheSourcesTogether(t *testing.T) {
 	}
 	store, log := newMemStore(), slog.New(slog.DiscardHandler)
 	var svc *marketdata.SourceService
-	reg := marketdata.NewRegistry(func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
+	reg := marketdata.NewRegistry(t.Context(), func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
 		store, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, log)
 	svc = marketdata.NewSourceService(store, keys, []marketdata.ConnectorType{meets("a", a, b), meets("b", b, a)}, reg, clock.System{}, log)
 	if err := svc.Start(t.Context(), []string{"a", "b"}, true); err != nil {

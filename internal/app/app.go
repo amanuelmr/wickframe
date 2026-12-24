@@ -94,7 +94,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	pub := &publisher{hub: hub, log: log}
 	var service *marketdata.SourceService
 	build := func(s marketdata.Source) (marketdata.Connector, error) { return service.Build(s) }
-	sources := marketdata.NewRegistry(build, store, pub, statuses, clk, log)
+	sources := marketdata.NewRegistry(ctx, build, store, pub, statuses, clk, log)
 	service = marketdata.NewSourceService(store, keys, connectorTypes(clk, limiters), sources, clk, log)
 	history := marketdata.NewHistory(store, store, clk, sources)
 	backfills := bus.New[marketdata.Gap]()
