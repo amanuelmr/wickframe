@@ -426,6 +426,28 @@ export interface CreateSourceInputBody {
   slug?: string;
 }
 
+export type CreateUserInputBodyRole = typeof CreateUserInputBodyRole[keyof typeof CreateUserInputBodyRole];
+
+
+export const CreateUserInputBodyRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface CreateUserInputBody {
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  password: string;
+  role: CreateUserInputBodyRole;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  username: string;
+}
+
 export interface WatchlistSection {
   /**
      * Instrument keys, such as binance:BTCUSDT, in order, each once.
@@ -452,6 +474,19 @@ export interface CreateWatchlistInputBody {
   sections?: WatchlistSection[];
 }
 
+export interface Credentials {
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  password: string;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  username: string;
+}
+
 /**
  * Stable identifier of the problem; clients branch on it, never on title or detail.
  */
@@ -461,9 +496,12 @@ export type DrawingConflictType = typeof DrawingConflictType[keyof typeof Drawin
 export const DrawingConflictType = {
   'about:blank': 'about:blank',
   'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:unauthorized': 'urn:wickframe:problem:unauthorized',
+  'urn:wickframe:problem:forbidden': 'urn:wickframe:problem:forbidden',
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
   'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:too-many-requests': 'urn:wickframe:problem:too-many-requests',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
   'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
 } as const;
@@ -588,9 +626,12 @@ export type LayoutConflictType = typeof LayoutConflictType[keyof typeof LayoutCo
 export const LayoutConflictType = {
   'about:blank': 'about:blank',
   'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:unauthorized': 'urn:wickframe:problem:unauthorized',
+  'urn:wickframe:problem:forbidden': 'urn:wickframe:problem:forbidden',
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
   'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:too-many-requests': 'urn:wickframe:problem:too-many-requests',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
   'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
 } as const;
@@ -615,6 +656,19 @@ export interface LayoutPage {
 export interface ListConnectorsResponse {
   /** By ID. */
   items: ConnectorType[];
+}
+
+export interface PasswordInputBody {
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  current: string;
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  password: string;
 }
 
 export interface PatchLayoutInputBody {
@@ -657,6 +711,18 @@ export interface PatchSourceInputBody {
   slug?: string;
 }
 
+export type PatchUserInputBodyRole = typeof PatchUserInputBodyRole[keyof typeof PatchUserInputBodyRole];
+
+
+export const PatchUserInputBodyRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface PatchUserInputBody {
+  role: PatchUserInputBodyRole;
+}
+
 export interface PatchWatchlistInputBody {
   /**
      * @minLength 1
@@ -674,9 +740,12 @@ export type ProblemType = typeof ProblemType[keyof typeof ProblemType];
 export const ProblemType = {
   'about:blank': 'about:blank',
   'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:unauthorized': 'urn:wickframe:problem:unauthorized',
+  'urn:wickframe:problem:forbidden': 'urn:wickframe:problem:forbidden',
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
   'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:too-many-requests': 'urn:wickframe:problem:too-many-requests',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
   'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
 } as const;
@@ -699,6 +768,62 @@ export interface SecretState {
   configured: boolean;
   /** The value's last 4 characters, for a value long enough not to be given away by them. */
   last4?: string;
+}
+
+/**
+ * Personal mode has no accounts: everyone is its owner.
+ */
+export type SessionOutputBodyMode = typeof SessionOutputBodyMode[keyof typeof SessionOutputBodyMode];
+
+
+export const SessionOutputBodyMode = {
+  personal: 'personal',
+  server: 'server',
+} as const;
+
+export type UserRole = typeof UserRole[keyof typeof UserRole];
+
+
+export const UserRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface User {
+  createdAt: string;
+  id: string;
+  role: UserRole;
+  username: string;
+  /** The stored version, also sent as the ETag. */
+  version: number;
+}
+
+export interface SessionOutputBody {
+  /** Personal mode has no accounts: everyone is its owner. */
+  mode: SessionOutputBodyMode;
+  /** Server mode has no admin yet: first-run setup makes one. */
+  setupRequired: boolean;
+  /** The signed-in user; absent when signed out. */
+  user?: User;
+}
+
+export interface SetupInputBody {
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  password: string;
+  /**
+     * The setup token the server logged on its first start in server mode.
+     * @minLength 1
+     * @maxLength 64
+     */
+  token: string;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  username: string;
 }
 
 /**
@@ -761,9 +886,12 @@ export type SourceConflictType = typeof SourceConflictType[keyof typeof SourceCo
 export const SourceConflictType = {
   'about:blank': 'about:blank',
   'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:unauthorized': 'urn:wickframe:problem:unauthorized',
+  'urn:wickframe:problem:forbidden': 'urn:wickframe:problem:forbidden',
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
   'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:too-many-requests': 'urn:wickframe:problem:too-many-requests',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
   'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
 } as const;
@@ -793,6 +921,11 @@ export interface SourceTest {
   symbol: string;
 }
 
+export interface UsersOutputBody {
+  /** By username. */
+  items: User[];
+}
+
 export interface Watchlist {
   createdAt: string;
   id: string;
@@ -813,9 +946,12 @@ export type WatchlistConflictType = typeof WatchlistConflictType[keyof typeof Wa
 export const WatchlistConflictType = {
   'about:blank': 'about:blank',
   'urn:wickframe:problem:bad-request': 'urn:wickframe:problem:bad-request',
+  'urn:wickframe:problem:unauthorized': 'urn:wickframe:problem:unauthorized',
+  'urn:wickframe:problem:forbidden': 'urn:wickframe:problem:forbidden',
   'urn:wickframe:problem:not-found': 'urn:wickframe:problem:not-found',
   'urn:wickframe:problem:conflict': 'urn:wickframe:problem:conflict',
   'urn:wickframe:problem:validation-error': 'urn:wickframe:problem:validation-error',
+  'urn:wickframe:problem:too-many-requests': 'urn:wickframe:problem:too-many-requests',
   'urn:wickframe:problem:internal-error': 'urn:wickframe:problem:internal-error',
   'urn:wickframe:problem:source-error': 'urn:wickframe:problem:source-error',
 } as const;
@@ -2379,6 +2515,424 @@ export const useUpdateLayout = <TError = ErrorType<Problem | LayoutConflict>,
       return useMutation(getUpdateLayoutMutationOptions(options), queryClient);
     }
 
+export const getSignOutUrl = () => {
+
+
+
+
+  return `/api/v1/session`
+}
+
+/**
+ * Ends this session at once.
+ * @summary Sign out
+ */
+export const signOut = async ( options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getSignOutUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getSignOutMutationKey = () => ['signOut'] as const;
+
+export const getSignOutMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext> => {
+
+const mutationKey = getSignOutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signOut>>, void> = () => {
+
+
+          return  signOut(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignOutMutationResult = NonNullable<Awaited<ReturnType<typeof signOut>>>
+
+    export type SignOutMutationError = ErrorType<Problem>
+
+
+    /**
+ * Ends this session at once.
+ * @summary Sign out
+ */
+export const useSignOut = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signOut>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSignOutMutationOptions(options), queryClient);
+    }
+
+export const getGetSessionUrl = () => {
+
+
+
+
+  return `/api/v1/session`
+}
+
+/**
+ * Returns the mode, whether first-run setup is required, and the signed-in user.
+ * @summary Get the session
+ */
+export const getSession = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SessionOutputBody> => {
+
+  return apiFetch<SessionOutputBody>(getGetSessionUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSessionQueryKey = () => {
+    return [
+    `/api/v1/session`
+    ] as const;
+    }
+
+
+export const getGetSessionQueryOptions = <TData = Awaited<ReturnType<typeof getSession>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSessionQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSession>>> = ({ signal }) => getSession({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getSession>>>
+export type GetSessionQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the mode, whether first-run setup is required, and the signed-in user.
+ * @summary Get the session
+ */
+export function useGetSession<TData = Awaited<ReturnType<typeof getSession>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSession>>,
+          TError,
+          Awaited<ReturnType<typeof getSession>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the mode, whether first-run setup is required, and the signed-in user.
+ * @summary Get the session
+ */
+export function useGetSession<TData = Awaited<ReturnType<typeof getSession>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSession>>,
+          TError,
+          Awaited<ReturnType<typeof getSession>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the mode, whether first-run setup is required, and the signed-in user.
+ * @summary Get the session
+ */
+export function useGetSession<TData = Awaited<ReturnType<typeof getSession>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the mode, whether first-run setup is required, and the signed-in user.
+ * @summary Get the session
+ */
+export function useGetSession<TData = Awaited<ReturnType<typeof getSession>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSessionQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSignInUrl = () => {
+
+
+
+
+  return `/api/v1/session`
+}
+
+/**
+ * Signs in with a username and password, in a new session. A wrong username or password and a locked account get the same 401; 5 failures in a row lock an account for a while, longer each time. Each client address has 10 attempts a minute.
+ * @summary Sign in
+ */
+export const signIn = async (credentials: Credentials, options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
+
+  return apiFetch<User>(getSignInUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(credentials)
+  }
+);}
+
+
+
+
+
+export const getSignInMutationKey = () => ['signIn'] as const;
+
+export const getSignInMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signIn>>, TError,SignInMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof signIn>>, TError,SignInMutationVariables, TContext> => {
+
+const mutationKey = getSignInMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signIn>>, SignInMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  signIn(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignInMutationResult = NonNullable<Awaited<ReturnType<typeof signIn>>>
+    export type SignInMutationBody = Credentials
+    export type SignInMutationError = ErrorType<Problem>
+    export type SignInMutationVariables = {data: Credentials}
+
+    /**
+ * Signs in with a username and password, in a new session. A wrong username or password and a locked account get the same 401; 5 failures in a row lock an account for a while, longer each time. Each client address has 10 attempts a minute.
+ * @summary Sign in
+ */
+export const useSignIn = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signIn>>, TError,SignInMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signIn>>,
+        TError,
+        SignInMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSignInMutationOptions(options), queryClient);
+    }
+
+export const getChangePasswordUrl = () => {
+
+
+
+
+  return `/api/v1/session/password`
+}
+
+/**
+ * Replaces the signed-in user's password, given the current one. Every other session of theirs ends at once.
+ * @summary Change your password
+ */
+export const changePassword = async (passwordInputBody: PasswordInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getChangePasswordUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(passwordInputBody)
+  }
+);}
+
+
+
+
+
+export const getChangePasswordMutationKey = () => ['changePassword'] as const;
+
+export const getChangePasswordMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext> => {
+
+const mutationKey = getChangePasswordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changePassword>>, ChangePasswordMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  changePassword(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>
+    export type ChangePasswordMutationBody = PasswordInputBody
+    export type ChangePasswordMutationError = ErrorType<Problem>
+    export type ChangePasswordMutationVariables = {data: PasswordInputBody}
+
+    /**
+ * Replaces the signed-in user's password, given the current one. Every other session of theirs ends at once.
+ * @summary Change your password
+ */
+export const useChangePassword = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePassword>>, TError,ChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changePassword>>,
+        TError,
+        ChangePasswordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangePasswordMutationOptions(options), queryClient);
+    }
+
+export const getSetUpUrl = () => {
+
+
+
+
+  return `/api/v1/setup`
+}
+
+/**
+ * Makes the first admin with the setup token the server logged, and signs them in. The admin takes over everything made in personal mode on this database.
+ * @summary Make the first admin
+ */
+export const setUp = async (setupInputBody: SetupInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
+
+  return apiFetch<User>(getSetUpUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setupInputBody)
+  }
+);}
+
+
+
+
+
+export const getSetUpMutationKey = () => ['setUp'] as const;
+
+export const getSetUpMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUp>>, TError,SetUpMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setUp>>, TError,SetUpMutationVariables, TContext> => {
+
+const mutationKey = getSetUpMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setUp>>, SetUpMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  setUp(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetUpMutationResult = NonNullable<Awaited<ReturnType<typeof setUp>>>
+    export type SetUpMutationBody = SetupInputBody
+    export type SetUpMutationError = ErrorType<Problem>
+    export type SetUpMutationVariables = {data: SetupInputBody}
+
+    /**
+ * Makes the first admin with the setup token the server logged, and signs them in. The admin takes over everything made in personal mode on this database.
+ * @summary Make the first admin
+ */
+export const useSetUp = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUp>>, TError,SetUpMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setUp>>,
+        TError,
+        SetUpMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetUpMutationOptions(options), queryClient);
+    }
+
 export const getListSourcesUrl = () => {
 
 
@@ -2906,6 +3460,256 @@ export const useTestSource = <TError = ErrorType<Problem>,
         TContext
       > => {
       return useMutation(getTestSourceMutationOptions(options), queryClient);
+    }
+
+export const getListUsersUrl = () => {
+
+
+
+
+  return `/api/v1/users`
+}
+
+/**
+ * @summary List users
+ */
+export const listUsers = async ( options?: Parameters<typeof apiFetch>[1]): Promise<UsersOutputBody> => {
+
+  return apiFetch<UsersOutputBody>(getListUsersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListUsersQueryKey = () => {
+    return [
+    `/api/v1/users`
+    ] as const;
+    }
+
+
+export const getListUsersQueryOptions = <TData = Awaited<ReturnType<typeof listUsers>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListUsersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listUsers>>> = ({ signal }) => listUsers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListUsersQueryResult = NonNullable<Awaited<ReturnType<typeof listUsers>>>
+export type ListUsersQueryError = ErrorType<Problem>
+
+
+/** @summary List users */
+export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUsers>>,
+          TError,
+          Awaited<ReturnType<typeof listUsers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List users */
+export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUsers>>,
+          TError,
+          Awaited<ReturnType<typeof listUsers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List users */
+export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List users */
+export function useListUsers<TData = Awaited<ReturnType<typeof listUsers>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listUsers>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListUsersQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateUserUrl = () => {
+
+
+
+
+  return `/api/v1/users`
+}
+
+/**
+ * @summary Add a user
+ */
+export const createUser = async (createUserInputBody: CreateUserInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
+
+  return apiFetch<User>(getCreateUserUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createUserInputBody)
+  }
+);}
+
+
+
+
+
+export const getCreateUserMutationKey = () => ['createUser'] as const;
+
+export const getCreateUserMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUser>>, TError,CreateUserMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createUser>>, TError,CreateUserMutationVariables, TContext> => {
+
+const mutationKey = getCreateUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createUser>>, CreateUserMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createUser(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateUserMutationResult = NonNullable<Awaited<ReturnType<typeof createUser>>>
+    export type CreateUserMutationBody = CreateUserInputBody
+    export type CreateUserMutationError = ErrorType<Problem>
+    export type CreateUserMutationVariables = {data: CreateUserInputBody}
+
+    /** @summary Add a user */
+export const useCreateUser = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUser>>, TError,CreateUserMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createUser>>,
+        TError,
+        CreateUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateUserMutationOptions(options), queryClient);
+    }
+
+export const getUpdateUserUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/users/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Changes a user's role, as a JSON Merge Patch, and ends their sessions, so their next one has the new role. The last admin cannot become a member. If-Match must name the stored version: without it the answer is 428, and for another version 412.
+ * @summary Change a user's role
+ */
+export const updateUser = async (id: string,
+    patchUserInputBody: PatchUserInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
+
+  return apiFetch<User>(getUpdateUserUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(patchUserInputBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateUserMutationKey = () => ['updateUser'] as const;
+
+export const getUpdateUserMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateUser>>, TError,UpdateUserMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateUser>>, TError,UpdateUserMutationVariables, TContext> => {
+
+const mutationKey = getUpdateUserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateUser>>, UpdateUserMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateUser(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateUserMutationResult = NonNullable<Awaited<ReturnType<typeof updateUser>>>
+    export type UpdateUserMutationBody = PatchUserInputBody
+    export type UpdateUserMutationError = ErrorType<Problem>
+    export type UpdateUserMutationVariables = {id: string;data: PatchUserInputBody}
+
+    /**
+ * Changes a user's role, as a JSON Merge Patch, and ends their sessions, so their next one has the new role. The last admin cannot become a member. If-Match must name the stored version: without it the answer is 428, and for another version 412.
+ * @summary Change a user's role
+ */
+export const useUpdateUser = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateUser>>, TError,UpdateUserMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateUser>>,
+        TError,
+        UpdateUserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateUserMutationOptions(options), queryClient);
     }
 
 export const getListWatchlistsUrl = (params?: ListWatchlistsParams,) => {

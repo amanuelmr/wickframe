@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"github.com/amanuelmr/wickframe/internal/identity"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+	"github.com/amanuelmr/wickframe/internal/platform/logx"
+)
+
+// access is who may call an operation. Every operation declares one in its
+// Metadata; one that does not is refused, so access is denied by default.
+type access string
+
+const (
+	public access = "public" // anyone, signed in or not
+	member access = "member" // any signed-in user
+	admin  access = "admin"  // a signed-in admin
+)
+
+func allow(a access) map[string]any { return map[string]any{"access": a} }
+
+// Session keys.
+const (
+	sessionUser  = "user"
+	sessionEpoch = "epoch"
+)
+
+// Sign-in and setup attempts allowed per client address and window.
+const (
+	attempts       = 10
+	attemptsWindow = time.Minute
+)
+
+type principalKey struct{}
+
+type clientKey struct{}
+
+// personal is everyone in personal mode, which has no accounts.
+var personal = identity.User{ID: identity.PersonalOwner, Username: "owner", Role: identity.RoleAdmin, Status: identity.StatusActive}
+
+// actor returns the user an operation runs for.
+func actor(ctx context.Context) identity.User {
+	u, _ := ctx.Value(principalKey{}).(identity.User)
+	return u
+}
+
+// owner returns the ID whose resources an operation reads and changes.
+func owner(ctx context.Context) id.ID { return actor(ctx).ID }
+
+// authorize resolves the principal of each request and enforces the
+// operation's access.
+func (s Services) authorize(api huma.API) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
+		a, _ := ctx.Operation().Metadata["access"].(access)
+		r, _ := humago.Unwrap(ctx)
+		u, signedIn, err := s.principal(ctx.Context())
+		if err != nil {
+			s.Log.ErrorContext(ctx.Context(), "resolve the signed-in user", logx.KeyErr, err)
+			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "")
+			return
+		}
+		switch {
+		case a == "":
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "this operation declares no access")
+			return
+		case a != public && !signedIn:
+			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "sign in first")
+			return
+		case a == admin && u.Role != identity.RoleAdmin:
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "only an admin may do this")
+			return
+		}
+		ctx = huma.WithValue(ctx, principalKey{}, u)
+		next(huma.WithValue(ctx, clientKey{}, clientAddr(r)))
+	}
+}
+
+// principal returns the user signed in to the request's session. In
+// personal mode everyone is the personal owner.
+func (s Services) principal(ctx context.Context) (identity.User, bool, error) {
+	if s.Sessions == nil {
+		return personal, true, nil
+	}
+	uid, err := id.Parse(s.Sessions.GetString(ctx, sessionUser))
+	if err != nil {
+		return identity.User{}, false, nil //nolint:nilerr // no user in the session: signed out
+	}
+	u, err := s.Identity.Principal(ctx, uid, int32(s.Sessions.GetInt(ctx, sessionEpoch))) //nolint:gosec // stored from an int32
+	if errors.Is(err, identity.ErrNotFound) {
+		// Ended by a password or role change, or the user is gone.
+		return identity.User{}, false, s.Sessions.Destroy(ctx)
+	}
+	return u, err == nil, err
+}
+
+// RequireUser refuses a request with no signed-in user, for the handlers
+// outside the API's operations, such as the WebSocket.
+func (s Services) RequireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, signedIn, err := s.principal(r.Context())
+		switch {
+		case err != nil:
+			s.Log.ErrorContext(r.Context(), "resolve the signed-in user", logx.KeyErr, err)
+			http.Error(w, "", http.StatusInternalServerError)
+		case !signedIn:
+			http.Error(w, "sign in first", http.StatusUnauthorized)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func clientAddr(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// limiter counts attempts per key in fixed windows.
+type limiter struct {
+	mu    sync.Mutex
+	clock clock.Clock
+	hits  map[string]window
+}
+
+type window struct {
+	start time.Time
+	n     int
+}
+
+// take records an attempt by key, and returns how long to wait if it is one
+// too many.
+func (l *limiter) take(key string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.clock.Now()
+	if len(l.hits) > 10_000 {
+		for k, w := range l.hits {
+			if now.Sub(w.start) >= attemptsWindow {
+				delete(l.hits, k)
+			}
+		}
+	}
+	w := l.hits[key]
+	if now.Sub(w.start) >= attemptsWindow {
+		w = window{start: now}
+	}
+	w.n++
+	l.hits[key] = w
+	if w.n > attempts {
+		return w.start.Add(attemptsWindow).Sub(now)
+	}
+	return 0
+}
+
+type user struct {
+	ID        string    `json:"id" format:"uuid"`
+	Username  string    `json:"username"`
+	Role      string    `json:"role" enum:"admin,member"`
+	Version   int32     `json:"version" doc:"The stored version, also sent as the ETag."`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func etag(version int32) string { return strconv.Quote(strconv.Itoa(int(version))) }
+
+func toUser(u identity.User) user {
+	return user{ID: u.ID.String(), Username: u.Username, Role: string(u.Role), Version: u.Version, CreatedAt: time.UnixMilli(u.CreatedAt).UTC()}
+}
+
+type sessionOutput struct {
+	Body struct {
+		Mode          string `json:"mode" enum:"personal,server" doc:"Personal mode has no accounts: everyone is its owner."`
+		SetupRequired bool   `json:"setupRequired" doc:"Server mode has no admin yet: first-run setup makes one."`
+		User          *user  `json:"user,omitempty" doc:"The signed-in user; absent when signed out."`
+	}
+}
+
+type credentials struct {
+	Username string `json:"username" minLength:"1" maxLength:"64"`
+	Password string `json:"password" minLength:"1" maxLength:"128"`
+}
+
+type signInInput struct {
+	Body credentials
+}
+
+type userOutput struct {
+	ETag string `header:"ETag"`
+	Body user
+}
+
+type setupInput struct {
+	Body struct {
+		Token    string `json:"token" minLength:"1" maxLength:"64" doc:"The setup token the server logged on its first start in server mode."`
+		Username string `json:"username" minLength:"1" maxLength:"64"`
+		Password string `json:"password" minLength:"1" maxLength:"128"`
+	}
+}
+
+type passwordInput struct {
+	Body struct {
+		Current  string `json:"current" minLength:"1" maxLength:"128"`
+		Password string `json:"password" minLength:"1" maxLength:"128"`
+	}
+}
+
+type usersOutput struct {
+	Body struct {
+		Items []user `json:"items" doc:"By username."`
+	}
+}
+
+type createUserInput struct {
+	Body struct {
+		Username string `json:"username" minLength:"1" maxLength:"64"`
+		Password string `json:"password" minLength:"1" maxLength:"128"`
+		Role     string `json:"role" enum:"admin,member"`
+	}
+}
+
+type patchUserInput struct {
+	ID      string `path:"id" format:"uuid"`
+	IfMatch string `header:"If-Match" doc:"The stored version; required."`
+	Body    struct {
+		Role string `json:"role" enum:"admin,member"`
+	}
+}
+
+func registerAuth(api huma.API, s Services) {
+	limits := &limiter{clock: s.Clock, hits: map[string]window{}}
+	limited := func(ctx context.Context) error {
+		if wait := limits.take(ctx.Value(clientKey{}).(string)); wait > 0 { //nolint:forcetypeassert // set by authorize
+			p, _ := huma.NewError(http.StatusTooManyRequests, "too many attempts; try again in "+strconv.Itoa(int(wait.Seconds())+1)+" s").(*Problem)
+			return p
+		}
+		return nil
+	}
+	serverOnly := func() error {
+		if s.Sessions == nil {
+			return huma.Error404NotFound("personal mode has no accounts")
+		}
+		return nil
+	}
+	// signIn starts a new session for u, so a session made before sign-in
+	// cannot be taken over (fixation).
+	signIn := func(ctx context.Context, u identity.User) error {
+		if err := s.Sessions.RenewToken(ctx); err != nil {
+			return err //nolint:wrapcheck // logged by the caller
+		}
+		s.Sessions.Put(ctx, sessionUser, u.ID.String())
+		s.Sessions.Put(ctx, sessionEpoch, int(u.Epoch))
+		return nil
+	}
+	internal := func(ctx context.Context, what string, err error) error {
+		s.Log.ErrorContext(ctx, what, logx.KeyErr, err)
+		return huma.Error500InternalServerError("")
+	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getSession",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/session",
+		Summary:     "Get the session",
+		Description: "Returns the mode, whether first-run setup is required, and the signed-in user.",
+		Tags:        []string{"Session"},
+		Metadata:    allow(public),
+	}, func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
+		out := &sessionOutput{}
+		out.Body.Mode = "personal"
+		if s.Sessions != nil {
+			out.Body.Mode = "server"
+			required, err := s.Identity.SetupRequired(ctx)
+			if err != nil {
+				return nil, internal(ctx, "read setup state", err)
+			}
+			out.Body.SetupRequired = required
+		}
+		if u, signedIn, err := s.principal(ctx); err != nil {
+			return nil, internal(ctx, "resolve the signed-in user", err)
+		} else if signedIn {
+			body := toUser(u)
+			out.Body.User = &body
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "signIn",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/session",
+		Summary:     "Sign in",
+		Description: "Signs in with a username and password, in a new session. A wrong username or password and a locked account get the same 401; " +
+			strconv.Itoa(identity.LockAfter) + " failures in a row lock an account for a while, longer each time. Each client address has " +
+			strconv.Itoa(attempts) + " attempts a minute.",
+		Tags:     []string{"Session"},
+		Errors:   []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusTooManyRequests},
+		Metadata: allow(public),
+	}, func(ctx context.Context, in *signInInput) (*userOutput, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		if err := limited(ctx); err != nil {
+			return nil, err
+		}
+		u, err := s.Identity.Authenticate(ctx, in.Body.Username, in.Body.Password)
+		switch {
+		case errors.Is(err, identity.ErrBadCredentials):
+			return nil, huma.Error401Unauthorized(identity.ErrBadCredentials.Error())
+		case err != nil:
+			return nil, internal(ctx, "sign in", err)
+		}
+		if err := signIn(ctx, u); err != nil {
+			return nil, internal(ctx, "start a session", err)
+		}
+		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "signOut",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/session",
+		Summary:       "Sign out",
+		Description:   "Ends this session at once.",
+		Tags:          []string{"Session"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        []int{http.StatusNotFound},
+		Metadata:      allow(member),
+	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		if err := s.Sessions.Destroy(ctx); err != nil {
+			return nil, internal(ctx, "end a session", err)
+		}
+		return &struct{}{}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "setUp",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/setup",
+		Summary:     "Make the first admin",
+		Description: "Makes the first admin with the setup token the server logged, and signs them in. " +
+			"The admin takes over everything made in personal mode on this database.",
+		Tags:     []string{"Session"},
+		Errors:   []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusTooManyRequests},
+		Metadata: allow(public),
+	}, func(ctx context.Context, in *setupInput) (*userOutput, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		if err := limited(ctx); err != nil {
+			return nil, err
+		}
+		u, err := s.Identity.Setup(ctx, in.Body.Token, in.Body.Username, in.Body.Password)
+		if err != nil {
+			return nil, identityError(ctx, s, "set up", err)
+		}
+		if err := signIn(ctx, u); err != nil {
+			return nil, internal(ctx, "start a session", err)
+		}
+		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "changePassword",
+		Method:        http.MethodPut,
+		Path:          "/api/v1/session/password",
+		Summary:       "Change your password",
+		Description:   "Replaces the signed-in user's password, given the current one. Every other session of theirs ends at once.",
+		Tags:          []string{"Session"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        []int{http.StatusNotFound, http.StatusUnprocessableEntity},
+		Metadata:      allow(member),
+	}, func(ctx context.Context, in *passwordInput) (*struct{}, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		u, err := s.Identity.ChangePassword(ctx, actor(ctx), in.Body.Current, in.Body.Password)
+		if err != nil {
+			return nil, identityError(ctx, s, "change password", err)
+		}
+		if err := signIn(ctx, u); err != nil {
+			return nil, internal(ctx, "renew the session", err)
+		}
+		return &struct{}{}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listUsers",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/users",
+		Summary:     "List users",
+		Tags:        []string{"Users"},
+		Errors:      []int{http.StatusNotFound},
+		Metadata:    allow(admin),
+	}, func(ctx context.Context, _ *struct{}) (*usersOutput, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		us, err := s.Identity.Users(ctx, actor(ctx))
+		if err != nil {
+			return nil, identityError(ctx, s, "list users", err)
+		}
+		out := &usersOutput{}
+		out.Body.Items = make([]user, len(us))
+		for i, u := range us {
+			out.Body.Items[i] = toUser(u)
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "createUser",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/users",
+		Summary:       "Add a user",
+		Tags:          []string{"Users"},
+		DefaultStatus: http.StatusCreated,
+		Errors:        []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+		Metadata:      allow(admin),
+	}, func(ctx context.Context, in *createUserInput) (*userOutput, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		u, err := s.Identity.CreateUser(ctx, actor(ctx), in.Body.Username, in.Body.Password, identity.Role(in.Body.Role))
+		if err != nil {
+			return nil, identityError(ctx, s, "create user", err)
+		}
+		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "updateUser",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/users/{id}",
+		Summary:     "Change a user's role",
+		Description: "Changes a user's role, as a JSON Merge Patch, and ends their sessions, so their next one has the new role. " +
+			"The last admin cannot become a member. If-Match must name the stored version: without it the answer is 428, and for another version 412.",
+		Tags:     []string{"Users"},
+		Errors:   []int{http.StatusNotFound, http.StatusConflict, http.StatusPreconditionFailed, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
+		Metadata: allow(admin),
+	}, func(ctx context.Context, in *patchUserInput) (*userOutput, error) {
+		if err := serverOnly(); err != nil {
+			return nil, err
+		}
+		uid, err := id.Parse(in.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound("no user " + in.ID)
+		}
+		expected, err := ifMatchVersion(in.IfMatch)
+		if err != nil {
+			return nil, err
+		}
+		u, err := s.Identity.SetRole(ctx, actor(ctx), uid, identity.Role(in.Body.Role), expected)
+		if err != nil {
+			return nil, identityError(ctx, s, "set role", err)
+		}
+		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
+	})
+}
+
+// identityError maps an identity error to a problem.
+func identityError(ctx context.Context, s Services, what string, err error) error {
+	var v *identity.ValidationError
+	switch {
+	case errors.As(err, &v):
+		return invalidField(v.Field, v.Message, nil)
+	case errors.Is(err, identity.ErrNotFound):
+		return huma.Error404NotFound("no such user")
+	case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrBadSetupToken):
+		return huma.Error403Forbidden(err.Error())
+	case errors.Is(err, identity.ErrNameTaken), errors.Is(err, identity.ErrLastAdmin), errors.Is(err, identity.ErrSetupDone):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, identity.ErrVersionMismatch):
+		return huma.Error412PreconditionFailed("the user changed elsewhere")
+	}
+	s.Log.ErrorContext(ctx, what, logx.KeyErr, err)
+	return huma.Error500InternalServerError("")
+}

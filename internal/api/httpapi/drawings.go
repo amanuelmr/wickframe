@@ -11,7 +11,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -76,17 +75,22 @@ type drawingConflict struct {
 func registerDrawings(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listDrawings",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/drawings",
 		Summary:     "Drawings",
 		Description: "Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.",
 		Tags:        []string{"Drawings"},
+		Errors:      []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *drawingsInput) (*struct{ Body drawingList }, error) {
 		lid, err := id.Parse(in.Layout)
 		if err != nil {
 			return nil, invalidField("query.layout", "must be a UUID", in.Layout)
 		}
-		ds, err := s.Workspace.Drawings(ctx, identity.PersonalOwner, lid, in.Instrument)
+		ds, err := s.Workspace.Drawings(ctx, owner(ctx), lid, in.Instrument)
+		if errors.Is(err, workspace.ErrNotFound) {
+			return nil, huma.Error404NotFound("no layout " + in.Layout)
+		}
 		if err != nil {
 			s.Log.ErrorContext(ctx, "list drawings", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -95,6 +99,7 @@ func registerDrawings(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "batchUpdateDrawings",
+		Metadata:    allow(member),
 		Method:      http.MethodPost,
 		Path:        "/api/v1/drawings:batchUpdate",
 		Summary:     "Change drawings",
@@ -128,7 +133,7 @@ func registerDrawings(api huma.API, s Services) {
 			}
 			changes = append(changes, workspace.Change{Drawing: workspace.Drawing{ID: did}, Delete: true, Version: d.Version})
 		}
-		ds, err := s.Workspace.Apply(ctx, identity.PersonalOwner, lid, in.Body.Instrument, changes)
+		ds, err := s.Workspace.Apply(ctx, owner(ctx), lid, in.Body.Instrument, changes)
 		var invalid *workspace.ValidationError
 		switch {
 		case errors.As(err, &invalid):
@@ -136,7 +141,7 @@ func registerDrawings(api huma.API, s Services) {
 		case errors.Is(err, workspace.ErrNotFound):
 			return nil, huma.Error404NotFound("no layout " + in.Body.Layout)
 		case errors.Is(err, workspace.ErrVersionMismatch):
-			current, err := s.Workspace.Drawings(ctx, identity.PersonalOwner, lid, in.Body.Instrument)
+			current, err := s.Workspace.Drawings(ctx, owner(ctx), lid, in.Body.Instrument)
 			if err != nil {
 				s.Log.ErrorContext(ctx, "list drawings", logx.KeyErr, err)
 				return nil, huma.Error500InternalServerError("")

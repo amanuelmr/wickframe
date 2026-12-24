@@ -96,6 +96,7 @@ func (outputValues) Schema(huma.Registry) *huma.Schema {
 func registerIndicators(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listIndicators",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/indicators",
 		Summary:     "Indicator catalogue",
@@ -110,6 +111,7 @@ func registerIndicators(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "getIndicatorSeries",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/indicators/{id}/series",
 		Summary:     "Indicator series",

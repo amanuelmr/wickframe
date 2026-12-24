@@ -14,7 +14,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
@@ -115,6 +114,7 @@ type sourceTest struct {
 func registerSources(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listConnectors",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/connectors",
 		Summary:     "Connector types",
@@ -141,6 +141,7 @@ func registerSources(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "listSources",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/sources",
 		Summary:     "Data sources",
@@ -160,6 +161,7 @@ func registerSources(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID:   "createSource",
+		Metadata:      allow(admin),
 		Method:        http.MethodPost,
 		Path:          "/api/v1/sources",
 		Summary:       "Add a data source",
@@ -177,6 +179,7 @@ func registerSources(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "getSource",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/sources/{id}",
 		Summary:     "A data source",
@@ -188,6 +191,7 @@ func registerSources(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "updateSource",
+		Metadata:    allow(admin),
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/sources/{id}",
 		Summary:     "Change a data source",
@@ -241,6 +245,7 @@ func registerSources(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID:   "deleteSource",
+		Metadata:      allow(admin),
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/sources/{id}",
 		Summary:       "Delete a data source",
@@ -255,7 +260,7 @@ func registerSources(api huma.API, s Services) {
 			return nil, err
 		}
 		if !in.Force {
-			watchlists, layouts, err := s.Workspace.SourceUses(ctx, identity.PersonalOwner, src.Slug)
+			watchlists, layouts, err := s.Workspace.SourceUses(ctx, owner(ctx), src.Slug)
 			if err != nil {
 				s.Log.ErrorContext(ctx, "find what uses a source", logx.KeyErr, err)
 				return nil, huma.Error500InternalServerError("")
@@ -279,6 +284,7 @@ func registerSources(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "testSource",
+		Metadata:    allow(admin),
 		Method:      http.MethodPost,
 		Path:        "/api/v1/sources/{id}:test",
 		Summary:     "Test a data source",

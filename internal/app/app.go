@@ -21,11 +21,13 @@ import (
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/config"
+	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/platform/password"
 	"github.com/amanuelmr/wickframe/internal/platform/secret"
 	"github.com/amanuelmr/wickframe/internal/platform/supervise"
 	"github.com/amanuelmr/wickframe/internal/store/postgres"
@@ -127,7 +129,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
-	store, closeStore, err := openDatabase(ctx, opts.Config)
+	store, sessionStore, closeStore, err := openDatabase(ctx, opts.Config, clk)
 	if err != nil {
 		return err
 	}
@@ -164,11 +166,34 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk, Metrics: metrics,
 	})
 
+	ids, err := identity.NewService(store, clk, password.DefaultParams)
+	if err != nil {
+		return err
+	}
+	services := httpapi.Services{
+		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
+		Identity: ids, Clock: clk, Log: log,
+	}
+	if opts.Mode == config.ModeServer {
+		if services.Sessions, err = newSessions(sessionStore, opts.Auth, log); err != nil {
+			return err
+		}
+		token, err := ids.SetupToken(ctx)
+		if err != nil {
+			return err
+		}
+		if token != "" {
+			log.Warn("there is no admin yet: open " + names.origins[0] + "/setup and enter the setup token " + token + " to make one; it works until it is used or the server restarts")
+		}
+	}
 	mux := http.NewServeMux()
-	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk), Log: log})
-	mux.Handle("GET /api/v1/ws", gateway)
+	httpapi.New(mux, services) //nolint:contextcheck // each operation runs in its request's context
+	mux.Handle("GET /api/v1/ws", services.RequireUser(gateway))
 	mux.Handle("GET /", webui.Handler())
-	var app http.Handler = mux
+	app := crossOrigin(names.origins, mux)
+	if services.Sessions != nil {
+		app = services.Sessions.LoadAndSave(app)
+	}
 	handler.Store(&app)
 
 	children := []supervise.Child{
@@ -179,6 +204,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "catalogue", Run: func(ctx context.Context) error {
 			return refreshCatalogues(ctx, store, sources, log)
 		}},
+	}
+	if services.Sessions != nil {
+		children = append(children, supervise.Child{Name: "sessions", Run: func(ctx context.Context) error {
+			return expireSessions(ctx, sessionStore, clk, log)
+		}})
 	}
 	// The components outlive ctx until the requests they serve are done.
 	cctx, stopComponents := context.WithCancel(context.WithoutCancel(ctx))
@@ -233,25 +263,27 @@ type store interface {
 	marketdata.GapStore
 	marketdata.SourceRepository
 	workspace.Repository
+	identity.Repository
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error
 	SchemaVersions(ctx context.Context) (current, newest int64, err error)
 }
 
-// openDatabase opens the configured database, returning how to close it.
-func openDatabase(ctx context.Context, c config.Config) (store, func() error, error) {
+// openDatabase opens the configured database, returning its session store,
+// which checks expiry against clk, and how to close it.
+func openDatabase(ctx context.Context, c config.Config, clk clock.Clock) (store, sessionStore, func() error, error) {
 	if c.Database.Driver == "postgres" {
 		s, err := postgres.Open(ctx, c.Database.Postgres.DSN)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return s, func() error { s.Close(); return nil }, nil
+		return s, s.Sessions(clk), func() error { s.Close(); return nil }, nil
 	}
 	s, err := sqlite.Open(ctx, cmp.Or(c.Database.SQLite.Path, filepath.Join(c.DataDir, "wickframe.db")))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return s, s.Close, nil
+	return s, s.Sessions(clk), s.Close, nil
 }
 
 // migrate applies pending migrations unless told not to, then refuses a

@@ -69,6 +69,7 @@ type instrumentInput struct {
 func registerInstruments(api huma.API, s Services) {
 	huma.Register(api, huma.Operation{
 		OperationID: "searchInstruments",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/instruments",
 		Summary:     "Search instruments",
@@ -104,6 +105,7 @@ func registerInstruments(api huma.API, s Services) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "getInstrument",
+		Metadata:    allow(member),
 		Method:      http.MethodGet,
 		Path:        "/api/v1/instruments/{key}",
 		Summary:     "Get an instrument",
