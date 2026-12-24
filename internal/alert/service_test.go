@@ -42,7 +42,11 @@ func TestChangesTellTheEngineAndRestartEvaluationOnlyWhenTheyMust(t *testing.T) 
 	started := alert.State{Started: true, Armed: true}
 	commit := func() {
 		t.Helper()
-		if err := store.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{a.ID: started}, At: 1}); err != nil {
+		o, err := store.OwnedAlert(t.Context(), a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{a.ID: started}, At: 1, Generations: map[id.ID]int32{a.ID: o.Generation}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,5 +125,16 @@ func TestAnExpiredAlertResumesOnlyWithANewExpiry(t *testing.T) {
 	}
 	if _, err := s.SetEnabled(t.Context(), owner, a.ID, true); err != nil {
 		t.Errorf("resuming with a new expiry = %v", err)
+	}
+}
+
+func TestAnImportedPausedAlertIsNeverLive(t *testing.T) {
+	s, store, clk, changed := newService(t)
+	a, err := s.Import(t.Context(), id.New(clk.Now()), priceAbove(100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, _ := store.OwnedAlert(t.Context(), a.ID); o.Enabled || len(*changed) != 0 {
+		t.Errorf("imported paused alert stored enabled %v, engine told %d times; want paused and not told", o.Enabled, len(*changed))
 	}
 }

@@ -444,7 +444,11 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			"sections": []any{map[string]any{"name": "", "items": []string{"fake:DEMO"}}, map[string]any{"name": "Crypto", "items": []string{"binance:BTCUSDT"}}},
 		}, nil)
 
-		root.must(http.StatusCreated, http.MethodPost, "/api/v1/alerts", demoAlert, nil)
+		var paused struct {
+			ID string `json:"id"`
+		}
+		root.must(http.StatusCreated, http.MethodPost, "/api/v1/alerts", demoAlert, &paused)
+		root.must(http.StatusOK, http.MethodPost, "/api/v1/alerts/"+paused.ID+":pause", nil, nil)
 		code, exported := root.do(http.MethodGet, "/api/v1/export", nil)
 		if code != http.StatusOK {
 			t.Fatalf("GET /api/v1/export = %d %s", code, exported)
@@ -464,6 +468,15 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		ann.must(http.StatusOK, http.MethodPost, "/api/v1/import", archive, &counts)
 		if counts.Layouts != 1 || counts.Watchlists != 1 || counts.Alerts != 1 {
 			t.Errorf("imported %+v, want the one layout, watchlist and alert", counts)
+		}
+		var annAlerts struct {
+			Items []struct {
+				Status string `json:"status"`
+			} `json:"items"`
+		}
+		ann.must(http.StatusOK, http.MethodGet, "/api/v1/alerts", nil, &annAlerts)
+		if len(annAlerts.Items) != 1 || annAlerts.Items[0].Status != "paused" {
+			t.Errorf("imported alerts = %+v, want the paused one, still paused", annAlerts.Items)
 		}
 		var again map[string]any
 		ann.must(http.StatusOK, http.MethodGet, "/api/v1/export", nil, &again)

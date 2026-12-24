@@ -20,6 +20,7 @@ type Alert struct {
 	ExpiresAt     int64
 	Enabled       int64
 	Version       int64
+	Generation    int64
 	CreatedAt     int64
 	UpdatedAt     int64
 }

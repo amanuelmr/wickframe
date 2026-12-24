@@ -57,6 +57,7 @@ func (m *memRepo) UpdateAlert(_ context.Context, owner id.ID, a alert.Alert, exp
 	o.Alert = a
 	if reset {
 		o.State = alert.State{}
+		o.Generation++
 	}
 	m.alerts[a.ID] = o
 	return nil
@@ -105,18 +106,28 @@ func (m *memRepo) Commit(_ context.Context, c alert.Commit) error {
 		m.failCommits--
 		return errors.New("the transaction did not commit")
 	}
+	live := func(a id.ID) bool {
+		o, ok := m.alerts[a]
+		g, evaluated := c.Generations[a]
+		return ok && o.Enabled && evaluated && o.Generation == g
+	}
 	for a, st := range c.States {
+		if !live(a) {
+			continue
+		}
 		o := m.alerts[a]
 		o.State = st
 		m.alerts[a] = o
 	}
 	for _, e := range c.Events {
+		if !live(e.Alert) {
+			continue
+		}
 		m.events = append(m.events, e)
 		m.outbox = append(m.outbox, alert.AppKey(e.ID))
 	}
 	for _, a := range c.Disable {
-		o := m.alerts[a]
-		if o.Enabled {
+		if o := m.alerts[a]; live(a) {
 			o.Enabled = false
 			o.Version++
 			m.alerts[a] = o

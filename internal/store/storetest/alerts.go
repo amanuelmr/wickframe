@@ -40,6 +40,14 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 		return a
 	}
 	nan := cmp.Comparer(func(a, b alert.Num) bool { return a == b || math.IsNaN(float64(a)) && math.IsNaN(float64(b)) }) // NaN is not available
+	// at0 says the alerts were evaluated at generation 0, as created.
+	at0 := func(as ...alert.Alert) map[id.ID]int32 {
+		g := map[id.ID]int32{}
+		for _, a := range as {
+			g[a.ID] = 0
+		}
+		return g
+	}
 	state := alert.State{LastClosedT: T0, HaveClosed: true, PrevTick: alert.Values{A: 71, B: 70, Upper: alert.NA, Ref: alert.NA}, HavePrevTick: true, Armed: true, Started: true}
 
 	t.Run("round trips every field and lists an owner's newest first", func(t *testing.T) {
@@ -68,7 +76,7 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 	t.Run("updates the stored version only, resetting the state when asked", func(t *testing.T) {
 		repo := newRepo(t)
 		a := create(t, repo, owner, newAlert("a"))
-		if err := repo.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{a.ID: state}, At: T0}); err != nil {
+		if err := repo.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{a.ID: state}, At: T0, Generations: at0(a)}); err != nil {
 			t.Fatal(err)
 		}
 		up := a
@@ -93,8 +101,8 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 		if err := repo.UpdateAlert(t.Context(), owner, up, 2, true); err != nil {
 			t.Fatal(err)
 		}
-		if o, _ = repo.OwnedAlert(t.Context(), a.ID); o.State.Started {
-			t.Errorf("state after a reset = %+v, want the zero state", o.State)
+		if o, _ = repo.OwnedAlert(t.Context(), a.ID); o.State.Started || o.Generation != 1 {
+			t.Errorf("after a reset, state %+v at generation %d, want the zero state at generation 1", o.State, o.Generation)
 		}
 	})
 
@@ -102,7 +110,7 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 		repo := newRepo(t)
 		a, b := create(t, repo, owner, newAlert("a")), create(t, repo, owner, newAlert("b"))
 		ev := alert.Event{ID: id.New(time.UnixMilli(T0 + 100)), Alert: a.ID, BarT: T0, FiredAt: T0 + 5, Values: state.PrevTick, Late: true}
-		c := alert.Commit{States: map[id.ID]alert.State{a.ID: state, b.ID: state}, Events: []alert.Event{ev}, Disable: []id.ID{a.ID}, At: T0 + 5}
+		c := alert.Commit{States: map[id.ID]alert.State{a.ID: state, b.ID: state}, Events: []alert.Event{ev}, Disable: []id.ID{a.ID}, At: T0 + 5, Generations: at0(a, b)}
 		if err := repo.Commit(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
@@ -124,10 +132,10 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 			t.Errorf("another owner's alert's events = %v, want ErrNotFound", err)
 		}
 
-		// The same event again fails, and with it the state written before it.
-		fresh := state
-		fresh.LastClosedT = T0 + 3_600_000
-		if err := repo.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{b.ID: fresh}, Events: []alert.Event{ev}, At: T0 + 6}); err == nil {
+		// An event ID again fails, and with it the state written before it.
+		fresh, again := state, ev
+		fresh.LastClosedT, again.Alert = T0+3_600_000, b.ID
+		if err := repo.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{b.ID: fresh}, Events: []alert.Event{again}, At: T0 + 6, Generations: at0(b)}); err == nil {
 			t.Fatal("a commit repeating an event succeeded")
 		}
 		if o, _ := repo.OwnedAlert(t.Context(), b.ID); o.State.LastClosedT != T0 {
@@ -135,11 +143,62 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 		}
 	})
 
+	t.Run("leaves out what it holds for an alert since paused, deleted or started over, committing the rest", func(t *testing.T) {
+		repo := newRepo(t)
+		paused, deleted, reset, live := create(t, repo, owner, newAlert("paused")), create(t, repo, owner, newAlert("deleted")),
+			create(t, repo, owner, newAlert("reset")), create(t, repo, owner, newAlert("live"))
+		p := paused
+		p.Enabled, p.Version = false, 2
+		if err := repo.UpdateAlert(t.Context(), owner, p, 1, false); err != nil {
+			t.Fatal(err)
+		}
+		r := reset
+		r.Version = 2
+		if err := repo.UpdateAlert(t.Context(), owner, r, 1, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.DeleteAlert(t.Context(), owner, deleted.ID); err != nil {
+			t.Fatal(err)
+		}
+		states := map[id.ID]alert.State{}
+		events := make([]alert.Event, 0, 4)
+		for i, a := range []alert.Alert{paused, deleted, reset, live} {
+			states[a.ID] = state
+			events = append(events, alert.Event{ID: id.New(time.UnixMilli(T0 + 200 + int64(i))), Alert: a.ID, BarT: T0, FiredAt: T0, Values: state.PrevTick})
+		}
+		c := alert.Commit{States: states, Events: events, Disable: []id.ID{reset.ID}, At: T0, Generations: at0(paused, deleted, reset, live)}
+		if err := repo.Commit(t.Context(), c); err != nil {
+			t.Fatalf("Commit = %v, want the live alert's part committed", err)
+		}
+		for _, a := range []alert.Alert{paused, reset} {
+			o, _ := repo.OwnedAlert(t.Context(), a.ID)
+			if es, _ := repo.Events(t.Context(), owner, a.ID, id.ID{}, 10); len(es) != 0 || o.State.Started {
+				t.Errorf("%s: %d events and state %+v stored, want none", a.Name, len(es), o.State)
+			}
+		}
+		if o, _ := repo.OwnedAlert(t.Context(), reset.ID); !o.Enabled {
+			t.Error("the alert started over was disabled by a commit from before")
+		}
+		if es, _ := repo.Events(t.Context(), owner, live.ID, id.ID{}, 10); len(es) != 1 {
+			t.Errorf("the live alert has %d events, want 1", len(es))
+		}
+		if o, _ := repo.OwnedAlert(t.Context(), live.ID); !o.State.Started {
+			t.Error("the live alert's state was not stored")
+		}
+		c = alert.Commit{States: map[id.ID]alert.State{reset.ID: state}, At: T0, Generations: map[id.ID]int32{reset.ID: 1}}
+		if err := repo.Commit(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+		if o, _ := repo.OwnedAlert(t.Context(), reset.ID); !o.State.Started {
+			t.Error("a commit at the new generation was left out")
+		}
+	})
+
 	t.Run("deletes an alert with its state and events", func(t *testing.T) {
 		repo := newRepo(t)
 		a := create(t, repo, owner, newAlert("a"))
 		ev := alert.Event{ID: id.New(time.UnixMilli(T0 + 100)), Alert: a.ID, BarT: T0, FiredAt: T0, Values: state.PrevTick}
-		if err := repo.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{a.ID: state}, Events: []alert.Event{ev}, At: T0}); err != nil {
+		if err := repo.Commit(t.Context(), alert.Commit{States: map[id.ID]alert.State{a.ID: state}, Events: []alert.Event{ev}, At: T0, Generations: at0(a)}); err != nil {
 			t.Fatal(err)
 		}
 		if err := repo.DeleteAlert(t.Context(), stranger, a.ID); !errors.Is(err, alert.ErrNotFound) {

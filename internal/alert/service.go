@@ -29,6 +29,8 @@ type Owned struct {
 	Owner id.ID
 	Alert
 	State State
+	// Generation counts the times the alert's evaluation started over.
+	Generation int32
 }
 
 // Commit is what one update of a series changed, written in one transaction
@@ -38,6 +40,10 @@ type Commit struct {
 	Events  []Event
 	Disable []id.ID // once alerts that fired, and alerts that expired
 	At      int64   // Unix ms UTC
+	// Generations holds the generation every alert in the commit was
+	// evaluated at. What it holds for an alert since deleted, paused or
+	// started over is left out, and the rest still committed.
+	Generations map[id.ID]int32
 }
 
 // Repository stores alerts, their state and their events.
@@ -105,15 +111,24 @@ func (s *Service) Alert(ctx context.Context, owner, alert id.ID) (Alert, error) 
 
 // Create stores a new, enabled alert.
 func (s *Service) Create(ctx context.Context, owner id.ID, a Alert) (Alert, error) {
+	a.Enabled = true
+	return s.Import(ctx, owner, a)
+}
+
+// Import creates an alert as Create does, but enabled only if a is, as an
+// export archive holds it.
+func (s *Service) Import(ctx context.Context, owner id.ID, a Alert) (Alert, error) {
 	now := s.clock.Now()
 	if err := validate(&a, now); err != nil {
 		return Alert{}, err
 	}
-	a.ID, a.Enabled, a.Version, a.CreatedAt, a.UpdatedAt = id.New(now), true, 1, now.UnixMilli(), now.UnixMilli()
+	a.ID, a.Version, a.CreatedAt, a.UpdatedAt = id.New(now), 1, now.UnixMilli(), now.UnixMilli()
 	if err := s.repo.CreateAlert(ctx, owner, a); err != nil {
 		return Alert{}, fmt.Errorf("create alert: %w", err)
 	}
-	s.changed(a.ID)
+	if a.Enabled {
+		s.changed(a.ID)
+	}
 	return a, nil
 }
 

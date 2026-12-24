@@ -19,7 +19,7 @@ VALUES (sqlc.arg(id), sqlc.arg(owner_id), sqlc.arg(name), sqlc.arg(instrument_ke
 UPDATE alerts
 SET name = sqlc.arg(name), instrument_key = sqlc.arg(instrument_key), tf = sqlc.arg(tf), condition = sqlc.arg(condition),
     policy = sqlc.arg(policy), rearm_ms = sqlc.arg(rearm_ms), expires_at = sqlc.arg(expires_at), enabled = sqlc.arg(enabled),
-    version = sqlc.arg(version), updated_at = sqlc.arg(updated_at)
+    version = sqlc.arg(version), updated_at = sqlc.arg(updated_at), generation = generation + sqlc.arg(reset)
 WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id) AND version = sqlc.arg(expected);
 
 -- name: AlertExists :one
@@ -36,13 +36,13 @@ LIMIT sqlc.arg(page_size);
 
 -- name: ListEnabledAlerts :many
 SELECT a.id, a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
-    a.created_at, a.updated_at, s.state
+    a.created_at, a.updated_at, s.state, a.generation
 FROM alerts a LEFT JOIN alert_state s ON s.alert_id = a.id
 WHERE a.enabled = true;
 
 -- name: GetOwnedAlert :one
 SELECT a.id, a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
-    a.created_at, a.updated_at, s.state
+    a.created_at, a.updated_at, s.state, a.generation
 FROM alerts a LEFT JOIN alert_state s ON s.alert_id = a.id
 WHERE a.id = sqlc.arg(id);
 
@@ -64,3 +64,6 @@ VALUES (sqlc.arg(id), sqlc.arg(event_id), NULL, sqlc.arg(idempotency_key), 'pend
 -- name: DisableAlert :exec
 UPDATE alerts SET enabled = false, version = version + 1, updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND enabled = true;
+
+-- name: LiveAlertGeneration :one
+SELECT generation FROM alerts WHERE id = sqlc.arg(id) AND enabled = true;
