@@ -25,7 +25,41 @@ var donchianDescriptor = Descriptor{
 	Version:   1,
 }
 
-type donchian struct {
+type donchian struct{ w extremes }
+
+func newDonchian(p Params) Indicator { return &donchian{newExtremes(p.Int("length"))} }
+
+func (d *donchian) WarmUp() int { return d.w.length - 1 }
+
+func (d *donchian) Update(b marketdata.Candle) Output { return d.value(b) }
+
+func (d *donchian) Close(b marketdata.Candle) Output {
+	out := d.value(b)
+	d.w.push(b)
+	return out
+}
+
+func (d *donchian) value(b marketdata.Candle) Output {
+	upper, lower, ok := d.w.with(b)
+	if !ok {
+		return Output{nan, nan, nan, nan, nan}
+	}
+	return Output{upper, (upper + lower) / 2, lower, nan, nan}
+}
+
+func (d *donchian) Snapshot() State { return donchian{d.w.clone()} }
+
+func (d *donchian) Restore(st State) error {
+	c, ok := st.(donchian)
+	if !ok || c.w.length != d.w.length {
+		return ErrState
+	}
+	d.w.restore(c.w)
+	return nil
+}
+
+// extremes is the highest high and lowest low over a window of length bars.
+type extremes struct {
 	length int
 	n      int // closed bars
 	// The highest high, and the lowest low negated, over the last length-1
@@ -33,48 +67,37 @@ type donchian struct {
 	highs, lows maxWindow
 }
 
-func newDonchian(p Params) Indicator {
-	l := p.Int("length")
-	return &donchian{length: l, highs: newMaxWindow(l), lows: newMaxWindow(l)}
+func newExtremes(length int) extremes {
+	return extremes{length: length, highs: newMaxWindow(length), lows: newMaxWindow(length)}
 }
 
-func (d *donchian) WarmUp() int { return d.length - 1 }
-
-func (d *donchian) Update(b marketdata.Candle) Output { return d.value(b) }
-
-func (d *donchian) Close(b marketdata.Candle) Output {
-	out := d.value(b)
-	d.highs.push(d.n, b.H)
-	d.lows.push(d.n, -b.L)
-	d.n++
-	d.highs.evict(d.n - (d.length - 1))
-	d.lows.evict(d.n - (d.length - 1))
-	return out
-}
-
-func (d *donchian) value(b marketdata.Candle) Output {
-	if d.n < d.length-1 {
-		return Output{nan, nan, nan, nan, nan}
+// with returns the highest high and lowest low of the window ending at b, or
+// false before the window is full.
+func (e *extremes) with(b marketdata.Candle) (hi, lo float64, ok bool) {
+	if e.n < e.length-1 {
+		return nan, nan, false
 	}
-	upper, lower := max(d.highs.max(), b.H), -max(d.lows.max(), -b.L)
-	return Output{upper, (upper + lower) / 2, lower, nan, nan}
+	return max(e.highs.max(), b.H), -max(e.lows.max(), -b.L), true
 }
 
-func (d *donchian) Snapshot() State {
-	c := *d
-	c.highs, c.lows = d.highs.clone(), d.lows.clone()
+func (e *extremes) push(b marketdata.Candle) {
+	e.highs.push(e.n, b.H)
+	e.lows.push(e.n, -b.L)
+	e.n++
+	e.highs.evict(e.n - (e.length - 1))
+	e.lows.evict(e.n - (e.length - 1))
+}
+
+func (e *extremes) clone() extremes {
+	c := *e
+	c.highs, c.lows = e.highs.clone(), e.lows.clone()
 	return c
 }
 
-func (d *donchian) Restore(st State) error {
-	c, ok := st.(donchian)
-	if !ok || c.length != d.length {
-		return ErrState
-	}
-	d.n = c.n
-	d.highs.restore(c.highs)
-	d.lows.restore(c.lows)
-	return nil
+func (e *extremes) restore(c extremes) {
+	e.n = c.n
+	e.highs.restore(c.highs)
+	e.lows.restore(c.lows)
 }
 
 // maxWindow is a monotonic deque: the values of a sliding window that may
