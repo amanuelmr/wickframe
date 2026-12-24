@@ -119,7 +119,16 @@ export interface SeriesOptions {
    */
   onStatus?(status: 'connected' | 'reconnecting' | 'unreachable'): void;
   /** Hears when the source's stream of this series goes down, and when it is back. */
-  onSource?(state: 'connected' | 'disconnected'): void;
+  onSource?(state: SourceState): void;
+}
+
+/** The state of a series' stream at its source. */
+export type SourceState = 'connected' | 'disconnected' | 'disabled';
+
+/** The state the server sent, where one this client does not know means disconnected. */
+export function sourceState(state: string | undefined): SourceState {
+  if (state === 'disabled') return state;
+  return state === undefined || state === 'connected' ? 'connected' : 'disconnected';
 }
 
 /** A summary of an instrument: its newest 1m bar's open time and close, and its day's open. */
@@ -129,7 +138,7 @@ export interface SummaryItem {
   c?: number;
   /** The open of its first 1m bar since 00:00 UTC, null until the server knows it. */
   o: number | null;
-  state?: 'connected' | 'disconnected';
+  state?: string;
   /** While c is the close of a stored bar rather than a live one, when that bar closed. */
   seed?: number;
 }
@@ -361,7 +370,7 @@ export class CandleConnection {
       sub.stitch.reload();
       this.load(sub, opts, sub.stitch, 0);
     } else if (msg?.type === 'status' && isSeries(opts)) {
-      opts.onSource?.(msg.state === 'disconnected' ? 'disconnected' : 'connected');
+      opts.onSource?.(sourceState(msg.state));
     } else if (msg?.type === 'candle') {
       sub.stitch?.live(msg as Candle);
     } else if (msg?.type === 'indicator') {

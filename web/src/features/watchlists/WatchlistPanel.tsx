@@ -18,6 +18,7 @@ import {
 } from '../../api/generated/wickframe';
 import { decimalsFromTick, formatChange, formatPercent, formatPrice } from '../../lib/format';
 import { useSetting } from '../../lib/settings';
+import { sourceState } from '../../realtime/candles';
 import { SymbolSearch } from '../chart/SymbolSearch';
 import { staleAfter, staleLabels, staleness } from '../chart/staleness';
 import {
@@ -428,7 +429,7 @@ function Row({
   const why = configured
     ? staleness(
         socket === 'connected' ? 'connected' : 'reconnecting',
-        summary?.state === 'disconnected' ? 'disconnected' : 'connected',
+        sourceState(summary?.state),
         summary?.t,
         staleAfter('1m', source?.freshness),
         now,

@@ -552,9 +552,13 @@ describe('CandleConnection', () => {
     subscribed(ws, 'c1', 0);
     ws.receive({ type: 'status', sub: 'c1', source: 'fake', state: 'disconnected' });
     ws.receive({ type: 'status', sub: 'c1', source: 'fake', state: 'connected' });
+    ws.receive({ type: 'status', sub: 'c1', source: 'fake', state: 'disabled' });
+    ws.receive({ type: 'status', sub: 'c1', source: 'fake', state: 'degraded' });
     expect(statuses.slice(1)).toEqual([
       'fake:DEMO/1m source disconnected',
       'fake:DEMO/1m source connected',
+      'fake:DEMO/1m source disabled',
+      'fake:DEMO/1m source disconnected',
     ]);
   });
 

@@ -196,6 +196,8 @@ func TestASubscriptionIsToldItsStreamIsDownAndWhenItIsBack(t *testing.T) {
 
 	cfg.Statuses.Publish(demo, marketdata.StreamConnected)
 	expect(t, c, `{"type":"status","sub":"c1","source":"fake","state":"connected"}`)
+	cfg.Statuses.Publish(demo, marketdata.StreamDisabled)
+	expect(t, c, `{"type":"status","sub":"c1","source":"fake","state":"disabled"}`)
 }
 
 func TestInvalidMessagesGetAnErrorAndKeepTheConnection(t *testing.T) {
