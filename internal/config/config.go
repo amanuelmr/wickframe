@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/knadh/koanf/maps"
@@ -35,7 +36,13 @@ type Config struct {
 type Server struct {
 	Listen    string `koanf:"listen"`
 	PublicURL string `koanf:"publicURL"`
-	Admin     struct {
+	// AllowRemote lifts the loopback rule for Listen, for a container whose
+	// port is published on the host's loopback (11-security T1).
+	AllowRemote bool `koanf:"allowRemote"`
+	// ShutdownDelay is how long /readyz answers 503 on shutdown before the
+	// listener closes, so a load balancer stops sending requests first.
+	ShutdownDelay string `koanf:"shutdownDelay"`
+	Admin         struct {
 		Listen string `koanf:"listen"`
 	} `koanf:"admin"`
 }
@@ -64,6 +71,17 @@ type Log struct {
 	Format string `koanf:"format"`
 }
 
+// MaxShutdownDelay is the most server.shutdownDelay may be, leaving the rest
+// of the 30 s shutdown budget (NFR-REL-04) to draining and stopping.
+const MaxShutdownDelay = 15 * time.Second
+
+// ShutdownDelayDuration returns server.shutdownDelay, which validation has
+// checked.
+func (c Config) ShutdownDelayDuration() time.Duration {
+	d, _ := time.ParseDuration(c.Server.ShutdownDelay)
+	return d
+}
+
 // Modes.
 const (
 	ModePersonal = "personal"
@@ -83,6 +101,8 @@ var keys = []key{
 	{name: "mode", def: ModePersonal},
 	{name: "server.listen", def: "127.0.0.1:7317", flag: "addr"},
 	{name: "server.publicURL", def: "", flag: "public-url"},
+	{name: "server.allowRemote", def: false},
+	{name: "server.shutdownDelay", def: "0s"},
 	{name: "server.admin.listen", def: ""},
 	{name: "dataDir", def: "", flag: "data-dir"},
 	{name: "database.driver", def: "sqlite"},
@@ -336,6 +356,12 @@ func (c Config) validate(o Origins) error {
 			continue
 		}
 		host, _, err := net.SplitHostPort(a)
+		if name == "server.listen" && c.Server.AllowRemote {
+			if err != nil {
+				errs = append(errs, bad(name, a, "want a host:port, such as 0.0.0.0:7317"))
+			}
+			continue
+		}
 		if ip := net.ParseIP(host); err == nil && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 			err = errors.New("not loopback")
 		}
@@ -347,6 +373,9 @@ func (c Config) validate(o Origins) error {
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
 			errs = append(errs, bad("server.publicURL", u, "want an http or https URL"))
 		}
+	}
+	if d, err := time.ParseDuration(c.Server.ShutdownDelay); err != nil || d < 0 || d > MaxShutdownDelay {
+		errs = append(errs, bad("server.shutdownDelay", c.Server.ShutdownDelay, "want a duration from 0s to "+MaxShutdownDelay.String()+", such as 5s"))
 	}
 	switch c.Database.Driver {
 	case "sqlite":

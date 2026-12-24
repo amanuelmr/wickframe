@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -185,4 +187,64 @@ func TestRunInServerModeRefusesToStartWithoutASecretKey(t *testing.T) {
 	if !errors.Is(err, secret.ErrNoKey) {
 		t.Fatalf("Run in server mode without a key = %v, want ErrNoKey", err)
 	}
+}
+
+func TestAnUnspecifiedListenAddressAnswersTheLoopbackNamesOnItsPort(t *testing.T) {
+	names, err := newSite("", &net.TCPAddr{IP: net.IPv4zero, Port: 7317})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := names.check(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	for host, want := range map[string]int{
+		"127.0.0.1:7317": http.StatusNoContent, "localhost:7317": http.StatusNoContent, "[::1]:7317": http.StatusNoContent,
+		"0.0.0.0:7317": http.StatusMisdirectedRequest, "192.168.1.20:7317": http.StatusMisdirectedRequest,
+		"127.0.0.1:8080": http.StatusMisdirectedRequest, "evil.example:7317": http.StatusMisdirectedRequest,
+	} {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.Host = host
+		h.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Errorf("Host %s = %d, want %d", host, rec.Code, want)
+		}
+	}
+}
+
+func TestRunWithAllowRemoteListensOffLoopbackAndWarns(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs syncBuffer
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, ln, options(t, t.TempDir(), map[string]any{"server.allowRemote": true}), slog.New(slog.NewTextHandler(&logs, nil)))
+	}()
+	waitReady(t, "127.0.0.1:"+strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
+	if !strings.Contains(logs.String(), "level=WARN msg=\"server.allowRemote is on: Wickframe has no sign-in yet") {
+		t.Errorf("missing the allowRemote warning, logs:\n%s", logs.String())
+	}
+}
+
+// syncBuffer is a bytes.Buffer that goroutines may log to at once.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p) //nolint:wrapcheck // a strings.Builder never fails
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }

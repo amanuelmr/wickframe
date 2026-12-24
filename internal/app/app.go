@@ -34,8 +34,9 @@ import (
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
-// NFR-REL-04 allows 30 s to shut down: requests drain for up to drainTimeout,
-// then the components, the persister last, have stopTimeout of their own.
+// NFR-REL-04 allows 30 s to shut down: /readyz answers 503 for
+// server.shutdownDelay, requests drain for the rest of drainTimeout, then the
+// components, the persister last, have stopTimeout of their own.
 var drainTimeout, stopTimeout = 25 * time.Second, 5 * time.Second
 
 // Options configure Run.
@@ -50,8 +51,12 @@ type Options struct {
 // data from the enabled sources. Closed candles of streamed series are stored
 // in the configured database.
 func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
-	if err := loopback("server.listen", ln.Addr()); err != nil {
-		return err
+	if !opts.Server.AllowRemote {
+		if err := loopback("server.listen", ln.Addr()); err != nil {
+			return err
+		}
+	} else {
+		log.Warn("server.allowRemote is on: Wickframe has no sign-in yet, so anyone who reaches this address can use it; publish the port only on the host's loopback (127.0.0.1:7317:7317) or behind a proxy that authenticates", "listen", ln.Addr().String())
 	}
 	names, err := newSite(opts.Server.PublicURL, ln.Addr())
 	if err != nil {
@@ -86,10 +91,14 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		}
 		reply(w, http.StatusServiceUnavailable, "starting")
 	})))
+	// Requests, WebSockets included, end when shutdown begins, after
+	// server.shutdownDelay.
+	reqCtx, endRequests := context.WithCancel(context.WithoutCancel(ctx))
+	defer endRequests()
 	srv := &http.Server{
 		Handler:           instrument(metrics, clk, root),
 		ReadHeaderTimeout: 10 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 	}
 	go func() { served <- srv.Serve(ln) }()
 	defer func() { _ = srv.Close() }() // when it fails to start; a no-op after shutdown
@@ -191,7 +200,14 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	// NFR-REL-04: unready, drain requests and close WebSockets (1001, as ctx
 	// ended), then stop the components in reverse, the persister last.
 	h.stopping()
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
+	delay := opts.ShutdownDelayDuration()
+	if delay > 0 {
+		log.Info("answering /readyz with 503 before shutting down", "delay", delay.String())
+		wait := time.NewTimer(delay)
+		<-wait.C
+	}
+	endRequests()
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout-delay)
 	defer cancel()
 	if err := srv.Shutdown(dctx); err != nil {
 		log.Error("not every request ended before the shutdown timeout", logx.KeyErr, err)
