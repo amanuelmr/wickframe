@@ -16,7 +16,7 @@ the server-mode suite that runs on SQLite and PostgreSQL.
 |---|---|---|---|
 | 6.1.1 | 1 | Done | Lockout and per-address limits: `signIn` in `api/openapi.yaml`, `identity.LockAfter`. A lock never shows, so it cannot be used to find accounts. |
 | 6.1.2 | 2 | **Open** | No list of context-specific words yet. |
-| 6.1.3 | 2 | Done | Two pathways: password sign-in and the one-time setup token ([install guide](../guide/install.md#first-start)). |
+| 6.1.3 | 2 | Done | Password sign-in, the one-time setup token, and on the host `wickframe user create` and `reset-password` ([install guide](../guide/install.md#first-start), [locked out](../guide/install.md#locked-out)). |
 | 6.2.1 | 1 | Done | At least 12 characters: `identity.MinPassword`. |
 | 6.2.2 | 1 | Done | `PUT /api/v1/session/password`, Settings → Password. |
 | 6.2.3 | 1 | Done | `identity.Service.ChangePassword` checks the current password. |

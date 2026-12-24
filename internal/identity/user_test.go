@@ -369,3 +369,52 @@ func TestChangingARoleEndsTheUsersSessionsAndKeepsAnAdmin(t *testing.T) {
 		t.Errorf("demoting one of two admins = %v", err)
 	}
 }
+
+func TestResettingAPasswordOnTheHostClearsTheLockAndEndsSessions(t *testing.T) {
+	s, repo, _, admin := setUp(t)
+	for range LockAfter {
+		_, _ = s.Authenticate(t.Context(), "root", "wrong password!")
+	}
+	if _, err := s.ResetPassword(t.Context(), "nobody", pw+"2"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ResetPassword of an unknown user = %v, want ErrNotFound", err)
+	}
+	var v *ValidationError
+	if _, err := s.ResetPassword(t.Context(), "root", "short"); !errors.As(err, &v) {
+		t.Errorf("ResetPassword to a short password = %v, want a ValidationError", err)
+	}
+	u, err := s.ResetPassword(t.Context(), "ROOT", pw+"2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Epoch != admin.Epoch+1 {
+		t.Errorf("epoch = %d, want %d", u.Epoch, admin.Epoch+1)
+	}
+	if _, err := s.Principal(t.Context(), admin.ID, admin.Epoch); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a session from before the reset = %v, want ErrNotFound", err)
+	}
+	if p := repo.passwords[admin.ID]; p.Failures != 0 || p.LockedUntil != 0 {
+		t.Errorf("after the reset, failures = %d and locked until %d, want both cleared", p.Failures, p.LockedUntil)
+	}
+	if _, err := s.Authenticate(t.Context(), "root", pw+"2"); err != nil {
+		t.Errorf("the new password = %v", err)
+	}
+}
+
+func TestAddingAnAdminOnTheHostClaimsTheOwnerFirstAndThenMakesAnother(t *testing.T) {
+	repo := newMemRepo()
+	s := newService(t, repo, clock.NewFake(time.Unix(0, 0)), cheap)
+	first, err := s.AddUser(t.Context(), "root", pw, RoleAdmin)
+	if err != nil || first.ID != PersonalOwner || first.Role != RoleAdmin {
+		t.Fatalf("the first admin added = %+v, %v; want the personal owner", first, err)
+	}
+	second, err := s.AddUser(t.Context(), "rescue", pw, RoleAdmin)
+	if err != nil || second.ID == PersonalOwner || second.Role != RoleAdmin {
+		t.Fatalf("an admin added while one exists = %+v, %v; want a new admin", second, err)
+	}
+	if n, _ := repo.Admins(t.Context()); n != 2 {
+		t.Errorf("admins = %d, want 2", n)
+	}
+	if _, err := s.AddUser(t.Context(), "Rescue", pw, RoleMember); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("adding a taken username = %v, want ErrNameTaken", err)
+	}
+}

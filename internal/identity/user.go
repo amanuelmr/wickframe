@@ -294,6 +294,56 @@ func (s *Service) CreateUser(ctx context.Context, actor User, username, pass str
 	if actor.Role != RoleAdmin {
 		return User{}, ErrForbidden
 	}
+	return s.createUser(ctx, username, pass, role)
+}
+
+// AddUser adds an active user for whoever runs Wickframe on its host, who
+// needs no account, so an admin who is locked out can make another. With no
+// admin yet, a new admin takes over the personal owner, as first-run setup
+// does.
+func (s *Service) AddUser(ctx context.Context, username, pass string, role Role) (User, error) {
+	if role == RoleAdmin {
+		required, err := s.SetupRequired(ctx)
+		if err != nil {
+			return User{}, err
+		}
+		if required {
+			u, hash, err := s.newUser(PersonalOwner, username, pass, role)
+			if err != nil {
+				return User{}, err
+			}
+			if err := s.repo.ClaimUser(ctx, u, hash); err == nil {
+				return s.repo.User(ctx, u.ID) //nolint:wrapcheck // the store names the operation
+			} else if !errors.Is(err, ErrSetupDone) {
+				return User{}, fmt.Errorf("add user: %w", err)
+			}
+		}
+	}
+	return s.createUser(ctx, username, pass, role)
+}
+
+// ResetPassword gives a user a new password without the current one, for
+// whoever runs Wickframe on its host. It clears the lock and ends every
+// session of the user.
+func (s *Service) ResetPassword(ctx context.Context, username, pass string) (User, error) {
+	if err := validPassword("body.password", pass); err != nil {
+		return User{}, err
+	}
+	u, _, err := s.repo.UserByName(ctx, UsernameKey(username))
+	if err != nil {
+		return User{}, fmt.Errorf("reset password: %w", err)
+	}
+	hash, err := password.Hash(pass, s.params)
+	if err != nil {
+		return User{}, fmt.Errorf("hash password: %w", err)
+	}
+	if err := s.repo.SetPassword(ctx, u.ID, hash, s.clock.Now().UnixMilli()); err != nil {
+		return User{}, fmt.Errorf("reset password: %w", err)
+	}
+	return s.update(ctx, u)
+}
+
+func (s *Service) createUser(ctx context.Context, username, pass string, role Role) (User, error) {
 	u, hash, err := s.newUser(id.New(s.clock.Now()), username, pass, role)
 	if err != nil {
 		return User{}, err

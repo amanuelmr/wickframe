@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/amanuelmr/wickframe/internal/config"
+	"github.com/amanuelmr/wickframe/internal/identity"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/password"
+)
+
+// Accounts opens the configured database, migrated as serve would, for the
+// account commands run on the host, and returns how to close it.
+func Accounts(ctx context.Context, c config.Config) (*identity.Service, func() error, error) {
+	clk := clock.System{}
+	store, _, closeStore, err := openDatabase(ctx, c, clk)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := migrate(ctx, store, c.Database.Migrate); err != nil {
+		return nil, nil, errors.Join(err, closeStore())
+	}
+	ids, err := identity.NewService(store, clk, password.DefaultParams)
+	if err != nil {
+		return nil, nil, errors.Join(err, closeStore())
+	}
+	return ids, closeStore, nil
+}
