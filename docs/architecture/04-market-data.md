@@ -311,6 +311,8 @@ connectors must request **raw** data and the corporate actions explicitly.
 | Metric | Type | Labels |
 |---|---|---|
 | `wickframe_source_up` | gauge | `source` |
+| `wickframe_source_state` | gauge, 1 for the source's state and 0 for the others | `source`, `state` (`connected`, `connecting`, `error`, `disabled`) |
+| `wickframe_catalogue_sync_duration_seconds` | histogram | `source` |
 | `wickframe_source_messages_total` | counter | `source`, `kind` |
 | `wickframe_source_reconnects_total` | counter | `source`, `reason` |
 | `wickframe_source_request_duration_seconds` | histogram | `source`, `endpoint` |

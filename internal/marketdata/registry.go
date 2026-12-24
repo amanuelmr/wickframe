@@ -38,6 +38,10 @@ type SourceStatus struct {
 // Registry runs the enabled sources' connectors and streams, starting,
 // stopping and replacing them as sources change while the server runs.
 type Registry struct {
+	// CatalogueSynced, if set before the first Apply, is told how long each
+	// catalogue sync took.
+	CatalogueSynced func(source string, took time.Duration)
+
 	life     context.Context // the server's, which a catalogue sync ends with
 	build    func(Source) (Connector, error)
 	repo     InstrumentRepository
@@ -127,8 +131,12 @@ func (r *Registry) Apply(s Source) {
 	r.mu.Unlock()
 	// Not the caller's ctx: a change applies whether or not its request waits.
 	sctx, cancel := context.WithTimeout(r.life, catalogueTimeout)
+	start := r.clk.Now()
 	diff, err := SyncCatalogue(sctx, r.repo, s.Slug, c)
 	cancel()
+	if r.CatalogueSynced != nil {
+		r.CatalogueSynced(s.Slug, r.clk.Now().Sub(start))
+	}
 	if err != nil {
 		r.log.Error("could not sync the instrument catalogue", "source", s.Slug, logx.KeyErr, err)
 	} else {
@@ -264,6 +272,13 @@ func (r *Registry) Connector(slug string) Connector {
 		return rs.c
 	}
 	return nil
+}
+
+// Applied returns the slugs of the sources it was given, running or not.
+func (r *Registry) Applied() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.applied))
 }
 
 // Slugs implements Connectors.

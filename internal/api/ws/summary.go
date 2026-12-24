@@ -117,7 +117,7 @@ func (g *Gateway) subscribeSummary(ctx context.Context, c *websocket.Conn, m cli
 		}
 		held.remove(ids)
 	})
-	if send(ctx, c, summarySubscribed{"subscribed", m.Sub, 0, unknown}) != nil {
+	if g.send(ctx, c, summarySubscribed{"subscribed", m.Sub, 0, unknown}) != nil {
 		end()
 		closeSubs()
 		return nil, nil //nolint:nilerr // the connection failed, which ends its read loop
@@ -125,7 +125,7 @@ func (g *Gateway) subscribeSummary(ctx context.Context, c *websocket.Conn, m cli
 	writers.Go(func() {
 		defer end()
 		defer closeSubs()
-		err := g.summarise(subCtx, m.Sub, rows, func(msg any) error { return send(ctx, c, msg) })
+		err := g.summarise(subCtx, m.Sub, rows, func(msg any) error { return g.send(ctx, c, msg) })
 		if errors.Is(err, bus.ErrLagging) {
 			_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
 		}

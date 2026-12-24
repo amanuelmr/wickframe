@@ -3,6 +3,7 @@
 package ws
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -10,10 +11,13 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/indicator"
@@ -63,6 +67,8 @@ type Config struct {
 	// allowed.
 	Origins []string
 	Clock   clock.Clock
+	// Metrics registers the gateway's metrics; nil registers them nowhere.
+	Metrics prometheus.Registerer
 }
 
 // Gateway serves the candles and summary channels of the protocol from a hub
@@ -70,6 +76,9 @@ type Config struct {
 type Gateway struct {
 	cfg   Config
 	conns sync.WaitGroup
+
+	clients, subscriptions prometheus.Gauge
+	sent, disconnects      *prometheus.CounterVec
 }
 
 // New returns a Gateway.
@@ -79,7 +88,14 @@ func New(cfg Config) *Gateway {
 		origins[i] = webaddr.Origin(o)
 	}
 	cfg.Origins = origins
-	return &Gateway{cfg: cfg}
+	f := promauto.With(cfg.Metrics)
+	return &Gateway{
+		cfg:           cfg,
+		clients:       f.NewGauge(prometheus.GaugeOpts{Name: "wickframe_ws_clients", Help: "Open WebSocket connections."}),
+		subscriptions: f.NewGauge(prometheus.GaugeOpts{Name: "wickframe_ws_subscriptions", Help: "Active subscriptions over all WebSocket connections."}),
+		sent:          f.NewCounterVec(prometheus.CounterOpts{Name: "wickframe_ws_messages_sent_total", Help: "WebSocket messages sent, by message type."}, []string{"type"}),
+		disconnects:   f.NewCounterVec(prometheus.CounterOpts{Name: "wickframe_ws_disconnects_total", Help: "WebSocket connections ended, by close code (1006 when one just dropped)."}, []string{"code"}),
+	}
 }
 
 // ServeHTTP upgrades the request and serves the connection until the client
@@ -104,6 +120,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseNow() //nolint:errcheck // the connection is done either way
+	g.clients.Inc()
+	defer g.clients.Dec()
 	if c.Subprotocol() != Protocol {
 		_ = c.Close(websocket.StatusPolicyViolation, "sub-protocol "+Protocol+" required")
 		return
@@ -136,22 +154,32 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 	writers.Go(func() { keepalive(conn, c) })
 
 	subs := make(map[string]func()) // ends each active subscription
+	defer func() { g.subscriptions.Sub(float64(len(subs))) }()
+	code := websocket.StatusAbnormalClosure
+	defer func() { g.disconnects.WithLabelValues(strconv.Itoa(int(code))).Inc() }()
+	fail := func(reason string) {
+		code = websocket.StatusInternalError
+		_ = c.Close(code, reason)
+	}
 	held := &heldInstruments{n: map[int32]int{}}
 	tokens := newBucket(g.cfg.Clock, subscribeRate)
 	for {
 		_, data, err := c.Read(conn)
 		if err != nil {
+			if status := websocket.CloseStatus(err); status != -1 {
+				code = status
+			}
 			return
 		}
 		var m clientMessage
 		if err := json.Unmarshal(data, &m); err != nil {
-			_ = send(conn, c, problem{"error", "", "", "invalid_message", "message is not valid JSON"})
+			_ = g.send(conn, c, problem{"error", "", "", "invalid_message", "message is not valid JSON"})
 			continue
 		}
-		reject := func(code, message string) { _ = send(conn, c, problem{"error", m.ID, m.Sub, code, message}) }
+		reject := func(code, message string) { _ = g.send(conn, c, problem{"error", m.ID, m.Sub, code, message}) }
 		switch m.Type {
 		case "ping":
-			_ = send(conn, c, pong{"pong", m.ID})
+			_ = g.send(conn, c, pong{"pong", m.ID})
 			continue
 		case "subscribe", "unsubscribe":
 		default:
@@ -170,6 +198,7 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			}
 			end()
 			delete(subs, m.Sub)
+			g.subscriptions.Dec()
 			continue
 		}
 		switch {
@@ -186,11 +215,12 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		if m.Channel == "summary" {
 			end, err := g.subscribeSummary(conn, c, m, held, &writers, reject)
 			if err != nil {
-				_ = c.Close(websocket.StatusInternalError, "could not read the instrument catalogue")
+				fail("could not read the instrument catalogue")
 				return
 			}
 			if end != nil {
 				subs[m.Sub] = end
+				g.subscriptions.Inc()
 			}
 			continue
 		}
@@ -200,7 +230,7 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			continue
 		}
 		if err != nil {
-			_ = c.Close(websocket.StatusInternalError, "could not read the instrument catalogue")
+			fail("could not read the instrument catalogue")
 			return
 		}
 		tf, ok := marketdata.ParseTimeframe(m.TF)
@@ -249,19 +279,20 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		if err != nil {
 			end()
 			closeSubs()
-			_ = c.Close(websocket.StatusInternalError, "could not read stored candles")
+			fail("could not read stored candles")
 			return
 		}
-		if send(conn, c, subscribed{"subscribed", m.Sub, 0, last}) != nil {
+		if g.send(conn, c, subscribed{"subscribed", m.Sub, 0, last}) != nil {
 			end()
 			closeSubs()
 			return
 		}
 		subs[m.Sub] = end
+		g.subscriptions.Inc()
 		writers.Go(func() {
 			defer end()
 			defer closeSubs()
-			err := stream(subCtx, m.Sub, in.Source, s, backfills, statuses, inds, func(msg any) error { return send(conn, c, msg) })
+			err := stream(subCtx, m.Sub, in.Source, s, backfills, statuses, inds, func(msg any) error { return g.send(conn, c, msg) })
 			if errors.Is(err, bus.ErrLagging) {
 				_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
 			}
@@ -430,11 +461,14 @@ func (g *Gateway) instrument(ctx context.Context, key string) (marketdata.Instru
 	return g.cfg.Instruments.Instrument(ctx, source, symbol)
 }
 
-func send(ctx context.Context, c *websocket.Conn, msg any) error {
+func (g *Gateway) send(ctx context.Context, c *websocket.Conn, msg any) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
 		return err //nolint:wrapcheck // our own message types always marshal
 	}
+	// Every message type's first field is its type.
+	typ, _, _ := bytes.Cut(bytes.TrimPrefix(b, []byte(`{"type":"`)), []byte(`"`))
+	g.sent.WithLabelValues(string(typ)).Inc()
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	return c.Write(ctx, websocket.MessageText, b) //nolint:wrapcheck // callers only stop on it

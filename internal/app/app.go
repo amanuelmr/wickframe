@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/api/ws"
 	"github.com/amanuelmr/wickframe/internal/bus"
@@ -53,12 +55,28 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
-	// Serve the probes from the start, and the rest once it is built.
+	clk := clock.System{}
+	metrics := newMetrics(opts.Version)
+	// Serve the probes and metrics from the start, and the rest once it is built.
 	h := newHealth()
 	var handler atomic.Pointer[http.Handler]
 	root := http.NewServeMux()
 	root.HandleFunc("GET /livez", h.live)
 	root.HandleFunc("GET /readyz", h.ready)
+	served := make(chan error, 2)
+	scrape := http.NewServeMux()
+	scrape.Handle("GET /metrics", promhttp.HandlerFor(metrics, promhttp.HandlerOpts{}))
+	if opts.Server.Admin.Listen == "" {
+		root.Handle("GET /metrics", scrape)
+	} else {
+		aln, err := new(net.ListenConfig).Listen(ctx, "tcp", opts.Server.Admin.Listen)
+		if err != nil {
+			return fmt.Errorf("listen on server.admin.listen %s: %w", opts.Server.Admin.Listen, err)
+		}
+		admin := &http.Server{Handler: scrape, ReadHeaderTimeout: 10 * time.Second}
+		go func() { served <- admin.Serve(aln) }()
+		defer func() { _ = admin.Close() }()
+	}
 	root.Handle("/", names.check(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if next := handler.Load(); next != nil {
 			(*next).ServeHTTP(w, r)
@@ -67,15 +85,13 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		reply(w, http.StatusServiceUnavailable, "starting")
 	})))
 	srv := &http.Server{
-		Handler:           root,
+		Handler:           instrument(metrics, clk, root),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
-	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	defer func() { _ = srv.Close() }() // when it fails to start; a no-op after shutdown
 	log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", opts.DataDir)
-	clk := clock.System{}
 	limiters := marketdata.NewHostLimiters(clk)
 
 	if err := os.MkdirAll(opts.DataDir, 0o700); err != nil {
@@ -116,6 +132,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	var service *marketdata.SourceService
 	build := func(s marketdata.Source) (marketdata.Connector, error) { return service.Build(s) }
 	sources := marketdata.NewRegistry(ctx, build, store, pub, statuses, clk, log)
+	registerSourceMetrics(metrics, sources)
 	service = marketdata.NewSourceService(store, keys, connectorTypes(clk, limiters), sources, clk, log)
 	history := marketdata.NewHistory(store, store, clk, sources)
 	backfills := bus.New[marketdata.Gap]()
@@ -127,7 +144,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
 	gateway := ws.New(ws.Config{
 		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: sources.Acquire,
-		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk,
+		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk, Metrics: metrics,
 	})
 
 	mux := http.NewServeMux()
