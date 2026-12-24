@@ -120,6 +120,9 @@ func TestContract(t *testing.T) {
 	t.Run("users", func(t *testing.T) {
 		storetest.TestUsers(t, func(t *testing.T) identity.Repository { return newStore(t) })
 	})
+	t.Run("tokens", func(t *testing.T) {
+		storetest.TestTokens(t, func(t *testing.T) identity.Repository { return newStore(t) })
+	})
 	t.Run("sessions", func(t *testing.T) {
 		storetest.TestSessions(t, func(t *testing.T, clk clock.Clock) storetest.SessionStore { return newStore(t).Sessions(clk) })
 	})

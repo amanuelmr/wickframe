@@ -25,12 +25,20 @@ type memRepo struct {
 	mu        sync.Mutex
 	users     map[id.ID]User
 	passwords map[id.ID]Password
+	tokens    map[id.ID]memToken
+}
+
+type memToken struct {
+	Token
+	hash    []byte
+	revoked bool
 }
 
 func newMemRepo() *memRepo {
 	return &memRepo{
 		users:     map[id.ID]User{PersonalOwner: {ID: PersonalOwner, Role: RoleAdmin, Status: StatusSetup, Epoch: 1, Version: 1}},
 		passwords: map[id.ID]Password{},
+		tokens:    map[id.ID]memToken{},
 	}
 }
 
@@ -426,4 +434,54 @@ func TestAddingAnAdminOnTheHostClaimsTheOwnerFirstAndThenMakesAnother(t *testing
 	if _, err := s.AddUser(t.Context(), "Rescue", pw, RoleMember); !errors.Is(err, ErrNameTaken) {
 		t.Errorf("adding a taken username = %v, want ErrNameTaken", err)
 	}
+}
+
+func (m *memRepo) CreateToken(_ context.Context, t Token, hash []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tokens[t.ID] = memToken{Token: t, hash: hash}
+	return nil
+}
+
+func (m *memRepo) Tokens(_ context.Context, user id.ID) ([]Token, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Token
+	for _, t := range m.tokens {
+		if t.User == user && !t.revoked {
+			out = append(out, t.Token)
+		}
+	}
+	return out, nil
+}
+
+func (m *memRepo) Token(_ context.Context, token id.ID) (Token, []byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tokens[token]
+	if !ok || t.revoked {
+		return Token{}, nil, ErrNotFound
+	}
+	return t.Token, t.hash, nil
+}
+
+func (m *memRepo) RevokeToken(_ context.Context, user, token id.ID, _ int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tokens[token]
+	if !ok || t.revoked || t.User != user {
+		return ErrNotFound
+	}
+	t.revoked = true
+	m.tokens[token] = t
+	return nil
+}
+
+func (m *memRepo) UseToken(_ context.Context, token id.ID, at int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.tokens[token]
+	t.LastUsed = at
+	m.tokens[token] = t
+	return nil
 }
