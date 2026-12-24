@@ -42,18 +42,18 @@ def per_window(fn, x, n, **kw):
     return out
 
 
-def sma(p, bars):
+def sma(p, bars, t=None):
     # TA-Lib's running total keeps the rounding error of every price that has
     # left the window, up to 4e-5 relative on the extreme dataset.
     return {"sma": per_window(talib.SMA, source(p["source"], *bars), p["length"])}
 
 
-def wma(p, bars):
+def wma(p, bars, t=None):
     # TA-Lib's running sums drift like SMA's.
     return {"wma": per_window(talib.WMA, source(p["source"], *bars), p["length"])}
 
 
-def vwma(p, bars):
+def vwma(p, bars, t=None):
     # Not in TA-Lib: the sum of price times volume over the window, divided by
     # the window's volume, each sum exactly rounded.
     x, v, n = source(p["source"], *bars), bars[4], p["length"]
@@ -78,7 +78,7 @@ def plain_wma(x, n):
     return out
 
 
-def hma(p, bars):
+def hma(p, bars, t=None):
     # Not in TA-Lib: WMA(2·WMA(x, n // 2) − WMA(x, n), round(√n)), with the
     # half length rounded down and the square root rounded half up.
     x, n = source(p["source"], *bars), p["length"]
@@ -86,7 +86,7 @@ def hma(p, bars):
     return {"hma": plain_wma(diff, int(math.floor(math.sqrt(n) + 0.5)))}
 
 
-def bbands(p, bars):
+def bbands(p, bars, t=None):
     # Per window, as TA-Lib's running sums drift like SMA's.
     x, n, k = source(p["source"], *bars), p["length"], p["mult"]
     bands = [np.full(len(x), np.nan) for _ in range(3)]
@@ -97,7 +97,7 @@ def bbands(p, bars):
     return dict(zip(["upper", "middle", "lower"], bands))
 
 
-def keltner(p, bars):
+def keltner(p, bars, t=None):
     # Not in TA-Lib: EMA(length) ± mult·ATR(atrLength), the EMA seeded with
     # the mean of its first length prices and the ATR with that of its first
     # atrLength true ranges, written out bar by bar.
@@ -118,30 +118,30 @@ def keltner(p, bars):
     return {"upper": middle + k * atr, "middle": middle, "lower": middle - k * atr}
 
 
-def ema(p, bars):
+def ema(p, bars, t=None):
     return {"ema": talib.EMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
-def dema(p, bars):
+def dema(p, bars, t=None):
     return {"dema": talib.DEMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
-def tema(p, bars):
+def tema(p, bars, t=None):
     return {"tema": talib.TEMA(source(p["source"], *bars), timeperiod=p["length"])}
 
 
-def atr(p, bars):
+def atr(p, bars, t=None):
     _, h, l, c, _ = bars
     return {"atr": talib.ATR(h, l, c, timeperiod=p["length"])}
 
 
-def donchian(p, bars):
+def donchian(p, bars, t=None):
     _, h, l, _, _ = bars
     upper, lower = talib.MAX(h, timeperiod=p["length"]), talib.MIN(l, timeperiod=p["length"])
     return {"upper": upper, "middle": (upper + lower) / 2, "lower": lower}
 
 
-def rsi(p, bars):
+def rsi(p, bars, t=None):
     return {"rsi": talib.RSI(source(p["source"], *bars), timeperiod=p["length"])}
 
 
@@ -215,9 +215,11 @@ FORMULAS = {"vwma", "hma", "keltner"}
 
 
 def read(path):
+    """The bars' open, high, low, close and volume, and their open times."""
     with path.open(newline="") as f:
         rows = list(csv.DictReader(f))
-    return tuple(np.array([float(r[k]) for r in rows]) for k in "ohlcv")
+    bars = tuple(np.array([float(r[k]) for r in rows]) for k in "ohlcv")
+    return bars, np.array([int(r["t"]) for r in rows])
 
 
 def cell(x):
@@ -236,12 +238,12 @@ def main():
         "(source averages from TA-Lib); no Wickframe code"
     )
     for path in sorted((ROOT / "datasets").glob("*.csv")):
-        bars = read(path)
+        bars, t = read(path)
         for ind, (fn, cases) in CASES.items():
             cols, names = [], []
             for p in cases:
                 query = "&".join(f"{k}={v}" for k, v in p.items())
-                for out, values in fn(p, bars).items():
+                for out, values in fn(p, bars, t).items():
                     names.append(f"{query}/{out}")
                     cols.append(values)
             dest = ROOT / "expected" / ind / path.name
