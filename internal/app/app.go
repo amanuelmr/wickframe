@@ -20,6 +20,7 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/api/ws"
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/config"
 	"github.com/amanuelmr/wickframe/internal/identity"
@@ -171,7 +172,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	}
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
-		Identity: ids, Clock: clk, Log: log,
+		Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
@@ -266,6 +267,7 @@ type store interface {
 	marketdata.SourceRepository
 	workspace.Repository
 	identity.Repository
+	audit.Repository
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error
 	SchemaVersions(ctx context.Context) (current, newest int64, err error)

@@ -59,6 +59,59 @@ export interface Anchor {
   t: number;
 }
 
+export type AuditEntryAction = typeof AuditEntryAction[keyof typeof AuditEntryAction];
+
+
+export const AuditEntryAction = {
+  sign_in: 'sign_in',
+  sign_out: 'sign_out',
+  setup: 'setup',
+  password_change: 'password_change',
+  password_reset: 'password_reset',
+  user_create: 'user_create',
+  role_change: 'role_change',
+  token_create: 'token_create',
+  token_revoke: 'token_revoke',
+  source_create: 'source_create',
+  source_update: 'source_update',
+  source_delete: 'source_delete',
+} as const;
+
+/**
+ * Never a secret: names, roles, scopes and the names of credentials set.
+ */
+export type AuditEntryDetail = {[key: string]: string};
+
+export type AuditEntryOutcome = typeof AuditEntryOutcome[keyof typeof AuditEntryOutcome];
+
+
+export const AuditEntryOutcome = {
+  success: 'success',
+  failure: 'failure',
+} as const;
+
+export interface AuditEntry {
+  action: AuditEntryAction;
+  /** The user who acted; absent for none, such as a failed sign-in or a command run on the host. */
+  actor?: string;
+  at: string;
+  /** Never a secret: names, roles, scopes and the names of credentials set. */
+  detail: AuditEntryDetail;
+  id: string;
+  ip: string;
+  outcome: AuditEntryOutcome;
+  /** What it was done to, such as user:<id>, token:<id> or source:<id>. */
+  target: string;
+  userAgent: string;
+}
+
+export interface AuditPage {
+  /** Newest first. */
+  items: AuditEntry[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
+}
+
 export interface Bar {
   c: number;
   h: number;
@@ -1021,6 +1074,16 @@ export interface WatchlistPage {
   nextPageToken?: string;
 }
 
+export type ListAuditParams = {
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: number;
+  /** From the previous page's nextPageToken. */
+  pageToken?: string;
+};
+
 export type GetCandlesParams = {
   /** Instrument key, such as binance:BTCUSDT. */
   instrument: string;
@@ -1204,6 +1267,127 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getListAuditUrl = (params?: ListAuditParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/audit?${stringifiedParams}` : `/api/v1/audit`
+}
+
+/**
+ * Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret.
+ * @summary Read the audit log
+ */
+export const listAudit = async (params?: ListAuditParams, options?: Parameters<typeof apiFetch>[1]): Promise<AuditPage> => {
+
+  return apiFetch<AuditPage>(getListAuditUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAuditQueryKey = (params?: ListAuditParams,) => {
+    return [
+    `/api/v1/audit`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAuditQueryOptions = <TData = Awaited<ReturnType<typeof listAudit>>, TError = ErrorType<Problem>>(params?: ListAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAudit>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAuditQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAudit>>> = ({ signal }) => listAudit(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAudit>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAuditQueryResult = NonNullable<Awaited<ReturnType<typeof listAudit>>>
+export type ListAuditQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret.
+ * @summary Read the audit log
+ */
+export function useListAudit<TData = Awaited<ReturnType<typeof listAudit>>, TError = ErrorType<Problem>>(
+ params: undefined |  ListAuditParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAudit>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAudit>>,
+          TError,
+          Awaited<ReturnType<typeof listAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret.
+ * @summary Read the audit log
+ */
+export function useListAudit<TData = Awaited<ReturnType<typeof listAudit>>, TError = ErrorType<Problem>>(
+ params?: ListAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAudit>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAudit>>,
+          TError,
+          Awaited<ReturnType<typeof listAudit>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret.
+ * @summary Read the audit log
+ */
+export function useListAudit<TData = Awaited<ReturnType<typeof listAudit>>, TError = ErrorType<Problem>>(
+ params?: ListAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAudit>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the security audit log, newest first: sign-ins, signing out, setup, password and role changes, users added, API tokens made and revoked, and data source changes. It is append-only, and never holds a secret.
+ * @summary Read the audit log
+ */
+export function useListAudit<TData = Awaited<ReturnType<typeof listAudit>>, TError = ErrorType<Problem>>(
+ params?: ListAuditParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAudit>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAuditQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetCandlesUrl = (params: GetCandlesParams,) => {
   const normalizedParams = new URLSearchParams();

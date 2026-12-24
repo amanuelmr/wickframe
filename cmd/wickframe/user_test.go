@@ -33,7 +33,7 @@ func accounts(t *testing.T, dir string) *identity.Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids, closeStore, err := app.Accounts(t.Context(), c)
+	ids, _, closeStore, err := app.Accounts(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export { AccountLinks } from './AccountLinks';
+export { AuditScreen } from './AuditScreen';
 export { Gate } from './Gate';
 export { PasswordScreen } from './PasswordScreen';
 export { TokensScreen } from './TokensScreen';

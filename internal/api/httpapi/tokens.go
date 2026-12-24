@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
@@ -118,6 +120,10 @@ func registerTokens(api huma.API, s Services) {
 		if err != nil {
 			return nil, identityError(ctx, s, "create token", err)
 		}
+		s.record(ctx, audit.Entry{
+			Action: audit.TokenCreate, Target: "token:" + t.ID.String(), Outcome: audit.Success,
+			Detail: map[string]string{"name": t.Name, "scopes": strings.Join(toToken(t).Scopes, ",")},
+		})
 		out := &createTokenOutput{}
 		out.Body.Token, out.Body.Secret = toToken(t), secret
 		return out, nil
@@ -150,6 +156,7 @@ func registerTokens(api huma.API, s Services) {
 		if err != nil {
 			return nil, identityError(ctx, s, "revoke token", err)
 		}
+		s.record(ctx, audit.Entry{Action: audit.TokenRevoke, Target: "token:" + tid.String(), Outcome: audit.Success})
 		return &struct{}{}, nil
 	})
 }

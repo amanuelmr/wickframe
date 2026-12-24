@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
@@ -124,6 +125,7 @@ func (s Services) authorize(api huma.API) func(huma.Context, func(huma.Context))
 			c = caller{}
 		}
 		ctx = huma.WithValue(ctx, callerKey{}, c)
+		ctx = huma.WithValue(ctx, userAgentKey{}, r.UserAgent())
 		next(huma.WithValue(ctx, clientKey{}, clientAddr(r, s.TrustedProxies)))
 	}
 }
@@ -398,6 +400,8 @@ func registerAuth(api huma.API, s Services) {
 		u, err := s.Identity.Authenticate(ctx, in.Body.Username, in.Body.Password)
 		switch {
 		case errors.Is(err, identity.ErrBadCredentials):
+			// Not the username, which is sometimes a password typed in the wrong field.
+			s.record(ctx, audit.Entry{Action: audit.SignIn, Outcome: audit.Failure})
 			return nil, huma.Error401Unauthorized(identity.ErrBadCredentials.Error())
 		case err != nil:
 			return nil, internal(ctx, "sign in", err)
@@ -405,6 +409,7 @@ func registerAuth(api huma.API, s Services) {
 		if err := signIn(ctx, u); err != nil {
 			return nil, internal(ctx, "start a session", err)
 		}
+		s.record(ctx, audit.Entry{Actor: u.ID, Action: audit.SignIn, Target: "user:" + u.ID.String(), Outcome: audit.Success})
 		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
 	})
 
@@ -425,6 +430,7 @@ func registerAuth(api huma.API, s Services) {
 		if err := s.Sessions.Destroy(ctx); err != nil {
 			return nil, internal(ctx, "end a session", err)
 		}
+		s.record(ctx, audit.Entry{Action: audit.SignOut, Target: "user:" + actor(ctx).ID.String(), Outcome: audit.Success})
 		return &struct{}{}, nil
 	})
 
@@ -446,12 +452,16 @@ func registerAuth(api huma.API, s Services) {
 			return nil, err
 		}
 		u, err := s.Identity.Setup(ctx, in.Body.Token, in.Body.Username, in.Body.Password)
+		if errors.Is(err, identity.ErrBadSetupToken) {
+			s.record(ctx, audit.Entry{Action: audit.Setup, Outcome: audit.Failure, Detail: map[string]string{"reason": "wrong setup token"}})
+		}
 		if err != nil {
 			return nil, identityError(ctx, s, "set up", err)
 		}
 		if err := signIn(ctx, u); err != nil {
 			return nil, internal(ctx, "start a session", err)
 		}
+		s.record(ctx, audit.Entry{Actor: u.ID, Action: audit.Setup, Target: "user:" + u.ID.String(), Outcome: audit.Success})
 		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
 	})
 
@@ -470,9 +480,15 @@ func registerAuth(api huma.API, s Services) {
 			return nil, err
 		}
 		u, err := s.Identity.ChangePassword(ctx, actor(ctx), in.Body.Current, in.Body.Password)
+		target := "user:" + actor(ctx).ID.String()
+		var invalid *identity.ValidationError
+		if errors.As(err, &invalid) && invalid.Field == "body.current" {
+			s.record(ctx, audit.Entry{Action: audit.PasswordChange, Target: target, Outcome: audit.Failure, Detail: map[string]string{"reason": "wrong current password"}})
+		}
 		if err != nil {
 			return nil, identityError(ctx, s, "change password", err)
 		}
+		s.record(ctx, audit.Entry{Action: audit.PasswordChange, Target: target, Outcome: audit.Success})
 		if err := signIn(ctx, u); err != nil {
 			return nil, internal(ctx, "renew the session", err)
 		}
@@ -520,6 +536,10 @@ func registerAuth(api huma.API, s Services) {
 		if err != nil {
 			return nil, identityError(ctx, s, "create user", err)
 		}
+		s.record(ctx, audit.Entry{
+			Action: audit.UserCreate, Target: "user:" + u.ID.String(), Outcome: audit.Success,
+			Detail: map[string]string{"username": u.Username, "role": string(u.Role)},
+		})
 		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
 	})
 
@@ -549,6 +569,10 @@ func registerAuth(api huma.API, s Services) {
 		if err != nil {
 			return nil, identityError(ctx, s, "set role", err)
 		}
+		s.record(ctx, audit.Entry{
+			Action: audit.RoleChange, Target: "user:" + u.ID.String(), Outcome: audit.Success,
+			Detail: map[string]string{"role": string(u.Role)},
+		})
 		return &userOutput{ETag: etag(u.Version), Body: toUser(u)}, nil
 	})
 }

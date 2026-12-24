@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
@@ -175,6 +176,12 @@ func registerSources(api huma.API, s Services) {
 			Connector: in.Body.Connector, Name: in.Body.Name, Slug: in.Body.Slug, Settings: in.Body.Settings,
 			Secrets: in.Body.Credentials, Enabled: enabled,
 		})
+		if err == nil {
+			s.record(ctx, audit.Entry{
+				Action: audit.SourceCreate, Target: "source:" + src.ID.String(), Outcome: audit.Success,
+				Detail: map[string]string{"connector": src.Connector, "slug": src.Slug, "credentials": secretNames(in.Body.Credentials)},
+			})
+		}
 		return sourceResponse(ctx, s, src, err, in.Body.Slug)
 	})
 	huma.Register(api, huma.Operation{
@@ -241,6 +248,12 @@ func registerSources(api huma.API, s Services) {
 			p, _ := huma.NewError(http.StatusPreconditionFailed, "the source changed elsewhere").(*Problem)
 			return nil, &sourceConflict{Problem: *p, Source: toSource(s, stored)}
 		}
+		if err == nil {
+			s.record(ctx, audit.Entry{
+				Action: audit.SourceUpdate, Target: "source:" + src.ID.String(), Outcome: audit.Success,
+				Detail: map[string]string{"credentials": secretNames(in.Body.Credentials)},
+			})
+		}
 		return sourceResponse(ctx, s, src, err, "")
 	})
 	huma.Register(api, huma.Operation{
@@ -280,6 +293,10 @@ func registerSources(api huma.API, s Services) {
 			_, err = sourceResponse(ctx, s, src, err, "")
 			return nil, err
 		}
+		s.record(ctx, audit.Entry{
+			Action: audit.SourceDelete, Target: "source:" + src.ID.String(), Outcome: audit.Success,
+			Detail: map[string]string{"slug": src.Slug},
+		})
 		return &struct{}{}, nil
 	})
 	huma.Register(api, huma.Operation{

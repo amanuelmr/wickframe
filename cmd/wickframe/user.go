@@ -14,6 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/amanuelmr/wickframe/internal/app"
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 )
 
@@ -34,10 +35,13 @@ func newUserCmd() *cobra.Command {
 		if *admin {
 			role = identity.RoleAdmin
 		}
-		return withAccounts(cmd, *cfile, func(ids *identity.Service, pass string) error {
+		return withAccounts(cmd, *cfile, func(ids *identity.Service, log *audit.Service, pass string) error {
 			u, err := ids.AddUser(cmd.Context(), args[0], pass, role)
 			if err != nil {
 				return userError(err)
+			}
+			if err := log.Record(cmd.Context(), hostEntry(cmd, audit.UserCreate, u, map[string]string{"username": u.Username, "role": string(u.Role)})); err != nil {
+				return err //nolint:wrapcheck // says what failed
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "added %s %s\n", u.Role, u.Username)
 			return err
@@ -50,10 +54,13 @@ func newUserCmd() *cobra.Command {
 	}
 	rfile := configFlags(reset)
 	reset.RunE = func(cmd *cobra.Command, args []string) error {
-		return withAccounts(cmd, *rfile, func(ids *identity.Service, pass string) error {
+		return withAccounts(cmd, *rfile, func(ids *identity.Service, log *audit.Service, pass string) error {
 			u, err := ids.ResetPassword(cmd.Context(), args[0], pass)
 			if err != nil {
 				return userError(err)
+			}
+			if err := log.Record(cmd.Context(), hostEntry(cmd, audit.PasswordReset, u, nil)); err != nil {
+				return err //nolint:wrapcheck // says what failed
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "reset the password of %s and ended their sessions\n", u.Username)
 			return err
@@ -63,8 +70,14 @@ func newUserCmd() *cobra.Command {
 	return cmd
 }
 
+// hostEntry is the audit entry of a command run on the host, which has no
+// actor or client address.
+func hostEntry(cmd *cobra.Command, action audit.Action, u identity.User, detail map[string]string) audit.Entry {
+	return audit.Entry{Action: action, Target: "user:" + u.ID.String(), IP: "host", UserAgent: cmd.CommandPath(), Outcome: audit.Success, Detail: detail}
+}
+
 // withAccounts reads a password and runs f on the configured database.
-func withAccounts(cmd *cobra.Command, file string, f func(*identity.Service, string) error) error {
+func withAccounts(cmd *cobra.Command, file string, f func(*identity.Service, *audit.Service, string) error) error {
 	c, _, err := loadConfig(cmd, file)
 	if err != nil {
 		return err
@@ -73,11 +86,11 @@ func withAccounts(cmd *cobra.Command, file string, f func(*identity.Service, str
 	if err != nil {
 		return err
 	}
-	ids, closeStore, err := app.Accounts(cmd.Context(), c)
+	ids, log, closeStore, err := app.Accounts(cmd.Context(), c)
 	if err != nil {
 		return err //nolint:wrapcheck // app errors carry their own context
 	}
-	return errors.Join(f(ids, pass), closeStore())
+	return errors.Join(f(ids, log, pass), closeStore())
 }
 
 // readPassword prompts twice without echo on a terminal, and otherwise reads

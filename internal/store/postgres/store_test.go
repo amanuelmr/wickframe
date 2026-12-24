@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib" // the pgx database/sql driver
@@ -21,9 +22,11 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/store/postgres"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -123,8 +126,35 @@ func TestContract(t *testing.T) {
 	t.Run("tokens", func(t *testing.T) {
 		storetest.TestTokens(t, func(t *testing.T) identity.Repository { return newStore(t) })
 	})
+	t.Run("audit", func(t *testing.T) {
+		storetest.TestAudit(t, func(t *testing.T) audit.Repository { return newStore(t) })
+	})
 	t.Run("sessions", func(t *testing.T) {
 		storetest.TestSessions(t, func(t *testing.T, clk clock.Clock) storetest.SessionStore { return newStore(t).Sessions(clk) })
+	})
+	t.Run("the audit log is append-only", func(t *testing.T) {
+		dsn := newDatabase(t)
+		s, err := postgres.Open(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		if err := s.Migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Append(t.Context(), audit.Entry{ID: id.New(time.UnixMilli(storetest.T0)), Action: audit.SignIn, Outcome: audit.Success}); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("pgx", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		for _, stmt := range []string{"UPDATE audit_log SET target = 'x'", "DELETE FROM audit_log", "TRUNCATE audit_log"} {
+			if _, err := db.ExecContext(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), "append-only") {
+				t.Errorf("%s = %v, want refused", stmt, err)
+			}
+		}
 	})
 	t.Run("schema", func(t *testing.T) {
 		storetest.TestSchema(t, func(t *testing.T) storetest.Schema {
