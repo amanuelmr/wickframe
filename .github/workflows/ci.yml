@@ -137,6 +137,40 @@ jobs:
           docker build --platform linux/amd64 -f Dockerfile -t wickframe:ci image
       - run: scripts/image-smoke.sh wickframe:ci
 
+  compose:
+    name: compose (${{ matrix.file }})
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [docker-compose.yml, docker-compose.sqlite.yml]
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    env:
+      WICKFRAME_IMAGE: wickframe:ci
+      WICKFRAME_SOURCES: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o image/linux/amd64/wickframe ./cmd/wickframe
+          docker build --platform linux/amd64 -f Dockerfile -t wickframe:ci image
+      - name: Up, healthy, /readyz through the published port, down
+        working-directory: deploy/compose
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          ./init-secrets.sh
+          trap 'docker compose -f "$FILE" logs --tail 20; docker compose -f "$FILE" down -v' EXIT
+          docker compose -f "$FILE" up -d --wait --wait-timeout 120
+          docker compose -f "$FILE" ps
+          curl -fsS -i http://127.0.0.1:7317/readyz
+          echo
+
   dco:
     if: github.event_name == 'pull_request'
     timeout-minutes: 5

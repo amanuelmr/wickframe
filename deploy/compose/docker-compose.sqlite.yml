@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Wickframe on its own, with SQLite and a generated secret key in its volume
+# (13-deployment §4). `docker compose -f docker-compose.sqlite.yml up -d`, then
+# open http://127.0.0.1:7317 on this host. Back up the volume: the key in it
+# seals data source credentials.
+name: wickframe
+services:
+  wickframe:
+    image: ${WICKFRAME_IMAGE:-ghcr.io/amanuelmr/wickframe:latest} # pin a digest in production
+    restart: unless-stopped
+    environment:
+      # There is no sign-in yet: the port below is published on this host's
+      # loopback only (11-security T1).
+      WICKFRAME_SERVER_ALLOW_REMOTE: "true"
+      WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s
+      WICKFRAME_SOURCES: ${WICKFRAME_SOURCES:-binance}
+    volumes: [wickframe-data:/data]
+    ports: ["127.0.0.1:7317:7317"]
+    healthcheck:
+      test: ["CMD", "/wickframe", "healthcheck"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 2s
+    stop_grace_period: 40s # shutdown takes up to 30 s (NFR-REL-04)
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+volumes:
+  wickframe-data: {}
