@@ -50,6 +50,18 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 		done <- Run(ctx, ln, options(t, dataDir, nil), slog.New(slog.DiscardHandler))
 	}()
 	addr := ln.Addr().String()
+	waitReady(t, addr)
+	if code := get(t, "http://"+addr+"/livez"); code != http.StatusOK {
+		t.Errorf("GET /livez = %d, want 200", code)
+	}
+	// A probe names the pod or container, not the server's public host.
+	probe, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/readyz", nil)
+	probe.Host = "10.1.2.3:7317"
+	if res, err := http.DefaultClient.Do(probe); err != nil || res.StatusCode != http.StatusOK {
+		t.Errorf("GET /readyz with another Host = %v, %v; want 200", res, err)
+	} else {
+		_ = res.Body.Close()
+	}
 
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/", nil)
 	res, err := http.DefaultClient.Do(req)
@@ -126,10 +138,15 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 		t.Fatalf("GET instruments = %d %s, want the synced fake:DEMO", res.StatusCode, body)
 	}
 
+	// http.Server.Shutdown waits up to 5 s for a connection that has sent no
+	// request yet, which the client's pool may hold.
+	http.DefaultClient.CloseIdleConnections()
 	cancel()
 	// Messages sent before the close, such as the stream's status, are read past.
+	readCtx, stopReading := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stopReading()
 	for err = nil; err == nil; {
-		_, _, err = c.Read(t.Context())
+		_, _, err = c.Read(readCtx)
 	}
 	if websocket.CloseStatus(err) != websocket.StatusGoingAway {
 		t.Errorf("connection ended with %v, want close code 1001", err)
@@ -267,4 +284,28 @@ func TestRunRefusesASchemaItDoesNotMatch(t *testing.T) {
 	if !strings.Contains(ahead.Error(), "is at migration 9999, newer than this binary's") {
 		t.Errorf("Run on a database a newer binary migrated = %v, want a refusal", ahead)
 	}
+}
+
+// get returns the status of a GET of url.
+func get(t *testing.T, url string) int {
+	t.Helper()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	_ = res.Body.Close()
+	return res.StatusCode
+}
+
+// waitReady waits up to 10 s for the server at addr to be ready.
+func waitReady(t *testing.T, addr string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if get(t, "http://"+addr+"/readyz") == http.StatusOK {
+			return
+		}
+	}
+	t.Fatal("the server was not ready within 10 s")
 }

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/amanuelmr/wickframe/internal/api/httpapi"
@@ -52,6 +53,27 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
+	// Serve the probes from the start, and the rest once it is built.
+	h := newHealth()
+	var handler atomic.Pointer[http.Handler]
+	root := http.NewServeMux()
+	root.HandleFunc("GET /livez", h.live)
+	root.HandleFunc("GET /readyz", h.ready)
+	root.Handle("/", names.check(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if next := handler.Load(); next != nil {
+			(*next).ServeHTTP(w, r)
+			return
+		}
+		reply(w, http.StatusServiceUnavailable, "starting")
+	})))
+	srv := &http.Server{
+		Handler:           root,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	defer func() { _ = srv.Close() }() // when it fails to start; a no-op after shutdown
 	log.Info("serving", "url", "http://"+ln.Addr().String(), "data_dir", opts.DataDir)
 	clk := clock.System{}
 	limiters := marketdata.NewHostLimiters(clk)
@@ -112,6 +134,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	httpapi.New(mux, httpapi.Services{Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk), Log: log})
 	mux.Handle("GET /api/v1/ws", gateway)
 	mux.Handle("GET /", webui.Handler())
+	var app http.Handler = mux
+	handler.Store(&app)
 
 	children := []supervise.Child{
 		{Name: "persister", Run: persister.Run},
@@ -121,12 +145,40 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "catalogue", Run: func(ctx context.Context) error {
 			return refreshCatalogues(ctx, store, sources, log)
 		}},
-		{Name: "http", Run: func(ctx context.Context) error {
-			return serveHTTP(ctx, ln, names.check(mux), gateway)
-		}},
 	}
-	// Children stop in reverse: the API first, the persister last.
-	return supervise.New(log, clk, children...).Run(ctx)
+	// The components outlive ctx until the requests they serve are done.
+	cctx, stopComponents := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopComponents()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = supervise.New(log, clk, children...).Run(cctx)
+	}()
+	h.started(store.Ping)
+
+	select {
+	case err := <-served:
+		stopComponents()
+		<-stopped
+		return fmt.Errorf("serve http: %w", err)
+	case <-ctx.Done():
+	}
+	// NFR-REL-04: unready, drain requests and close WebSockets (1001, as ctx
+	// ended), then stop the components in reverse, the persister last.
+	h.stopping()
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		return fmt.Errorf("shut down http: %w", err)
+	}
+	gateway.Wait()
+	stopComponents()
+	select {
+	case <-stopped:
+		return nil
+	case <-sctx.Done():
+		return fmt.Errorf("the components did not stop within %s", shutdownTimeout)
+	}
 }
 
 // store is what Run needs of a database, which both stores provide.
@@ -138,6 +190,7 @@ type store interface {
 	marketdata.SourceRepository
 	workspace.Repository
 	Migrate(ctx context.Context) error
+	Ping(ctx context.Context) error
 	SchemaVersions(ctx context.Context) (current, newest int64, err error)
 }
 
@@ -200,29 +253,6 @@ func (p publisher) Candle(u marketdata.CandleUpdate) {
 	} else {
 		p.hub.PublishConflatable(topic, u)
 	}
-}
-
-func serveHTTP(ctx context.Context, ln net.Listener, h http.Handler, gateway *ws.Gateway) error {
-	srv := &http.Server{
-		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
-	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
-	select {
-	case err := <-errc:
-		return fmt.Errorf("serve http: %w", err)
-	case <-ctx.Done():
-	}
-	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-	defer cancel()
-	err := srv.Shutdown(sctx)
-	gateway.Wait()
-	if err != nil {
-		return fmt.Errorf("shut down http: %w", err)
-	}
-	return nil
 }
 
 // OpenAPI returns the HTTP API's OpenAPI document as YAML.
