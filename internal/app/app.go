@@ -46,7 +46,7 @@ type Options struct {
 
 // Run serves the web UI and the APIs on ln until ctx is done, with market
 // data from the enabled sources. Closed candles of streamed series are stored
-// in a SQLite database in the data directory.
+// in the configured database.
 func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
 	if err := loopback("server.listen", ln.Addr()); err != nil {
 		return err
@@ -186,7 +186,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {
-		return fmt.Errorf("shut down http: %w", err)
+		log.Error("not every request ended before the shutdown timeout", logx.KeyErr, err)
 	}
 	gateway.Wait()
 	stopComponents()

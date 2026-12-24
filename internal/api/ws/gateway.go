@@ -466,12 +466,15 @@ func (g *Gateway) send(ctx context.Context, c *websocket.Conn, msg any) error {
 	if err != nil {
 		return err //nolint:wrapcheck // our own message types always marshal
 	}
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	if err := c.Write(ctx, websocket.MessageText, b); err != nil {
+		return err //nolint:wrapcheck // callers only stop on it
+	}
 	// Every message type's first field is its type.
 	typ, _, _ := bytes.Cut(bytes.TrimPrefix(b, []byte(`{"type":"`)), []byte(`"`))
 	g.sent.WithLabelValues(string(typ)).Inc()
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
-	return c.Write(ctx, websocket.MessageText, b) //nolint:wrapcheck // callers only stop on it
+	return nil
 }
 
 type clientMessage struct {
