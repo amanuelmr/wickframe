@@ -35,6 +35,7 @@ commit 2819d6f, after the fix below, with CI runs 51618651093 and 51619177425.
 | | History path, PostgreSQL 16 / 18 | — | — | p95 6.0 / 4.4 ms | 50 ms |
 | NFR-PERF-03: ≤ 100 ms p95 added | Hub to WebSocket frame read | p95 38 µs | p95 43 µs (2 vCPU, 4 GB) | — | 100 ms |
 | | Candle frame to drawn, in the browser | p50 6–15 ms | — | p50 13–15 ms | reported only |
+| NFR-PERF-05: ≤ 1 s p95 for 10,000 alerts | Closed bar published to evaluation stored, SQLite | — | p95 253–389 ms, p50 134–186 ms (2 vCPU, 4 GB) | — | 1 s |
 | NFR-PERF-01: first candle paint ≤ 1.0 s p95 | 5,000 stored bars, 3 indicators, 10 loads | p95 213 ms | p95 707 ms (4× throttle) | p95 241–346 ms | 1.0 s |
 | NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | 59.4–60.0 fps, p95 frame 16.7–16.8 ms (4× throttle) | 57.6–60.0 fps | 55 fps |
 | NFR-UX-01: live chart ≤ 5 min | Process start to first candle paint, fake source | 1.3 s | — | 1.3 s | 5 s |
@@ -60,6 +61,12 @@ so it only reports; the `perf` job and a second `postgres` step run it without.
 The reference stand-in runs SQLite only, as the PostgreSQL tests start their
 database in a container of their own.
 `BenchmarkHistoryReads` in `internal/store/sqlite` measures the same read.
+
+**NFR-PERF-05** (`internal/app/alerts_perf_test.go`), measured on the alert
+engine's branch at commits 68d0872 and 5d5d9e4. It runs 10,000 alerts on 20
+series through the real engine on SQLite, and times 30 rounds of every series
+closing a bar at once, from the bar's publish to its evaluation stored. Each
+closed bar stores every alert's state, the worst case.
 
 **NFR-PERF-03** (`internal/api/ws/latency_test.go`). It times 200 forming
 updates from their publish on the hub to a WebSocket client reading the frame on
