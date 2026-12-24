@@ -54,6 +54,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	api := humago.New(verbMux{mux}, config)
 	api.UseMiddleware(s.authorize(api))
 	registerAuth(api, s)
+	registerTokens(api, s)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)

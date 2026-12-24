@@ -17,6 +17,7 @@ import { Route as WatchlistsRouteImport } from './routes/watchlists'
 import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
 import { Route as SettingsPasswordRouteImport } from './routes/settings/password'
 import { Route as SettingsSourcesRouteImport } from './routes/settings/sources'
+import { Route as SettingsTokensRouteImport } from './routes/settings/tokens'
 import { Route as SettingsUsersRouteImport } from './routes/settings/users'
 
 const IndexRoute = IndexRouteImport.update({
@@ -49,6 +50,11 @@ const SettingsSourcesRoute = SettingsSourcesRouteImport.update({
   path: '/settings/sources',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsTokensRoute = SettingsTokensRouteImport.update({
+  id: '/settings/tokens',
+  path: '/settings/tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsUsersRoute = SettingsUsersRouteImport.update({
   id: '/settings/users',
   path: '/settings/users',
@@ -62,6 +68,7 @@ export interface FileRoutesByFullPath {
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
+  '/settings/tokens': typeof SettingsTokensRoute
   '/settings/users': typeof SettingsUsersRoute
 }
 export interface FileRoutesByTo {
@@ -71,6 +78,7 @@ export interface FileRoutesByTo {
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
+  '/settings/tokens': typeof SettingsTokensRoute
   '/settings/users': typeof SettingsUsersRoute
 }
 export interface FileRoutesById {
@@ -81,6 +89,7 @@ export interface FileRoutesById {
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
+  '/settings/tokens': typeof SettingsTokensRoute
   '/settings/users': typeof SettingsUsersRoute
 }
 export interface FileRouteTypes {
@@ -92,6 +101,7 @@ export interface FileRouteTypes {
     | '/chart/$layoutId'
     | '/settings/password'
     | '/settings/sources'
+    | '/settings/tokens'
     | '/settings/users'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -101,6 +111,7 @@ export interface FileRouteTypes {
     | '/chart/$layoutId'
     | '/settings/password'
     | '/settings/sources'
+    | '/settings/tokens'
     | '/settings/users'
   id:
     | '__root__'
@@ -110,6 +121,7 @@ export interface FileRouteTypes {
     | '/chart/$layoutId'
     | '/settings/password'
     | '/settings/sources'
+    | '/settings/tokens'
     | '/settings/users'
   fileRoutesById: FileRoutesById
 }
@@ -120,6 +132,7 @@ export interface RootRouteChildren {
   ChartLayoutIdRoute: typeof ChartLayoutIdRoute
   SettingsPasswordRoute: typeof SettingsPasswordRoute
   SettingsSourcesRoute: typeof SettingsSourcesRoute
+  SettingsTokensRoute: typeof SettingsTokensRoute
   SettingsUsersRoute: typeof SettingsUsersRoute
 }
 
@@ -167,6 +180,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsSourcesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/tokens': {
+      id: '/settings/tokens'
+      path: '/settings/tokens'
+      fullPath: '/settings/tokens'
+      preLoaderRoute: typeof SettingsTokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/users': {
       id: '/settings/users'
       path: '/settings/users'
@@ -184,6 +204,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChartLayoutIdRoute: ChartLayoutIdRoute,
   SettingsPasswordRoute: SettingsPasswordRoute,
   SettingsSourcesRoute: SettingsSourcesRoute,
+  SettingsTokensRoute: SettingsTokensRoute,
   SettingsUsersRoute: SettingsUsersRoute,
 }
 export const routeTree = rootRouteImport

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,24 @@ const (
 
 func allow(a access) map[string]any { return map[string]any{"access": a} }
 
+// allowSession is allow(member) for an operation an API token may not call,
+// such as one that makes tokens, so a leaked token cannot mint others.
+func allowSession() map[string]any { return map[string]any{"access": member, "session": true} }
+
+// RequiredScope is the scope an API token needs to call op: admin for an
+// admin's operation, read to read and write to change; none for a public one.
+func RequiredScope(op *huma.Operation) identity.Scope {
+	switch a, _ := op.Metadata["access"].(access); {
+	case a == public:
+		return ""
+	case a == admin:
+		return identity.ScopeAdmin
+	case op.Method == http.MethodGet:
+		return identity.ScopeRead
+	}
+	return identity.ScopeWrite
+}
+
 // Session keys.
 const (
 	sessionUser  = "user"
@@ -46,7 +65,15 @@ const (
 	attemptsWindow = time.Minute
 )
 
-type principalKey struct{}
+type callerKey struct{}
+
+// caller is who makes a request: a user, with the scopes of the API token
+// they use, or no scopes for a session, which may do whatever its user may.
+type caller struct {
+	identity.User
+	token  bool
+	scopes []identity.Scope
+}
 
 type clientKey struct{}
 
@@ -55,8 +82,8 @@ var personal = identity.User{ID: identity.PersonalOwner, Username: "owner", Role
 
 // actor returns the user an operation runs for.
 func actor(ctx context.Context) identity.User {
-	u, _ := ctx.Value(principalKey{}).(identity.User)
-	return u
+	c, _ := ctx.Value(callerKey{}).(caller)
+	return c.User
 }
 
 // owner returns the ID whose resources an operation reads and changes.
@@ -66,59 +93,80 @@ func owner(ctx context.Context) id.ID { return actor(ctx).ID }
 // operation's access.
 func (s Services) authorize(api huma.API) func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		a, _ := ctx.Operation().Metadata["access"].(access)
+		op := ctx.Operation()
+		a, _ := op.Metadata["access"].(access)
+		sessionOnly, _ := op.Metadata["session"].(bool)
 		r, _ := humago.Unwrap(ctx)
-		u, signedIn, err := s.principal(ctx.Context())
+		c, signedIn, err := s.caller(ctx.Context(), r)
 		if err != nil {
 			s.Log.ErrorContext(ctx.Context(), "resolve the signed-in user", logx.KeyErr, err)
 			_ = huma.WriteErr(api, ctx, http.StatusInternalServerError, "")
 			return
 		}
-		switch {
+		switch need := RequiredScope(op); {
 		case a == "":
 			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "this operation declares no access")
 			return
 		case a != public && !signedIn:
-			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "sign in first")
+			_ = huma.WriteErr(api, ctx, http.StatusUnauthorized, "sign in first, or send a valid API token")
 			return
-		case a == admin && u.Role != identity.RoleAdmin:
+		case a == admin && c.Role != identity.RoleAdmin:
 			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "only an admin may do this")
 			return
+		case c.token && sessionOnly:
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "sign in to do this; an API token may not")
+			return
+		case c.token && need != "" && !slices.Contains(c.scopes, need):
+			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "this API token lacks the "+string(need)+" scope")
+			return
 		}
-		ctx = huma.WithValue(ctx, principalKey{}, u)
+		if !signedIn {
+			c = caller{}
+		}
+		ctx = huma.WithValue(ctx, callerKey{}, c)
 		next(huma.WithValue(ctx, clientKey{}, clientAddr(r, s.TrustedProxies)))
 	}
 }
 
-// principal returns the user signed in to the request's session. In
-// personal mode everyone is the personal owner.
-func (s Services) principal(ctx context.Context) (identity.User, bool, error) {
+// caller returns who makes r: the user of its Bearer API token, or else the
+// user signed in to its session. In personal mode everyone is the personal
+// owner.
+func (s Services) caller(ctx context.Context, r *http.Request) (caller, bool, error) {
 	if s.Sessions == nil {
-		return personal, true, nil
+		return caller{User: personal}, true, nil
+	}
+	if raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		u, scopes, err := s.Identity.TokenPrincipal(ctx, raw)
+		if errors.Is(err, identity.ErrNotFound) {
+			return caller{}, false, nil
+		}
+		return caller{User: u, token: true, scopes: scopes}, err == nil, err
 	}
 	uid, err := id.Parse(s.Sessions.GetString(ctx, sessionUser))
 	if err != nil {
-		return identity.User{}, false, nil //nolint:nilerr // no user in the session: signed out
+		return caller{}, false, nil //nolint:nilerr // no user in the session: signed out
 	}
 	u, err := s.Identity.Principal(ctx, uid, int32(s.Sessions.GetInt(ctx, sessionEpoch))) //nolint:gosec // stored from an int32
 	if errors.Is(err, identity.ErrNotFound) {
 		// Ended by a password or role change, or the user is gone.
-		return identity.User{}, false, s.Sessions.Destroy(ctx)
+		return caller{}, false, s.Sessions.Destroy(ctx)
 	}
-	return u, err == nil, err
+	return caller{User: u}, err == nil, err
 }
 
 // RequireUser refuses a request with no signed-in user, for the handlers
 // outside the API's operations, such as the WebSocket.
 func (s Services) RequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, signedIn, err := s.principal(r.Context())
+		c, signedIn, err := s.caller(r.Context(), r)
 		switch {
 		case err != nil:
 			s.Log.ErrorContext(r.Context(), "resolve the signed-in user", logx.KeyErr, err)
 			http.Error(w, "", http.StatusInternalServerError)
 		case !signedIn:
-			http.Error(w, "sign in first", http.StatusUnauthorized)
+			http.Error(w, "sign in first, or send a valid API token", http.StatusUnauthorized)
+		case c.token && !slices.Contains(c.scopes, identity.ScopeRead):
+			http.Error(w, "this API token lacks the read scope", http.StatusForbidden)
 		default:
 			next.ServeHTTP(w, r)
 		}
@@ -322,9 +370,7 @@ func registerAuth(api huma.API, s Services) {
 			}
 			out.Body.SetupRequired = required
 		}
-		if u, signedIn, err := s.principal(ctx); err != nil {
-			return nil, internal(ctx, "resolve the signed-in user", err)
-		} else if signedIn {
+		if u := actor(ctx); u.ID != (id.ID{}) {
 			body := toUser(u)
 			out.Body.User = &body
 		}
@@ -371,7 +417,7 @@ func registerAuth(api huma.API, s Services) {
 		Tags:          []string{"Session"},
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound},
-		Metadata:      allow(member),
+		Metadata:      allowSession(),
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		if err := serverOnly(); err != nil {
 			return nil, err
@@ -418,7 +464,7 @@ func registerAuth(api huma.API, s Services) {
 		Tags:          []string{"Session"},
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusNotFound, http.StatusUnprocessableEntity},
-		Metadata:      allow(member),
+		Metadata:      allowSession(),
 	}, func(ctx context.Context, in *passwordInput) (*struct{}, error) {
 		if err := serverOnly(); err != nil {
 			return nil, err

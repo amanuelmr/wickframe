@@ -17,6 +17,9 @@ export function AccountLinks() {
           Users
         </Link>
       )}
+      <Link to="/settings/tokens" className="text-sm underline">
+        API tokens
+      </Link>
       <Link to="/settings/password" className="text-sm underline">
         Password
       </Link>

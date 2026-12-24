@@ -426,6 +426,39 @@ export interface CreateSourceInputBody {
   slug?: string;
 }
 
+export interface CreateTokenInputBody {
+  /** Absent for a token that never expires. */
+  expiresAt?: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  /**
+     * admin only for an admin.
+     * @minItems 1
+     */
+  scopes: string[];
+}
+
+export interface Token {
+  createdAt: string;
+  /** Absent for a token that never expires. */
+  expiresAt?: string;
+  id: string;
+  /** To the minute; absent for a token never used. */
+  lastUsedAt?: string;
+  name: string;
+  /** read, write, alerts and admin, in that order. */
+  scopes: string[];
+}
+
+export interface CreateTokenOutputBody {
+  /** The token to send as Authorization: Bearer. It is shown only here, once. */
+  secret: string;
+  token: Token;
+}
+
 export type CreateUserInputBodyRole = typeof CreateUserInputBodyRole[keyof typeof CreateUserInputBodyRole];
 
 
@@ -919,6 +952,11 @@ export interface SourceTest {
   ok: boolean;
   /** The instrument whose newest bar was read. */
   symbol: string;
+}
+
+export interface TokensOutputBody {
+  /** Newest first. */
+  items: Token[];
 }
 
 export interface UsersOutputBody {
@@ -3460,6 +3498,272 @@ export const useTestSource = <TError = ErrorType<Problem>,
         TContext
       > => {
       return useMutation(getTestSourceMutationOptions(options), queryClient);
+    }
+
+export const getListTokensUrl = () => {
+
+
+
+
+  return `/api/v1/tokens`
+}
+
+/**
+ * Returns the signed-in user's API tokens that are not revoked, newest first, without their secrets.
+ * @summary List your API tokens
+ */
+export const listTokens = async ( options?: Parameters<typeof apiFetch>[1]): Promise<TokensOutputBody> => {
+
+  return apiFetch<TokensOutputBody>(getListTokensUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTokensQueryKey = () => {
+    return [
+    `/api/v1/tokens`
+    ] as const;
+    }
+
+
+export const getListTokensQueryOptions = <TData = Awaited<ReturnType<typeof listTokens>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTokens>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTokensQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTokens>>> = ({ signal }) => listTokens({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTokens>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListTokensQueryResult = NonNullable<Awaited<ReturnType<typeof listTokens>>>
+export type ListTokensQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the signed-in user's API tokens that are not revoked, newest first, without their secrets.
+ * @summary List your API tokens
+ */
+export function useListTokens<TData = Awaited<ReturnType<typeof listTokens>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTokens>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTokens>>,
+          TError,
+          Awaited<ReturnType<typeof listTokens>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in user's API tokens that are not revoked, newest first, without their secrets.
+ * @summary List your API tokens
+ */
+export function useListTokens<TData = Awaited<ReturnType<typeof listTokens>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTokens>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTokens>>,
+          TError,
+          Awaited<ReturnType<typeof listTokens>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in user's API tokens that are not revoked, newest first, without their secrets.
+ * @summary List your API tokens
+ */
+export function useListTokens<TData = Awaited<ReturnType<typeof listTokens>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTokens>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in user's API tokens that are not revoked, newest first, without their secrets.
+ * @summary List your API tokens
+ */
+export function useListTokens<TData = Awaited<ReturnType<typeof listTokens>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTokens>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListTokensQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateTokenUrl = () => {
+
+
+
+
+  return `/api/v1/tokens`
+}
+
+/**
+ * Makes an API token with scopes for the signed-in user and returns its secret, which is never shown again. Programs send it as Authorization: Bearer wf_…; it may call what its scopes allow and the user may do, but not manage tokens.
+ * @summary Make an API token
+ */
+export const createToken = async (createTokenInputBody: CreateTokenInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<CreateTokenOutputBody> => {
+
+  return apiFetch<CreateTokenOutputBody>(getCreateTokenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createTokenInputBody)
+  }
+);}
+
+
+
+
+
+export const getCreateTokenMutationKey = () => ['createToken'] as const;
+
+export const getCreateTokenMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createToken>>, TError,CreateTokenMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createToken>>, TError,CreateTokenMutationVariables, TContext> => {
+
+const mutationKey = getCreateTokenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createToken>>, CreateTokenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createToken(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTokenMutationResult = NonNullable<Awaited<ReturnType<typeof createToken>>>
+    export type CreateTokenMutationBody = CreateTokenInputBody
+    export type CreateTokenMutationError = ErrorType<Problem>
+    export type CreateTokenMutationVariables = {data: CreateTokenInputBody}
+
+    /**
+ * Makes an API token with scopes for the signed-in user and returns its secret, which is never shown again. Programs send it as Authorization: Bearer wf_…; it may call what its scopes allow and the user may do, but not manage tokens.
+ * @summary Make an API token
+ */
+export const useCreateToken = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createToken>>, TError,CreateTokenMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createToken>>,
+        TError,
+        CreateTokenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateTokenMutationOptions(options), queryClient);
+    }
+
+export const getRevokeTokenUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/tokens/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Revokes one of the signed-in user's API tokens at once.
+ * @summary Revoke an API token
+ */
+export const revokeToken = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRevokeTokenUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRevokeTokenMutationKey = () => ['revokeToken'] as const;
+
+export const getRevokeTokenMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeToken>>, TError,RevokeTokenMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeToken>>, TError,RevokeTokenMutationVariables, TContext> => {
+
+const mutationKey = getRevokeTokenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeToken>>, RevokeTokenMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  revokeToken(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeTokenMutationResult = NonNullable<Awaited<ReturnType<typeof revokeToken>>>
+
+    export type RevokeTokenMutationError = ErrorType<Problem>
+    export type RevokeTokenMutationVariables = {id: string}
+
+    /**
+ * Revokes one of the signed-in user's API tokens at once.
+ * @summary Revoke an API token
+ */
+export const useRevokeToken = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeToken>>, TError,RevokeTokenMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof revokeToken>>,
+        TError,
+        RevokeTokenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevokeTokenMutationOptions(options), queryClient);
     }
 
 export const getListUsersUrl = () => {

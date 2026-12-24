@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -18,7 +19,9 @@ import (
 	"testing"
 
 	"github.com/coder/websocket"
+	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/identity"
 )
 
@@ -66,6 +69,7 @@ type client struct {
 	t      *testing.T
 	base   string
 	cookie *http.Cookie
+	bearer string // an API token to send
 }
 
 func (s server) client(t *testing.T) *client { return &client{t: t, base: s.base} }
@@ -98,6 +102,9 @@ func (c *client) do(method, path string, body any, header ...string) (int, strin
 	}
 	if c.cookie != nil {
 		req.AddCookie(c.cookie)
+	}
+	if c.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+c.bearer)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -378,5 +385,88 @@ func TestSignInLimitsFollowXForwardedForOnlyFromATrustedProxy(t *testing.T) {
 		if code := attempt(c, i); code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d from client %d behind a trusted proxy = %d, want 401", i+1, i, code)
 		}
+	}
+}
+
+func TestEveryRouteEnforcesItsTokenScope(t *testing.T) {
+	s := startServer(t, nil)
+	admin := s.setUp(t)
+	token := func(scopes ...string) *client {
+		var out struct {
+			Secret string `json:"secret"`
+		}
+		admin.must(http.StatusCreated, http.MethodPost, "/api/v1/tokens", map[string]any{"name": "test", "scopes": scopes}, &out)
+		c := s.client(t)
+		c.bearer = out.Secret
+		return c
+	}
+	all := token("read", "write", "alerts", "admin")
+	without := map[identity.Scope]*client{
+		identity.ScopeRead:  token("write", "alerts", "admin"),
+		identity.ScopeWrite: token("read", "alerts", "admin"),
+		identity.ScopeAdmin: token("read", "write", "alerts"),
+	}
+	params := regexp.MustCompile(`\{[A-Za-z]+\}`)
+	n := 0
+	for path, item := range httpapi.New(http.NewServeMux(), httpapi.Services{}).OpenAPI().Paths {
+		url := params.ReplaceAllString(path, "019b4a6e-0000-7000-8000-0000000000f1")
+		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete} {
+			if op == nil {
+				continue
+			}
+			need := httpapi.RequiredScope(op)
+			if need == "" {
+				continue
+			}
+			n++
+			if reads := op.Method == http.MethodGet; reads && need == identity.ScopeWrite || !reads && need == identity.ScopeRead {
+				t.Errorf("%s %s needs the %s scope", op.Method, path, need)
+			}
+			if session, _ := op.Metadata["session"].(bool); session {
+				if code, body := all.do(op.Method, url, map[string]any{}); code != http.StatusForbidden {
+					t.Errorf("%s %s with an API token = %d %s, want 403: only a session may", op.Method, path, code, body)
+				}
+				continue
+			}
+			if code, body := without[need].do(op.Method, url, map[string]any{}); code != http.StatusForbidden {
+				t.Errorf("%s %s with a token lacking %s = %d %s, want 403", op.Method, path, need, code, body)
+			}
+			if code, body := all.do(op.Method, url, map[string]any{}); code == http.StatusForbidden || code == http.StatusUnauthorized {
+				t.Errorf("%s %s with every scope = %d %s, want it let through", op.Method, path, code, body)
+			}
+		}
+	}
+	if n < 30 {
+		t.Errorf("checked %d operations, want them all", n)
+	}
+}
+
+func TestAnAPITokenIsRefusedAtOnceWhenRevoked(t *testing.T) {
+	s := startServer(t, nil)
+	admin := s.setUp(t)
+	var out struct {
+		Token struct {
+			ID string `json:"id"`
+		} `json:"token"`
+		Secret string `json:"secret"`
+	}
+	admin.must(http.StatusCreated, http.MethodPost, "/api/v1/tokens", map[string]any{"name": "CI", "scopes": []string{"read"}}, &out)
+	c := s.client(t)
+	c.bearer = out.Secret
+	c.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, nil)
+	var listed struct {
+		Items []map[string]any `json:"items"`
+	}
+	admin.must(http.StatusOK, http.MethodGet, "/api/v1/tokens", nil, &listed)
+	if len(listed.Items) != 1 || listed.Items[0]["secret"] != nil || strings.Contains(fmt.Sprint(listed.Items), out.Secret) {
+		t.Errorf("listed tokens = %+v, want one, without its secret", listed.Items)
+	}
+	admin.must(http.StatusNoContent, http.MethodDelete, "/api/v1/tokens/"+out.Token.ID, nil, nil)
+	if code, _ := c.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {
+		t.Errorf("the revoked token = %d, want 401", code)
+	}
+	c.bearer = "wf_" + strings.Repeat("0", 32) + "_nope"
+	if code, _ := c.do(http.MethodGet, "/api/v1/layouts", nil); code != http.StatusUnauthorized {
+		t.Errorf("an unknown token = %d, want 401", code)
 	}
 }
