@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -219,4 +220,51 @@ func options(t *testing.T, dir string, set map[string]any) Options {
 		t.Fatal(err)
 	}
 	return Options{Config: c}
+}
+
+// refusal runs the server with opts on loopback and returns why it would not
+// start, failing if it started.
+func refusal(t *testing.T, opts Options) error {
+	t.Helper()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err = Run(ctx, ln, opts, slog.New(slog.DiscardHandler))
+	if err == nil {
+		t.Fatal("Run started")
+	}
+	return err
+}
+
+func TestRunRefusesASchemaItDoesNotMatch(t *testing.T) {
+	behind := refusal(t, options(t, t.TempDir(), map[string]any{"database.migrate": false}))
+	if !strings.Contains(behind.Error(), "is at migration 0 and this binary needs") {
+		t.Errorf("Run with migrations off on an empty database = %v, want a refusal naming database.migrate", behind)
+	}
+
+	path := filepath.Join(t.TempDir(), "elsewhere.db")
+	s, err := sqlite.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, true)"); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	ahead := refusal(t, options(t, t.TempDir(), map[string]any{"database.sqlite.path": path}))
+	if !strings.Contains(ahead.Error(), "is at migration 9999, newer than this binary's") {
+		t.Errorf("Run on a database a newer binary migrated = %v, want a refusal", ahead)
+	}
 }

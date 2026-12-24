@@ -25,6 +25,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/platform/secret"
 	"github.com/amanuelmr/wickframe/internal/platform/supervise"
+	"github.com/amanuelmr/wickframe/internal/store/postgres"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/webui"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -77,12 +78,12 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
-	store, err := sqlite.Open(ctx, filepath.Join(opts.DataDir, "wickframe.db"))
+	store, closeStore, err := openDatabase(ctx, opts.Config)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, store.Close()) }()
-	if err := store.Migrate(ctx); err != nil {
+	defer func() { err = errors.Join(err, closeStore()) }()
+	if err := migrate(ctx, store, opts.Database.Migrate); err != nil {
 		return err
 	}
 
@@ -126,6 +127,54 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	}
 	// Children stop in reverse: the API first, the persister last.
 	return supervise.New(log, clk, children...).Run(ctx)
+}
+
+// store is what Run needs of a database, which both stores provide.
+type store interface {
+	marketdata.CandleRepository
+	marketdata.InstrumentRepository
+	marketdata.HistoryStore
+	marketdata.GapStore
+	marketdata.SourceRepository
+	workspace.Repository
+	Migrate(ctx context.Context) error
+	SchemaVersions(ctx context.Context) (current, newest int64, err error)
+}
+
+// openDatabase opens the configured database, returning how to close it.
+func openDatabase(ctx context.Context, c config.Config) (store, func() error, error) {
+	if c.Database.Driver == "postgres" {
+		s, err := postgres.Open(ctx, c.Database.Postgres.DSN)
+		if err != nil {
+			return nil, nil, err
+		}
+		return s, func() error { s.Close(); return nil }, nil
+	}
+	s, err := sqlite.Open(ctx, cmp.Or(c.Database.SQLite.Path, filepath.Join(c.DataDir, "wickframe.db")))
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, s.Close, nil
+}
+
+// migrate applies pending migrations unless told not to, then refuses a
+// schema other than the binary's.
+func migrate(ctx context.Context, s store, apply bool) error {
+	if apply {
+		if err := s.Migrate(ctx); err != nil {
+			return err
+		}
+	}
+	current, newest, err := s.SchemaVersions(ctx)
+	switch {
+	case err != nil:
+		return err
+	case current > newest:
+		return fmt.Errorf("the database schema is at migration %d, newer than this binary's %d: a newer Wickframe migrated it, so run that version or a later one", current, newest)
+	case current < newest:
+		return fmt.Errorf("the database schema is at migration %d and this binary needs %d: set database.migrate to true to migrate it, or run the Wickframe that matches it", current, newest)
+	}
+	return nil
 }
 
 // publisher validates the updates of streamed series, which carry their

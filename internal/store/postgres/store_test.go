@@ -114,6 +114,16 @@ func TestContract(t *testing.T) {
 	t.Run("sources", func(t *testing.T) {
 		storetest.TestSources(t, func(t *testing.T) marketdata.SourceRepository { return newStore(t) })
 	})
+	t.Run("schema", func(t *testing.T) {
+		storetest.TestSchema(t, func(t *testing.T) storetest.Schema {
+			s, err := postgres.Open(t.Context(), newDatabase(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			return s
+		})
+	})
 	t.Run("migration puts drawings saved before layouts in one", func(t *testing.T) {
 		dsn := newDatabase(t)
 		db, err := sql.Open("pgx", dsn)
