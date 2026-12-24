@@ -73,6 +73,16 @@ status block to say that M1 (v0.1.0) is released and M2 is in progress,
 keeping "pre-alpha" and "not ready for production use", and remove "There is no
 release yet" from its install section.
 
+### 2.1 Known issue: the v0.1.0-rc.1 image
+
+The first v0.1.0 run released v0.1.0-rc.1 again, before `GORELEASER_CURRENT_TAG`
+was set. It overwrote `ghcr.io/amanuelmr/wickframe:0.1.0-rc.1` with
+`sha256:3e5447f6ad28e7be7df70007bb3c55b6c457ec7144ec529afe806c0b39bc4c9a`,
+which has no provenance and is signed for the v0.1.0 tag, so verifying the rc
+fails on its image. The validated rc image, signed and attested, is
+`sha256:d945657f1a064c0a704b396bfc763d33c01038bbaa88d7f5be23a3fb2234ad30`: pull
+it by digest. The rc's archives, checksums and signature are untouched.
+
 ## 3. Patch and security releases
 
 * Bug-fix patches are cut from `main`. If `main` has moved on with unreleased
