@@ -54,8 +54,10 @@ the secret key above. The session cookie is `Secure`, so a browser keeps it only
 over https or on a loopback address such as `127.0.0.1`: publish the port on the
 host's loopback, as above, and to reach Wickframe from elsewhere, put a reverse
 proxy that terminates TLS in front and set `WICKFRAME_SERVER_PUBLIC_URL` to its URL
-([deployment §4.1](../architecture/13-deployment.md#41-reverse-proxy)). Back up the
-`wickframe-data` volume and the key.
+([deployment §4.1](../architecture/13-deployment.md#41-reverse-proxy)), and set
+`WICKFRAME_SERVER_TRUSTED_PROXIES` to the proxy's address as a CIDR, such as
+`172.16.0.0/12` for Docker's networks, so each client has its own sign-in limit.
+Back up the `wickframe-data` volume and the key.
 
 ## Docker Compose
 

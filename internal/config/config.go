@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -37,6 +38,9 @@ type Config struct {
 type Server struct {
 	Listen    string `koanf:"listen"`
 	PublicURL string `koanf:"publicURL"`
+	// TrustedProxies are the CIDRs of the reverse proxies whose
+	// X-Forwarded-For names the client.
+	TrustedProxies []string `koanf:"trustedProxies"`
 	// ShutdownDelay is how long /readyz answers 503 on shutdown before the
 	// listener closes, so a load balancer stops sending requests first.
 	ShutdownDelay string `koanf:"shutdownDelay"`
@@ -108,6 +112,7 @@ var keys = []key{
 	{name: "mode", def: ModePersonal, doc: "`personal` or `server`; server mode requires a secret key."},
 	{name: "server.listen", def: "127.0.0.1:7317", flag: "addr", doc: "The address to listen on; a loopback address in personal mode, which has no sign-in."},
 	{name: "server.publicURL", def: "", flag: "public-url", doc: "The URL browsers use, such as behind a reverse proxy; the only `Host` answered and `Origin` allowed."},
+	{name: "server.trustedProxies", def: []string{}, doc: "The CIDRs of reverse proxies, comma-separated, such as `172.16.0.0/12`: a request from one is from the client its `X-Forwarded-For` names, so each client has its own sign-in limit."},
 	{name: "server.shutdownDelay", def: "0s", doc: "Up to `15s`: on SIGTERM, `/readyz` answers 503 this long before the listener closes, so a load balancer stops first."},
 	{name: "server.admin.listen", def: "", doc: "A second address, such as `127.0.0.1:7318`, that then serves `/metrics` instead of the main listener."},
 	{name: "dataDir", def: "", flag: "data-dir", doc: "The data directory; by default `$XDG_DATA_HOME/wickframe`, `~/Library/Application Support/Wickframe` or `%LocalAppData%\\Wickframe`."},
@@ -384,6 +389,11 @@ func (c Config) validate(o Origins) error {
 	if u := c.Server.PublicURL; u != "" {
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
 			errs = append(errs, bad("server.publicURL", u, "want an http or https URL"))
+		}
+	}
+	for _, p := range c.Server.TrustedProxies {
+		if _, err := netip.ParsePrefix(p); err != nil {
+			errs = append(errs, bad("server.trustedProxies", p, "want a CIDR, such as 10.0.0.0/8 or ::1/128"))
 		}
 	}
 	if d, err := time.ParseDuration(c.Server.ShutdownDelay); err != nil || d < 0 || d > MaxShutdownDelay {

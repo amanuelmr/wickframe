@@ -7,7 +7,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,7 +86,7 @@ func (s Services) authorize(api huma.API) func(huma.Context, func(huma.Context))
 			return
 		}
 		ctx = huma.WithValue(ctx, principalKey{}, u)
-		next(huma.WithValue(ctx, clientKey{}, clientAddr(r)))
+		next(huma.WithValue(ctx, clientKey{}, clientAddr(r, s.TrustedProxies)))
 	}
 }
 
@@ -123,12 +125,42 @@ func (s Services) RequireUser(next http.Handler) http.Handler {
 	})
 }
 
-func clientAddr(r *http.Request) string {
+// clientAddr returns the address of the client that made r. Only a request
+// from a trusted proxy is from the client its X-Forwarded-For names: the
+// rightmost entry that is not itself a trusted proxy, as each proxy appends
+// the address it was reached from, and a client can write any entries to the
+// left of those.
+func clientAddr(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !inAny(trusted, addr) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		addr = hop
+		if !inAny(trusted, hop) {
+			break
+		}
+	}
+	return addr.String()
+}
+
+func inAny(prefixes []netip.Prefix, addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, p := range prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // limiter counts attempts per key in fixed windows.

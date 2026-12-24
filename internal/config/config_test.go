@@ -5,6 +5,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ func TestEnvNamesSplitEachWordOfAKey(t *testing.T) {
 		"server.listen":            "WICKFRAME_SERVER_LISTEN",
 		"server.publicURL":         "WICKFRAME_SERVER_PUBLIC_URL",
 		"server.admin.listen":      "WICKFRAME_SERVER_ADMIN_LISTEN",
+		"server.trustedProxies":    "WICKFRAME_SERVER_TRUSTED_PROXIES",
 		"server.shutdownDelay":     "WICKFRAME_SERVER_SHUTDOWN_DELAY",
 		"dataDir":                  "WICKFRAME_DATA_DIR",
 		"database.driver":          "WICKFRAME_DATABASE_DRIVER",
@@ -57,6 +59,8 @@ func valueFor(key string) string {
 		return "false"
 	case "auth.session.idleTimeout", "auth.session.lifetime":
 		return "720h"
+	case "server.trustedProxies":
+		return "10.0.0.0/8,::1/128"
 	case "server.shutdownDelay":
 		return "5s"
 	case "log.level":
@@ -227,5 +231,18 @@ func TestTheConfigurationReferenceInTheDocsIsUpToDate(t *testing.T) {
 	}
 	if diff := cmp.Diff(config.Reference(), string(got)); diff != "" {
 		t.Errorf("docs/guide/configuration.md is not config.Reference(); run make generate (-want +got):\n%s", diff)
+	}
+}
+
+func TestTrustedProxiesAreCIDRs(t *testing.T) {
+	c, _, err := config.Load("", []string{"WICKFRAME_SERVER_TRUSTED_PROXIES=10.0.0.0/8,::1/128"}, nil)
+	if err != nil || !slices.Equal(c.Server.TrustedProxies, []string{"10.0.0.0/8", "::1/128"}) {
+		t.Errorf("trusted proxies = %q, %v", c.Server.TrustedProxies, err)
+	}
+	if c, _, _ := config.Load("", nil, nil); len(c.Server.TrustedProxies) != 0 {
+		t.Errorf("default trusted proxies = %q, want none", c.Server.TrustedProxies)
+	}
+	if _, _, err := config.Load("", []string{"WICKFRAME_SERVER_TRUSTED_PROXIES=10.0.0.1"}, nil); err == nil || !strings.Contains(err.Error(), "want a CIDR") {
+		t.Errorf("a bare address = %v, want a CIDR error", err)
 	}
 }

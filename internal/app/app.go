@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -171,6 +172,9 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
 		Identity: ids, Clock: clk, Log: log,
+	}
+	for _, p := range opts.Server.TrustedProxies {
+		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
 	}
 	if opts.Mode == config.ModeServer {
 		if services.Sessions, err = newSessions(sessionStore, opts.Auth, log); err != nil {
