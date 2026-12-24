@@ -137,12 +137,13 @@ func TestSourceServiceKeepsTheSecretsAnUpdateLeavesOut(t *testing.T) {
 	if strings.Contains(src.Credentials, "abcdefgh") || strings.Contains(string(src.Settings), "abcdefgh") {
 		t.Errorf("the API key is stored in plain text: %q %s", src.Credentials, src.Settings)
 	}
+	sealed := src.Credentials
 	in.Slug, in.Name, in.Secrets, in.Settings = src.Slug, "Renamed", nil, map[string]string{"region": "eu"}
 	if src, err = s.Update(t.Context(), src.ID, 1, in); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Hints(src); !cmp.Equal(got, map[string]string{"apiKey": "5678"}) {
-		t.Errorf("hints after an update without secrets = %v, want the key kept", got)
+	if got := s.Hints(src); !cmp.Equal(got, map[string]string{"apiKey": "5678"}) || src.Credentials != sealed {
+		t.Errorf("hints after an update without secrets = %v, sealed again: %v; want the key kept as sealed", got, src.Credentials != sealed)
 	}
 	in.Secrets = map[string]string{"apiKey": ""}
 	if _, err := s.Update(t.Context(), src.ID, 2, in); !errors.Is(err, marketdata.ErrInvalidSource) {
