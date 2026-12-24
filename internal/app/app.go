@@ -34,7 +34,9 @@ import (
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
-const shutdownTimeout = 30 * time.Second
+// NFR-REL-04 allows 30 s to shut down: requests drain for up to drainTimeout,
+// then the components, the persister last, have stopTimeout of their own.
+var drainTimeout, stopTimeout = 25 * time.Second, 5 * time.Second
 
 // Options configure Run.
 type Options struct {
@@ -120,7 +122,13 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, closeStore()) }()
+	componentsRunning := false
+	defer func() {
+		// Closing it under a running persister would lose what it holds.
+		if !componentsRunning {
+			err = errors.Join(err, closeStore())
+		}
+	}()
 	if err := migrate(ctx, store, opts.Database.Migrate); err != nil {
 		return err
 	}
@@ -183,18 +191,21 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	// NFR-REL-04: unready, drain requests and close WebSockets (1001, as ctx
 	// ended), then stop the components in reverse, the persister last.
 	h.stopping()
-	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
+	if err := srv.Shutdown(dctx); err != nil {
 		log.Error("not every request ended before the shutdown timeout", logx.KeyErr, err)
 	}
 	gateway.Wait()
 	stopComponents()
+	timer := time.NewTimer(stopTimeout)
+	defer timer.Stop()
 	select {
 	case <-stopped:
 		return nil
-	case <-sctx.Done():
-		return fmt.Errorf("the components did not stop within %s", shutdownTimeout)
+	case <-timer.C:
+		componentsRunning = true
+		return fmt.Errorf("the components did not stop within %s", stopTimeout)
 	}
 }
 
