@@ -11,14 +11,15 @@
 
 Types are logical: `uuid` = UUIDv7 (SQLite `BLOB(16)`, PostgreSQL `uuid`); `ms` =
 `BIGINT` Unix milliseconds UTC; `json` = SQLite `TEXT`, PostgreSQL `jsonb`;
-`enc` = encrypted blob (`BLOB` / `bytea`, see [security](11-security.md#5-secrets-at-rest)).
+`enc` = a sealed secret, `TEXT` in the form `v1:<keyID>:<nonce>:<ciphertext>` (see [security](11-security.md#5-secrets-at-rest)).
 
 ### 1.1 Market data (module: marketdata)
 
 | Table | Columns | Keys and indexes |
 |---|---|---|
-| `data_sources` | `id uuid`, `connector text`, `name text`, `settings json`, `credentials enc NULL`, `enabled bool`, `created_at ms`, `updated_at ms` | PK `id` |
-| `instruments` | `id int`, `source text` (the source's slug, the part of an instrument key before `:`; becomes a reference to `data_sources` when that table exists), `symbol text`, `display text`, `kind text`, `base text`, `quote text`, `tick_size double`, `lot_size double`, `session text`, `timezone text`, `status text`, `meta json`, `updated_at ms` | PK `id`; UNIQUE `(source, symbol)`; index on `display` for search |
+| `data_sources` | `id uuid`, `connector text`, `name text`, `slug text`, `settings json`, `credentials enc NULL` (the connector's secret settings, sealed for the row; 11 §5), `enabled bool`, `version int` (optimistic concurrency), `created_at ms`, `updated_at ms` | PK `id`; UNIQUE `slug` |
+| `source_slugs` | `slug text`, `connector text`: every slug a source has had, kept after the source is deleted | PK `slug` |
+| `instruments` | `id int`, `source text` (the source's slug, the part of an instrument key before `:`; not a reference to `data_sources`, as a deleted source's instruments, candles and keys stay), `symbol text`, `display text`, `kind text`, `base text`, `quote text`, `tick_size double`, `lot_size double`, `session text`, `timezone text`, `status text`, `meta json`, `updated_at ms` | PK `id`; UNIQUE `(source, symbol)`; index on `display` for search |
 | `candles` | `instrument_id int`, `tf smallint`, `t ms`, `o`, `h`, `l`, `c`, `v double`, `qv double NULL`, `n int NULL`, `rev smallint`, `derived bool` | **PK `(instrument_id, tf, t)`**; SQLite `WITHOUT ROWID` |
 | `candle_coverage` | `instrument_id`, `tf`, `from_t ms`, `to_t ms` | PK `(instrument_id, tf, from_t)`; non-overlapping ranges known complete |
 | `candle_gaps` | `id uuid`, `instrument_id`, `tf`, `from_t`, `to_t`, `reason text`, `status text`, `updated_at ms` | index `(instrument_id, tf, status)` |
