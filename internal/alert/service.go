@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package alert
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+)
+
+// Event is one firing (03 §4).
+type Event struct {
+	ID      id.ID
+	Alert   id.ID
+	BarT    int64 // the bar it fired on, Unix ms UTC
+	FiredAt int64 // Unix ms UTC
+	Values  Values
+	Late    bool // on a bar recovered after an outage or a restart (A5)
+}
+
+// Owned is an alert with its owner and its evaluation state, as the engine
+// loads it; a new alert's state is the zero State.
+type Owned struct {
+	Owner id.ID
+	Alert
+	State State
+}
+
+// Commit is what one update of a series changed, written in one transaction
+// (07-alerts §2.2, §3).
+type Commit struct {
+	States  map[id.ID]State
+	Events  []Event
+	Disable []id.ID // once alerts that fired, and alerts that expired
+	At      int64   // Unix ms UTC
+}
+
+// Repository stores alerts, their state and their events.
+type Repository interface {
+	// Alerts returns up to limit of an owner's alerts older than before,
+	// or the newest when before is zero, newest first.
+	Alerts(ctx context.Context, owner, before id.ID, limit int) ([]Alert, error)
+	// Alert returns one, or ErrNotFound.
+	Alert(ctx context.Context, owner, alert id.ID) (Alert, error)
+	// CreateAlert stores a new alert.
+	CreateAlert(ctx context.Context, owner id.ID, a Alert) error
+	// UpdateAlert stores a if expected is its stored version, clearing its
+	// state when reset. It returns ErrNotFound or ErrVersionMismatch.
+	UpdateAlert(ctx context.Context, owner id.ID, a Alert, expected int32, reset bool) error
+	// DeleteAlert deletes an alert, its state and its events, or returns
+	// ErrNotFound.
+	DeleteAlert(ctx context.Context, owner, alert id.ID) error
+	// Events returns up to limit of an owner's alert's events older than
+	// before, or the newest when before is zero, newest first, or ErrNotFound.
+	Events(ctx context.Context, owner, alert, before id.ID, limit int) ([]Event, error)
+
+	// Enabled returns every enabled alert, with its owner and state.
+	Enabled(ctx context.Context) ([]Owned, error)
+	// OwnedAlert returns an alert with its owner and state, or ErrNotFound.
+	OwnedAlert(ctx context.Context, alert id.ID) (Owned, error)
+	// Commit writes c in one transaction: the states, each event with an
+	// outbox row, and the alerts disabled.
+	Commit(ctx context.Context, c Commit) error
+}
+
+// Service implements the alert use cases. Alerts are their owner's: another
+// user's are ErrNotFound.
+type Service struct {
+	repo    Repository
+	clock   clock.Clock
+	changed func(id.ID) // tells the engine an alert changed
+}
+
+// NewService returns a Service that calls changed with each alert created,
+// changed or deleted.
+func NewService(repo Repository, clk clock.Clock, changed func(id.ID)) *Service {
+	return &Service{repo: repo, clock: clk, changed: changed}
+}
+
+// Alerts returns a page of an owner's alerts, newest first.
+func (s *Service) Alerts(ctx context.Context, owner, before id.ID, limit int) ([]Alert, error) {
+	as, err := s.repo.Alerts(ctx, owner, before, limit)
+	if err != nil {
+		return nil, fmt.Errorf("alerts: %w", err)
+	}
+	return as, nil
+}
+
+// Alert returns one of an owner's alerts.
+func (s *Service) Alert(ctx context.Context, owner, alert id.ID) (Alert, error) {
+	a, err := s.repo.Alert(ctx, owner, alert)
+	if err != nil {
+		return Alert{}, fmt.Errorf("alert: %w", err)
+	}
+	return a, nil
+}
+
+// Create stores a new, enabled alert.
+func (s *Service) Create(ctx context.Context, owner id.ID, a Alert) (Alert, error) {
+	now := s.clock.Now()
+	if err := validate(&a, now); err != nil {
+		return Alert{}, err
+	}
+	a.ID, a.Enabled, a.Version, a.CreatedAt, a.UpdatedAt = id.New(now), true, 1, now.UnixMilli(), now.UnixMilli()
+	if err := s.repo.CreateAlert(ctx, owner, a); err != nil {
+		return Alert{}, fmt.Errorf("create alert: %w", err)
+	}
+	s.changed(a.ID)
+	return a, nil
+}
+
+// Update replaces an alert's settings with a's, if expected is its stored
+// version. Changing what it evaluates starts its evaluation over.
+func (s *Service) Update(ctx context.Context, owner, alert id.ID, expected int32, a Alert) (Alert, error) {
+	cur, err := s.Alert(ctx, owner, alert)
+	if err != nil {
+		return Alert{}, err
+	}
+	if cur.Version != expected {
+		return Alert{}, ErrVersionMismatch
+	}
+	now := s.clock.Now()
+	if err := validate(&a, now); err != nil {
+		return Alert{}, err
+	}
+	a.ID, a.Enabled, a.CreatedAt = cur.ID, cur.Enabled, cur.CreatedAt
+	reset := a.Instrument != cur.Instrument || a.TF != cur.TF || a.Policy != cur.Policy || !sameCondition(a.Condition, cur.Condition)
+	return s.store(ctx, owner, a, expected, reset)
+}
+
+// SetEnabled pauses or resumes an alert. Resuming starts its evaluation over,
+// so a value from before the pause cannot make a crossing.
+func (s *Service) SetEnabled(ctx context.Context, owner, alert id.ID, enabled bool) (Alert, error) {
+	a, err := s.Alert(ctx, owner, alert)
+	if err != nil || a.Enabled == enabled {
+		return a, err
+	}
+	if enabled && a.ExpiresAt != 0 && a.ExpiresAt <= s.clock.Now().UnixMilli() {
+		return Alert{}, &ValidationError{Field: "body.expiresAt", Message: "has passed; change it to resume the alert"}
+	}
+	a.Enabled = enabled
+	return s.store(ctx, owner, a, a.Version, enabled)
+}
+
+func (s *Service) store(ctx context.Context, owner id.ID, a Alert, expected int32, reset bool) (Alert, error) {
+	a.Version, a.UpdatedAt = expected+1, s.clock.Now().UnixMilli()
+	if err := s.repo.UpdateAlert(ctx, owner, a, expected, reset); err != nil {
+		return Alert{}, fmt.Errorf("update alert: %w", err)
+	}
+	s.changed(a.ID)
+	return a, nil
+}
+
+// Delete deletes one of an owner's alerts with its history.
+func (s *Service) Delete(ctx context.Context, owner, alert id.ID) error {
+	if err := s.repo.DeleteAlert(ctx, owner, alert); err != nil {
+		return fmt.Errorf("delete alert: %w", err)
+	}
+	s.changed(alert)
+	return nil
+}
+
+// Events returns a page of one of an owner's alert's firings, newest first.
+func (s *Service) Events(ctx context.Context, owner, alert, before id.ID, limit int) ([]Event, error) {
+	es, err := s.repo.Events(ctx, owner, alert, before, limit)
+	if err != nil {
+		return nil, fmt.Errorf("alert events: %w", err)
+	}
+	return es, nil
+}
+
+// sameCondition compares conditions by their stored form, in which maps are
+// sorted.
+func sameCondition(a, b Condition) bool {
+	ja, errA := json.Marshal(a)
+	jb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(ja, jb)
+}
+
+// Expired reports whether a has expired at now.
+func (a Alert) Expired(now time.Time) bool { return a.ExpiresAt != 0 && a.ExpiresAt <= now.UnixMilli() }
+
+// AppKey is the idempotency key of an event's notification in the app itself;
+// a channel's is event:channel (07-alerts §3).
+func AppKey(event id.ID) string { return event.String() + ":app" }

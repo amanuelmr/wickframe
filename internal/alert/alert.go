@@ -160,6 +160,9 @@ func validCondition(c *Condition) error {
 		return need(c.Upper, "upper")
 	case MovesUp, MovesDown:
 		c.B, c.Upper = nil, nil
+		if c.A.Kind != Price {
+			return &ValidationError{Field: "body.condition.a.kind", Message: "a move is of the price"}
+		}
 		if !(c.Percent > 0) || math.IsInf(c.Percent, 0) {
 			return &ValidationError{Field: "body.condition.percent", Message: "must be more than 0"}
 		}

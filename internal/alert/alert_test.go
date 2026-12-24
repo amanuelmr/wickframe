@@ -70,6 +70,7 @@ func TestInvalidAlertsNameTheField(t *testing.T) {
 			a.Condition = Condition{Op: MovesUp, A: Operand{Kind: Price}, Percent: 1, Bars: MaxBars + 1}
 		}},
 		{"body.condition.a.kind", func(a *Alert) { a.Condition.A.Kind = "volume" }},
+		{"body.condition.a.kind", func(a *Alert) { a.Condition = Condition{Op: MovesUp, A: a.Condition.A, Percent: 1, Bars: 3} }},
 		{"body.condition.a.indicator", func(a *Alert) { a.Condition.A.Indicator = "nope" }},
 		{"body.condition.a.params", func(a *Alert) { a.Condition.A.Params = map[string]any{"length": -1} }},
 		{"body.condition.a.output", func(a *Alert) { a.Condition.A.Output = "macd" }},

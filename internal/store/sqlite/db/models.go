@@ -8,6 +8,37 @@ import (
 	"database/sql"
 )
 
+type Alert struct {
+	ID            []byte
+	OwnerID       []byte
+	Name          string
+	InstrumentKey string
+	Tf            int64
+	Condition     string
+	Policy        string
+	RearmMs       int64
+	ExpiresAt     int64
+	Enabled       int64
+	Version       int64
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+type AlertEvent struct {
+	ID      []byte
+	AlertID []byte
+	BarT    int64
+	FiredAt int64
+	Vals    string
+	Late    int64
+}
+
+type AlertState struct {
+	AlertID   []byte
+	State     string
+	UpdatedAt int64
+}
+
 type ApiToken struct {
 	ID         []byte
 	UserID     []byte
@@ -122,6 +153,19 @@ type Layout struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+type NotificationOutbox struct {
+	ID             []byte
+	EventID        []byte
+	ChannelID      []byte
+	IdempotencyKey string
+	Status         string
+	Attempts       int64
+	NextAttemptAt  int64
+	LastError      sql.NullString
+	CreatedAt      int64
+	UpdatedAt      int64
 }
 
 type PasswordCredential struct {
