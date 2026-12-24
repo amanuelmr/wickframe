@@ -187,6 +187,11 @@ def adx(p, bars, t=None):
     }
 
 
+def sar(p, bars, t=None):
+    _, h, l, _, _ = bars
+    return {"sar": talib.SAR(h, l, acceleration=p["acceleration"], maximum=p["maximum"])}
+
+
 # Each indicator's cases: its function and the params of each case, as the
 # indicator's descriptor names them.
 CASES = {
@@ -274,6 +279,11 @@ CASES = {
         {"length": 2},
         {"length": 14},
         {"length": 100},
+    ]),
+    "sar": (sar, [
+        {"acceleration": 0.02, "maximum": 0.2},
+        {"acceleration": 0.01, "maximum": 0.1},
+        {"acceleration": 0.3, "maximum": 0.2},
     ]),
 }
 

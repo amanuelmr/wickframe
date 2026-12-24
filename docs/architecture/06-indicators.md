@@ -92,6 +92,8 @@ a range gives the range the same values as one from the first bar, within the
 reference tolerance (§6), which a test checks for every built-in on every
 dataset. Each formula page states the indicator's rule.
 
+Parabolic SAR has no closed-form settle period; its formula page states the measured bound.
+
 ## 3. Built-in indicator set (M1)
 
 | Group | Indicators | Primary reference |

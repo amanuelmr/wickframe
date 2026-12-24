@@ -43,6 +43,7 @@ func builtins() *Registry {
 	r.register(cciDescriptor, newCCI)
 	r.register(willrDescriptor, newWillR)
 	r.register(adxDescriptor, newADX)
+	r.register(sarDescriptor, newSAR)
 	return r
 }
 
