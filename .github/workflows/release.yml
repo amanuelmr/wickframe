@@ -67,6 +67,9 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # With an rc and its final tag on one commit, GoReleaser would pick
+          # either; release the one that started this run.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
       - name: Subjects for the attestations
         id: subjects
         env:
