@@ -2,6 +2,7 @@
 
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { AccountLinks } from '../features/auth';
 import { Logo } from '../ui/Logo';
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -11,10 +12,11 @@ export function Shell({ children }: { children: ReactNode }) {
         <h1>
           <Logo className="h-5 w-auto" />
         </h1>
-        <nav aria-label="Settings">
+        <nav aria-label="Settings" className="flex items-center gap-3">
           <Link to="/settings/sources" className="text-sm underline">
             Data sources
           </Link>
+          <AccountLinks />
         </nav>
       </header>
       <main className="p-4">{children}</main>

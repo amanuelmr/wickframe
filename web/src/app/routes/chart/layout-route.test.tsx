@@ -45,6 +45,7 @@ function open(path: string) {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       let body: unknown = { items: [] };
+      if (url === '/api/v1/session') body = { mode: 'personal', setupRequired: false };
       if (url.startsWith('/api/v1/layouts'))
         body = url.includes('/layouts/') ? stored : { items: [stored] };
       if (init?.method === 'PATCH') {
