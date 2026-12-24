@@ -423,3 +423,37 @@ func TestTheComponentsStopAfterARequestOutlastsTheDrain(t *testing.T) {
 		t.Fatal("Run did not return within 10 s")
 	}
 }
+
+func TestReadyzAnswers503ForTheShutdownDelayBeforeTheListenerCloses(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, ln, options(t, t.TempDir(), map[string]any{"server.shutdownDelay": "1s"}), slog.New(slog.DiscardHandler))
+	}()
+	waitReady(t, addr)
+	http.DefaultClient.CloseIdleConnections()
+	start := time.Now()
+	cancel()
+	time.Sleep(100 * time.Millisecond)
+	// A new connection during the delay is still accepted, and told to go.
+	if code := get(t, "http://"+addr+"/readyz"); code != http.StatusServiceUnavailable {
+		t.Errorf("GET /readyz during the shutdown delay = %d, want 503", code)
+	}
+	http.DefaultClient.CloseIdleConnections()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run = %v, want nil", err)
+		}
+		if took := time.Since(start); took < time.Second {
+			t.Errorf("Run returned %s after shutdown began, want after the 1s delay", took)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return within 10 s")
+	}
+}

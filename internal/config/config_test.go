@@ -19,6 +19,8 @@ func TestEnvNamesSplitEachWordOfAKey(t *testing.T) {
 		"server.listen":          "WICKFRAME_SERVER_LISTEN",
 		"server.publicURL":       "WICKFRAME_SERVER_PUBLIC_URL",
 		"server.admin.listen":    "WICKFRAME_SERVER_ADMIN_LISTEN",
+		"server.allowRemote":     "WICKFRAME_SERVER_ALLOW_REMOTE",
+		"server.shutdownDelay":   "WICKFRAME_SERVER_SHUTDOWN_DELAY",
 		"dataDir":                "WICKFRAME_DATA_DIR",
 		"database.driver":        "WICKFRAME_DATABASE_DRIVER",
 		"database.migrate":       "WICKFRAME_DATABASE_MIGRATE",
@@ -50,8 +52,10 @@ func valueFor(key string) string {
 		return "https://charts.example.com"
 	case "database.driver":
 		return "sqlite"
-	case "database.migrate":
+	case "database.migrate", "server.allowRemote":
 		return "false"
+	case "server.shutdownDelay":
+		return "5s"
 	case "log.level":
 		return "debug"
 	case "log.format":
@@ -155,5 +159,32 @@ func TestAnEmptyListOfSourcesIsAccepted(t *testing.T) {
 	c, _, err := config.Load(writeFile(t, "sources: []\n"), nil, nil)
 	if err != nil || c.Sources == nil || len(c.Sources) != 0 {
 		t.Errorf("Load with sources: [] = %q, %v; want an empty list", c.Sources, err)
+	}
+}
+
+func TestAllowRemoteLiftsTheLoopbackRuleForTheMainListenerOnly(t *testing.T) {
+	c, _, err := config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_LISTEN=0.0.0.0:7317"}, nil)
+	if err != nil || !c.Server.AllowRemote || c.Server.Listen != "0.0.0.0:7317" {
+		t.Errorf("allowRemote with 0.0.0.0:7317 = %+v, %v; want accepted", c.Server, err)
+	}
+	_, _, err = config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_ADMIN_LISTEN=0.0.0.0:7318"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "server.admin.listen") {
+		t.Errorf("allowRemote with admin on 0.0.0.0 = %v, want server.admin.listen refused", err)
+	}
+	_, _, err = config.Load("", []string{"WICKFRAME_SERVER_ALLOW_REMOTE=true", "WICKFRAME_SERVER_LISTEN=7317"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "want a host:port") {
+		t.Errorf("allowRemote with listen 7317 = %v, want a host:port", err)
+	}
+}
+
+func TestShutdownDelayIsADurationOfAtMostFifteenSeconds(t *testing.T) {
+	for v, ok := range map[string]bool{"0s": true, "5s": true, "15s": true, "16s": false, "-1s": false, "5": false} {
+		c, _, err := config.Load("", []string{"WICKFRAME_SERVER_SHUTDOWN_DELAY=" + v}, nil)
+		if (err == nil) != ok {
+			t.Errorf("shutdownDelay %s: %v, want accepted: %v", v, err, ok)
+		}
+		if ok && c.ShutdownDelayDuration().String() != map[string]string{"0s": "0s", "5s": "5s", "15s": "15s"}[v] {
+			t.Errorf("shutdownDelay %s = %s", v, c.ShutdownDelayDuration())
+		}
 	}
 }
