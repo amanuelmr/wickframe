@@ -58,7 +58,7 @@ flowchart LR
 | `once` | every update | first time the condition is true | never (the alert disables itself) |
 | `once_per_bar` | every update (forming and closed) | first true within a bar | at the next bar |
 | `once_per_bar_close` | closed bars only | when true at bar close | each closed bar |
-| `every_time` | every update | each time it becomes true (edge-triggered) | after `rearm_interval` (minimum 10 s) and the condition going false |
+| `every_time` | every update | each time it becomes true (edge-triggered) | after `rearm_interval` (minimum 10 s; of bar time on late bars, evaluated in one go) and the condition going false |
 
 Crossing semantics are defined in the
 [domain model](03-domain-model.md#4-alert-concepts).
@@ -72,8 +72,14 @@ the last firing, the last firing's time, and the bar it fired on. A change to wh
 an alert evaluates (instrument, timeframe, condition, policy), and resuming it,
 start its state over.
 
-* State updates and firings are written **in the same transaction**. After a
-  crash, the engine reloads state and continues. Events at or before `last_eval_t`
+* State updates and firings are written **in the same transaction**, and only
+  for an alert that is still enabled and at the **generation** evaluated: the
+  generation counts the times its evaluation started over (a change to what it
+  evaluates, or a resume). What a commit holds for an alert since paused,
+  deleted or started over is left out, and the rest committed. A change that
+  keeps the generation, such as a rename, keeps the worker's state, which may be
+  newer than the stored one; a series' new worker waits for its previous one to
+  stop. After a crash, the engine reloads state and continues. Events at or before `last_eval_t`
   and `last_eval_rev` are ignored, which makes processing **idempotent** (A2).
 * Forming-bar intermediate state is checkpointed at most every 5 s, or on firing.
   Crash recovery may re-evaluate a few forming ticks, which cannot double-fire
@@ -83,11 +89,21 @@ start its state over.
 
 * When a series' stream comes back after an outage with bars missing (its first
   closed bar is `resumed` and later than the bar after the last one evaluated),
-  the worker holds that bar and what follows until the gap notice says the gap
-  is backfilled or unrecoverable, or for at most 2 min. It then evaluates the
-  stored bars of the gap, in order, as `late`, then the held updates.
+  the worker holds that bar and what follows until that gap's notice (the one
+  ending at the held bar) says it is backfilled or unrecoverable, or for at most
+  2 min. It then evaluates the stored bars of the gap, in order, as `late`, then
+  the held updates.
+* If the hold ends without the notice, the worker keeps the alerts' states and
+  closes from before the gap. When the notice comes, it evaluates the gap's bars
+  from those states, in order, as `late`, storing only their firings, and none
+  for a bar already stored and evaluated when the hold ended; a `once` alert
+  that has fired since is skipped. A server restart before the notice
+  loses that, and backfilled bars before the last evaluated bar that no kept
+  state covers are logged as not evaluated (A6).
 * After a restart, each worker first evaluates the stored closed bars since its
-  alerts' last evaluated bar (up to 1,000), as `late`.
+  alerts' last evaluated bar, as `late`, reading them 1,000 at a time.
+* A forming tick for which an indicator has no value (its series has closed
+  that bar already) changes no state.
 * Forming ticks that arrive after a reconnect but before the source's first
   closed bar are evaluated live, before the gap's bars: the stream marks a series
   resumed only on a closed bar. They are real prices, and no bar can fire twice.
