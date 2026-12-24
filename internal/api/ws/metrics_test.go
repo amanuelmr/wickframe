@@ -64,6 +64,9 @@ func TestTheGatewayCountsClientsSubscriptionsMessagesAndDisconnects(t *testing.T
 	left := dial(t, url, Protocol)
 	_ = left.Close(websocket.StatusNormalClosure, "")
 	eventually(t, reg, `wickframe_ws_disconnects_total{code="1000"} 1`, "wickframe_ws_clients 1")
+	gone := dial(t, url, Protocol)
+	_ = gone.CloseNow()
+	eventually(t, reg, `wickframe_ws_disconnects_total{code="1006"} 1`, "wickframe_ws_clients 1")
 
 	broken := dial(t, url, Protocol)
 	write(t, broken, `{"type":"subscribe","sub":"c1","channel":"candles","instrument":"fake:BROKEN","tf":"1m"}`)
@@ -72,9 +75,14 @@ func TestTheGatewayCountsClientsSubscriptionsMessagesAndDisconnects(t *testing.T
 
 	write(t, c, `{"type":"subscribe","sub":"c2","channel":"candles","instrument":"fake:DEMO","tf":"1m"}`)
 	expect(t, c, `{"type":"subscribed","sub":"c2","seq":0,"lastClosedT":120000}`)
+	// Dropped without echoing the server's close, so its read ends with no
+	// close code, as one that loses the race with the shutdown's close does.
+	dropped := dial(t, url, Protocol)
+	eventually(t, reg, "wickframe_ws_clients 2")
 	stop()
+	_ = dropped.CloseNow()
 	for err := error(nil); err == nil; {
 		_, _, err = c.Read(t.Context())
 	}
-	eventually(t, reg, `wickframe_ws_disconnects_total{code="1001"} 1`, "wickframe_ws_clients 0", "wickframe_ws_subscriptions 0")
+	eventually(t, reg, `wickframe_ws_disconnects_total{code="1001"} 2`, "wickframe_ws_clients 0", "wickframe_ws_subscriptions 0")
 }
