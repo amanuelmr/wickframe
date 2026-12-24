@@ -176,11 +176,20 @@ export function LiveChart({
         key: spec.key,
         label: indicatorLabel(d, spec),
         outputs: d.outputs.map((o) => o.id),
+        volumes: d.outputs.filter((o) => o.kind === 'volume').map((o) => o.id),
         range: d.range !== undefined,
       });
+      const param = (id: string) =>
+        Number(spec.params[id] ?? d.params.find((p) => p.id === id)?.schema.default);
       lines.push({
         key: spec.key,
         outputs: d.outputs.map((o) => o.id),
+        kinds: Object.fromEntries(d.outputs.map((o) => [o.id, o.kind])),
+        shifts: Object.fromEntries(
+          d.outputs.flatMap((o) =>
+            o.shift ? [[o.id, o.shift.sign * (param(o.shift.param) - 1)]] : [],
+          ),
+        ),
         pane: d.pane,
         levels: d.levels,
         ...(d.range && { range: d.range as [number, number] }),

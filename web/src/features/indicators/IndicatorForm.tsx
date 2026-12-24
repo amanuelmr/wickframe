@@ -74,6 +74,9 @@ export function IndicatorForm({
                 className="w-24 rounded border px-2 py-1"
               />
             )}
+            {typeof schema.description === 'string' && (
+              <span className="max-w-xs text-muted-foreground text-xs">{schema.description}</span>
+            )}
           </label>
         );
       })}

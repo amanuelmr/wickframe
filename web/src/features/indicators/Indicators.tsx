@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react';
-import { useListIndicators } from '../../api/generated/wickframe';
+import { type DescriptorCategory, useListIndicators } from '../../api/generated/wickframe';
 import { IndicatorForm } from './IndicatorForm';
 import {
   type ChartIndicator,
@@ -10,6 +10,14 @@ import {
   indicatorLabel,
   maxIndicators,
 } from './spec';
+
+const categoryNames: Record<DescriptorCategory, string> = {
+  moving_average: 'Moving averages',
+  volatility: 'Volatility and bands',
+  momentum: 'Momentum',
+  trend: 'Trend',
+  volume: 'Volume',
+};
 
 /** The chart's indicators, with a picker to add one and a form to edit each. */
 export function Indicators({
@@ -45,11 +53,23 @@ export function Indicators({
           <option value="">
             {indicators.length >= maxIndicators ? `At most ${maxIndicators}` : 'Add indicator…'}
           </option>
-          {catalogue.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
+          {[...new Set([...Object.keys(categoryNames), ...catalogue.map((d) => d.category)])].map(
+            (category) => (
+              // A category from a newer server is listed by its id.
+              <optgroup
+                key={category}
+                label={categoryNames[category as DescriptorCategory] ?? category}
+              >
+                {catalogue
+                  .filter((d) => d.category === category)
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ),
+          )}
         </select>
         <ul className="flex flex-wrap gap-2">
           {indicators.map((ind, i) => {

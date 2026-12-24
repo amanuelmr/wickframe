@@ -93,7 +93,14 @@ flowchart LR
   indicator values after it) fetch each indicator's series with the candles, up
   to the same `lastClosedT`. Overlays draw on the price pane; an indicator with
   `pane: separate` gets a pane of its own with its `levels` and fixed `range`.
-  `null` values are whitespace points, never 0.
+  `null` values are whitespace points, never 0. Each output is drawn as its
+  `kind` says: a line, a dot per bar (Parabolic SAR), a column in the up or down
+  colour of its sign (MACD's histogram), or a column in that of its candle
+  (volume). An output with a `shift` is drawn that many bars from its own,
+  counting bars, not time; Ichimoku's spans run past the newest bar, at the bar
+  length, so the newest bar sits that far left of the right edge, and a view that
+  reaches past it is still at the newest bar. The picker groups the catalogue by
+  category, and the settings form shows a param's help text under it.
 * **Scroll-back (FR-DATA-05).** When the view comes within 50 bars of the oldest
   bar shown, the chart loads the page before it: the candles and each indicator's
   series up to the same `to`, at the same time, following an indicator's own

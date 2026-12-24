@@ -50,10 +50,20 @@ export interface Gap {
 /** How the price is drawn; line and area draw the close. */
 export type ChartType = 'candles' | 'bars' | 'line' | 'area';
 
-/** An indicator drawn as one line per output. */
+/**
+ * How an output is drawn: a line, a dot per bar, a column from zero in the colour of its
+ * sign, or a column in the colour of its bar's direction.
+ */
+const outputKinds = ['line', 'dots', 'histogram', 'volume'] as const;
+export type OutputKind = (typeof outputKinds)[number];
+
+/** An indicator drawn as one series per output, a line unless kinds says otherwise. */
 export interface IndicatorLines {
   key: string;
   outputs: string[];
+  kinds?: Record<string, OutputKind>;
+  /** Bars an output is drawn from the bar it belongs to: later if positive, earlier if negative. */
+  shifts?: Record<string, number>;
   /** Over the candles, or in a pane of its own below them. */
   pane: 'overlay' | 'separate';
   levels: number[];
@@ -325,13 +335,19 @@ export function createCandleChart(
   // The muted text colour while stale; otherwise the newest bar's, the library's default.
   const dimPriceLine = () => series.applyOptions({ priceLineColor: stale ? colours.level : '' });
   let series = addPrice();
+  // A Volume indicator replaces the volume under the price, so it is not drawn twice.
+  const replaced = indicators.some((ind) => Object.values(ind.kinds ?? {}).includes('volume'));
   const showVolume = (shown: boolean) => {
+    shown &&= !replaced;
     volume.applyOptions({ visible: shown });
     series.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: shown ? 0.25 : 0.1 } });
   };
   showVolume(view.volume);
   const levels: IPriceLine[] = [];
-  const lines = new Map<string, { output: string; series: ISeriesApi<'Line'> }[]>();
+  const lines = new Map<
+    string,
+    { output: string; kind: OutputKind; shift: number; series: ISeriesApi<'Line' | 'Histogram'> }[]
+  >();
   // Each indicator's place in the palette.
   const hues = new Map<string, number>();
   const hue = (i: number) => colours.series[i % colours.series.length] as string;
@@ -380,22 +396,39 @@ export function createCandleChart(
     const { range } = ind;
     hues.set(ind.key, i);
     const outputs = ind.outputs.map((output) => {
-      const line = chart.addSeries(
-        LineSeries,
-        {
-          color: hue(i),
-          // A channel's bands are thinner than its middle line.
-          lineWidth: ind.outputs.length > 1 && output !== 'middle' ? 1 : 2,
-          priceLineVisible: false,
-          ...(range && {
-            autoscaleInfoProvider: () => ({
-              priceRange: { minValue: range[0], maxValue: range[1] },
-            }),
+      // A kind from a newer server draws as a line.
+      const kind = outputKinds.find((k) => k === ind.kinds?.[output]) ?? 'line';
+      const common = {
+        priceLineVisible: false,
+        ...(range && {
+          autoscaleInfoProvider: () => ({
+            priceRange: { minValue: range[0], maxValue: range[1] },
           }),
-        },
-        pane,
-      );
-      return { output, series: line };
+        }),
+      };
+      const series =
+        kind === 'histogram' || kind === 'volume'
+          ? chart.addSeries(
+              HistogramSeries,
+              { ...common, ...(kind === 'volume' && { priceFormat: { type: 'volume' as const } }) },
+              pane,
+            )
+          : chart.addSeries(
+              LineSeries,
+              {
+                ...common,
+                color: hue(i),
+                // A channel's bands are thinner than its middle line.
+                lineWidth: ind.outputs.length > 1 && output !== 'middle' ? 1 : 2,
+                ...(kind === 'dots' && {
+                  lineVisible: false,
+                  pointMarkersVisible: true,
+                  pointMarkersRadius: 2,
+                }),
+              },
+              pane,
+            );
+      return { output, kind, shift: ind.shifts?.[output] ?? 0, series };
     });
     // The default margins would label values outside a fixed range, such as 120 for RSI.
     if (range)
@@ -412,11 +445,49 @@ export function createCandleChart(
     lines.set(ind.key, outputs);
     points.set(ind.key, []);
   }
+  // The time of the bar shift bars from the one opening at t, counting past the newest bar
+  // at the bar length; null where there is no such bar.
+  const shifted = (t: number, shift: number) => {
+    if (!shift) return t;
+    const i = indexOfTime(bars, t);
+    const j = i + shift;
+    if (i < 0 || j < 0) return null;
+    const last = bars.at(-1) as Bar;
+    return j < bars.length ? (bars[j] as Bar).t : last.t + (j - bars.length + 1) * barMs;
+  };
+  const toSeries = (o: { output: string; kind: OutputKind; shift: number }, p: IndicatorPoint) => {
+    const t = shifted(p.t, o.shift);
+    if (t === null) return null;
+    const value = p.values[o.output];
+    if (value == null) return { time: time(t) };
+    if (o.kind === 'histogram')
+      return { time: time(t), value, color: value < 0 ? colours.volume.down : colours.volume.up };
+    if (o.kind === 'volume') {
+      const b = bars[indexOfTime(bars, p.t)];
+      return {
+        time: time(t),
+        value,
+        color: b && b.c < b.o ? colours.volume.down : colours.volume.up,
+      };
+    }
+    return { time: time(t), value };
+  };
   const drawIndicator = (key: string) => {
     const shown = points.get(key) ?? [];
-    for (const { output, series } of lines.get(key) ?? [])
-      series.setData(broken(shown, (p) => toLine(p, output), hideLine));
+    for (const o of lines.get(key) ?? []) {
+      if (o.kind === 'line') {
+        const moved = shown.flatMap((p) => {
+          const t = shifted(p.t, o.shift);
+          return t === null ? [] : [{ t, values: p.values }];
+        });
+        o.series.setData(broken(moved, (p) => toLine(p, o.output), hideLine));
+      } else o.series.setData(shown.flatMap((p) => toSeries(o, p) ?? []));
+    }
   };
+  // Drawn where they are from the bars, or in their colours.
+  const fromBars = [...lines]
+    .filter(([, outputs]) => outputs.some((o) => o.shift || o.kind === 'volume'))
+    .map(([key]) => key);
   // Full height on a scale of its own, one bar wide where each gap starts.
   const band = chart.addSeries(HistogramSeries, {
     priceScaleId: 'gaps',
@@ -444,6 +515,7 @@ export function createCandleChart(
     slots = bars.length + shownGaps.length;
     gapSlots = shownGaps.map((g) => g.from);
     times = undefined;
+    for (const key of fromBars) drawIndicator(key);
   };
   // The open time under the crosshair, undefined when it is off the chart.
   let hovered: number | undefined;
@@ -471,7 +543,16 @@ export function createCandleChart(
       indicators: [...points].map(([key, shown]) => ({
         key,
         color: hue(hues.get(key) ?? 0),
-        values: (bar && shown[indexOfTime(shown, bar.t)]?.values) ?? {},
+        // Each output's value as drawn at the bar, from the bar it is shifted from.
+        values: Object.fromEntries(
+          (lines.get(key) ?? []).map((o) => {
+            const from = bar && bars[i - o.shift];
+            return [
+              o.output,
+              (from && shown[indexOfTime(shown, from.t)]?.values[o.output]) ?? null,
+            ];
+          }),
+        ),
         top: paneOf.get(key) ? tops[paneOf.get(key) as number] : undefined,
       })),
     };
@@ -498,6 +579,7 @@ export function createCandleChart(
     for (const [key, outputs] of lines) {
       const color = hue(hues.get(key) ?? 0);
       for (const { series } of outputs) series.applyOptions({ color });
+      drawIndicator(key);
     }
     for (const o of overlays) o.request?.();
     changed();
@@ -513,7 +595,10 @@ export function createCandleChart(
     update: (b, historical) => {
       const n = bars.length;
       upsert(bars, b);
-      if (bars.length !== n) times = undefined;
+      if (bars.length !== n) {
+        times = undefined;
+        for (const key of fromBars) drawIndicator(key);
+      }
       series.update(toPrice(b), historical);
       volume.update(toVolume(b), historical);
       changed();
@@ -527,9 +612,16 @@ export function createCandleChart(
     updateIndicator: (key, point, historical) => {
       const shown = points.get(key);
       if (!shown) return;
+      const n = shown.length;
       upsert(shown, point);
-      for (const { output, series } of lines.get(key) ?? [])
-        series.update(toLine(point, output), historical);
+      const outputs = lines.get(key) ?? [];
+      // A new point moves where the shifted ones are drawn.
+      if (shown.length !== n && outputs.some((o) => o.shift)) drawIndicator(key);
+      else
+        for (const o of outputs) {
+          const data = toSeries(o, point);
+          if (data) o.series.update(data, historical);
+        }
       changed();
     },
     prepend: (older, olderPoints, olderGaps) => {
@@ -564,7 +656,8 @@ export function createCandleChart(
       series.applyOptions({ priceFormat });
       for (const ind of indicators) {
         if (ind.range) continue;
-        for (const { series } of lines.get(ind.key) ?? []) series.applyOptions({ priceFormat });
+        for (const { kind, series } of lines.get(ind.key) ?? [])
+          if (kind !== 'volume') series.applyOptions({ priceFormat });
       }
       changed();
     },

@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { Bar, IndicatorPoint } from '../../chart/engine/candle-chart';
+import type { Bar, IndicatorLines, IndicatorPoint } from '../../chart/engine/candle-chart';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
 
@@ -18,6 +18,7 @@ const chart = vi.hoisted(() => ({
   made: 0,
   viewChanged: () => {},
   view: null as { from: number; to: number } | null,
+  lines: [] as IndicatorLines[],
 }));
 
 // The chart engine draws on a canvas, which jsdom lacks, so this one keeps what it
@@ -25,8 +26,9 @@ const chart = vi.hoisted(() => ({
 vi.mock('../../chart/engine/candle-chart', async () => {
   const { prependOlder, replaceFrom } = await import('../../chart/model/bars');
   return {
-    createCandleChart: () => {
+    createCandleChart: (_: HTMLElement, lines: IndicatorLines[]) => {
       chart.made++;
+      chart.lines = lines;
       chart.bars = [];
       chart.points = [];
       chart.near = false;
@@ -197,6 +199,18 @@ function source() {
               pane: 'overlay',
               levels: [],
             },
+            {
+              id: 'ichimoku',
+              shortName: 'Ichimoku',
+              params: [{ id: 'displacement', title: 'Displacement', schema: { default: 26 } }],
+              outputs: [
+                { id: 'base', kind: 'line' },
+                { id: 'spanA', kind: 'line', shift: { param: 'displacement', sign: 1 } },
+                { id: 'lagging', kind: 'line', shift: { param: 'displacement', sign: -1 } },
+              ],
+              pane: 'overlay',
+              levels: [],
+            },
           ],
         });
       if (url.pathname === '/api/v1/candles') src.asked.push(Number(url.searchParams.get('to')));
@@ -323,6 +337,31 @@ test('reports where a pan settles when it was given no range', async () => {
   chart.viewChanged();
   vi.advanceTimersByTime(2_000);
   expect(onView).toHaveBeenCalledExactlyOnceWith({ from: time(4200), to: time(4700) });
+});
+
+test('with Ichimoku, keeps no range for a view reaching past the newest bar into its spans', async () => {
+  chart.view = null;
+  const onView = vi.fn();
+  await scrolledBack({
+    onView,
+    indicators: [
+      { id: 'sma', params: {} },
+      { id: 'ichimoku', params: {} },
+    ],
+  });
+  expect(chart.lines[1]?.shifts).toEqual({ spanA: 25, lagging: -25 });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  // The newest bar is 25 slots left of the right edge, where the spans end.
+  chart.view = { from: time(4600), to: time(5025) };
+  chart.viewChanged();
+  vi.advanceTimersByTime(2_000);
+  chart.view = { from: time(4200), to: time(4700) };
+  chart.viewChanged();
+  vi.advanceTimersByTime(2_000);
+  chart.view = { from: time(4590), to: time(5015) };
+  chart.viewChanged();
+  vi.advanceTimersByTime(2_000);
+  expect(onView.mock.calls).toEqual([[{ from: time(4200), to: time(4700) }], [undefined]]);
 });
 
 test("takes the price format from the instrument's tick size", async () => {

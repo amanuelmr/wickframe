@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chartTheme, createCandleChart, type Readout } from './candle-chart';
+import { chartTheme, createCandleChart, type OutputKind, type Readout } from './candle-chart';
 
 // Lightweight Charts draws on a canvas, which jsdom lacks; this records what the engine asks of it.
 const lwc = vi.hoisted(() => {
@@ -30,7 +30,10 @@ const lwc = vi.hoisted(() => {
       setData: (data: { time: number }[]) => {
         s.data = [...data];
       },
-      update: (point: { time: number }) => {
+      update: (point: { time: number }, historical?: boolean) => {
+        // As the library does, refuse an older time unless it is a historical update.
+        if (!historical && point.time < (s.data.at(-1)?.time ?? point.time))
+          throw new Error('Cannot update oldest data');
         const i = s.data.findIndex((p) => p.time === point.time);
         if (i < 0) s.data.push(point);
         else s.data[i] = point;
@@ -256,7 +259,13 @@ describe('the readout', () => {
     expect(seen.at(-1)).toEqual({
       bar: bar(2, 11, 9),
       previousClose: 11,
-      indicators: [{ key: 'bb', color: chartTheme().series[0], values: {} }],
+      indicators: [
+        {
+          key: 'bb',
+          color: chartTheme().series[0],
+          values: { upper: null, middle: null, lower: null },
+        },
+      ],
     });
 
     lwc.state.crosshair({ time: 60 });
@@ -384,5 +393,141 @@ describe('time and pixels', () => {
     expect(chart.timeToX(day + 8 * H)).toBe(20);
     chart.update(bar(9));
     expect(chart.timeToX(day + 8 * H)).toBe(15);
+  });
+});
+
+describe('output kinds and shifts', () => {
+  afterEach(() => {
+    lwc.state.series = [];
+    lwc.state.range = null;
+  });
+  const lines = () => shown('Line');
+
+  it('draws an output of a kind it does not know as a line, broken at a gap', () => {
+    const chart = createCandleChart(document.createElement('div'), [
+      {
+        key: 'new',
+        outputs: ['x'],
+        kinds: { x: 'area' as OutputKind },
+        pane: 'overlay',
+        levels: [],
+      },
+    ]);
+    chart.setData(
+      [bar(1, 1, 1), bar(2, 1, 1), bar(4, 1, 1)],
+      [{ from: 3 * 60_000, to: 4 * 60_000 }],
+    );
+    chart.setIndicator(
+      'new',
+      [1, 2, 4].map((i) => ({ t: i * 60_000, values: { x: i } })),
+    );
+    expect(lines()[0]?.data).toEqual([
+      { time: 60, value: 1 },
+      { time: 120, value: 2, color: 'transparent' },
+      { time: 240, value: 4 },
+    ]);
+  });
+
+  it('draws dots as point markers without a line', () => {
+    createCandleChart(document.createElement('div'), [
+      { key: 'sar', outputs: ['sar'], kinds: { sar: 'dots' }, pane: 'overlay', levels: [] },
+    ]);
+    expect(lines()[0]?.options).toMatchObject({ lineVisible: false, pointMarkersVisible: true });
+  });
+
+  it('colours a histogram by its sign and volume by its bar, which then replaces the volume under the price', () => {
+    const chart = createCandleChart(document.createElement('div'), [
+      {
+        key: 'macd',
+        outputs: ['histogram'],
+        kinds: { histogram: 'histogram' },
+        pane: 'separate',
+        levels: [],
+      },
+      {
+        key: 'vol',
+        outputs: ['volume'],
+        kinds: { volume: 'volume' },
+        pane: 'separate',
+        levels: [],
+      },
+    ]);
+    const { up, down } = chartTheme().volume;
+    const [overlay, macd, vol] = shown('Histogram');
+    chart.setData([bar(1, 10, 11), bar(2, 11, 9)]);
+    chart.setIndicator('macd', [
+      { t: 60_000, values: { histogram: 0.5 } },
+      { t: 120_000, values: { histogram: -0.5 } },
+    ]);
+    chart.setIndicator('vol', [
+      { t: 60_000, values: { volume: 10 } },
+      { t: 120_000, values: { volume: 10 } },
+    ]);
+    expect(macd?.data.map((p) => (p as { color?: string }).color)).toEqual([up, down]);
+    expect(vol?.data.map((p) => (p as { color?: string }).color)).toEqual([up, down]);
+    expect(overlay?.options.visible).toBe(false);
+    chart.setVolume(true);
+    expect(overlay?.options.visible).toBe(false);
+  });
+
+  it('shifts an output by bars, across a gap and past the newest bar, and reads out what is drawn', () => {
+    const chart = createCandleChart(
+      document.createElement('div'),
+      [
+        {
+          key: 'ichimoku',
+          outputs: ['spanA', 'lagging'],
+          shifts: { spanA: 2, lagging: -1 },
+          pane: 'overlay',
+          levels: [],
+        },
+      ],
+      undefined,
+      60_000,
+    );
+    const seen: (Readout | undefined)[] = [];
+    chart.onReadout((r) => seen.push(r));
+    // A gap between the bars at 2 and 10 minutes.
+    chart.setData([bar(1, 1, 1), bar(2, 1, 1), bar(10, 1, 1)], [{ from: 180_000, to: 600_000 }]);
+    chart.setIndicator(
+      'ichimoku',
+      [1, 2, 10].map((i) => ({ t: i * 60_000, values: { spanA: i, lagging: -i } })),
+    );
+    const [spanA, lagging] = lines();
+    const at = (s: typeof spanA) => s?.data.map((p) => [p.time, (p as { value?: number }).value]);
+    // Two bars on: 1 is drawn at 10, past the gap; 2 and 10 one and two bar lengths past it.
+    expect(at(spanA)).toEqual([
+      [600, 1],
+      [660, 2],
+      [720, 10],
+    ]);
+    // One bar back, and none for the first.
+    expect(at(lagging)).toEqual([
+      [60, -2],
+      [120, -10],
+    ]);
+    expect(seen.at(-1)?.indicators[0]?.values).toEqual({ spanA: 1, lagging: null });
+
+    // A forming update of the newest point moves only where it is drawn.
+    chart.updateIndicator('ichimoku', { t: 600_000, values: { spanA: 11, lagging: -11 } });
+    expect(at(spanA)?.at(-1)).toEqual([720, 11]);
+    expect(at(lagging)?.at(-1)).toEqual([120, -11]);
+  });
+
+  it('keeps time and pixels where they were with outputs drawn past the newest bar', () => {
+    const H = 3_600_000;
+    const make = (indicators: Parameters<typeof createCandleChart>[1]) => {
+      const chart = createCandleChart(document.createElement('div'), indicators, undefined, H);
+      chart.setData([0, 1, 2].map((i) => ({ t: i * H, o: 1, h: 1, l: 1, c: 1, v: 1 })));
+      return chart;
+    };
+    const plain = make([]);
+    const ahead = make([
+      { key: 'i', outputs: ['spanA'], shifts: { spanA: 25 }, pane: 'overlay', levels: [] },
+    ]);
+    ahead.setIndicator('i', [{ t: 2 * H, values: { spanA: 1 } }]);
+    // A drawing anchored ten hours past the newest bar.
+    expect(ahead.timeToX(12 * H)).toBe(plain.timeToX(12 * H));
+    expect(ahead.xToTime(120)).toBe(plain.xToTime(120));
   });
 });
