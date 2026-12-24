@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ApiToken struct {
+	ID         pgtype.UUID
+	UserID     pgtype.UUID
+	Name       string
+	Hash       []byte
+	Scopes     string
+	ExpiresAt  int64
+	LastUsedAt int64
+	CreatedAt  int64
+	RevokedAt  int64
+}
+
 type Candle struct {
 	InstrumentID int32
 	Tf           int16

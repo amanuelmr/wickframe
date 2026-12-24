@@ -91,8 +91,9 @@ type Password struct {
 	LockedUntil int64 // Unix ms UTC
 }
 
-// Repository stores users and their passwords.
+// Repository stores users, their passwords and their API tokens.
 type Repository interface {
+	TokenRepository
 	// User returns one, or ErrNotFound.
 	User(ctx context.Context, user id.ID) (User, error)
 	// UserByName returns the user with a username key and their password, or

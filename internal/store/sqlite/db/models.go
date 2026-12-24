@@ -8,6 +8,18 @@ import (
 	"database/sql"
 )
 
+type ApiToken struct {
+	ID         []byte
+	UserID     []byte
+	Name       string
+	Hash       []byte
+	Scopes     string
+	ExpiresAt  int64
+	LastUsedAt int64
+	CreatedAt  int64
+	RevokedAt  int64
+}
+
 type Candle struct {
 	InstrumentID int64
 	Tf           int64

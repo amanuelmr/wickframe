@@ -3,6 +3,7 @@
 package storetest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -150,6 +151,66 @@ func TestUsers(t *testing.T, newRepo func(t *testing.T) identity.Repository) {
 			t.Errorf("after SetPassword, password = %+v", pw)
 		}
 	})
+}
+
+// TestTokens runs the identity.TokenRepository contract. newRepo must return
+// an empty, migrated store each time it is called.
+func TestTokens(t *testing.T, newRepo func(t *testing.T) identity.Repository) {
+	repo := newRepo(t)
+	ctx := t.Context()
+	ann := identity.User{ID: id.New(time.UnixMilli(T0)), Username: "ann", Role: identity.RoleMember, Status: identity.StatusActive, Epoch: 1, Version: 1}
+	bob := identity.User{ID: id.New(time.UnixMilli(T0)), Username: "bob", Role: identity.RoleMember, Status: identity.StatusActive, Epoch: 1, Version: 1}
+	for _, u := range []identity.User{ann, bob} {
+		if err := repo.CreateUser(ctx, u, "h"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
+	older := identity.Token{ID: id.New(time.UnixMilli(T0)), User: ann.ID, Name: "CI", Scopes: []identity.Scope{identity.ScopeRead, identity.ScopeWrite}, CreatedAt: T0, ExpiresAt: T0 + 1000}
+	newer := identity.Token{ID: id.New(time.UnixMilli(T0 + 1)), User: ann.ID, Name: "laptop", Scopes: []identity.Scope{identity.ScopeRead}, CreatedAt: T0 + 1}
+	for i, tok := range []identity.Token{older, newer} {
+		if err := repo.CreateToken(ctx, tok, hash(byte(i+1))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.CreateToken(ctx, identity.Token{ID: id.New(time.UnixMilli(T0)), User: bob.ID, Name: "x", Scopes: []identity.Scope{identity.ScopeRead}}, hash(1)); err == nil {
+		t.Error("a second token with the same hash was stored")
+	}
+	got, err := repo.Tokens(ctx, ann.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]identity.Token{newer, older}, got); diff != "" {
+		t.Errorf("ann's tokens differ (-want +got):\n%s", diff)
+	}
+	tok, h, err := repo.Token(ctx, older.ID)
+	if err != nil || !bytes.Equal(h, hash(1)) {
+		t.Fatalf("Token = %+v %x %v", tok, h, err)
+	}
+	if diff := cmp.Diff(older, tok); diff != "" {
+		t.Errorf("token differs (-want +got):\n%s", diff)
+	}
+	if err := repo.UseToken(ctx, older.ID, T0+500); err != nil {
+		t.Fatal(err)
+	}
+	if tok, _, _ := repo.Token(ctx, older.ID); tok.LastUsed != T0+500 {
+		t.Errorf("last used = %d, want %d", tok.LastUsed, T0+500)
+	}
+	if err := repo.RevokeToken(ctx, bob.ID, older.ID, T0+2); !errors.Is(err, identity.ErrNotFound) {
+		t.Errorf("bob revoking ann's token = %v, want ErrNotFound", err)
+	}
+	if err := repo.RevokeToken(ctx, ann.ID, older.ID, T0+2); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RevokeToken(ctx, ann.ID, older.ID, T0+3); !errors.Is(err, identity.ErrNotFound) {
+		t.Errorf("revoking it again = %v, want ErrNotFound", err)
+	}
+	if _, _, err := repo.Token(ctx, older.ID); !errors.Is(err, identity.ErrNotFound) {
+		t.Errorf("a revoked token = %v, want ErrNotFound", err)
+	}
+	if got, _ := repo.Tokens(ctx, ann.ID); len(got) != 1 || got[0].ID != newer.ID {
+		t.Errorf("tokens after revoking = %+v, want only the newer", got)
+	}
 }
 
 // SessionStore is the scs session store a store provides.
