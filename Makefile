@@ -45,7 +45,8 @@ web-build:
 build: web-build
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/wickframe ./cmd/wickframe
 
-# The performance budgets, measured as docs/perf.md describes.
+# The performance budgets, measured as docs/perf.md describes; the browser
+# checks run even when a Go check fails, so every number is reported.
 perf: build
-	go test -count=1 -v -run 'TestContract/history_reads|NFRPERF' ./internal/store/sqlite/ ./internal/api/ws/
-	cd web && pnpm exec playwright test perf
+	go test -count=1 -v -run 'TestContract/history_reads|NFRPERF' ./internal/store/sqlite/ ./internal/api/ws/; \
+	status=$$?; cd web && pnpm exec playwright test perf && exit $$status
