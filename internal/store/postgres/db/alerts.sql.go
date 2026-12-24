@@ -415,9 +415,11 @@ func (q *Queries) ListEnabledAlerts(ctx context.Context) ([]ListEnabledAlertsRow
 }
 
 const liveAlertGeneration = `-- name: LiveAlertGeneration :one
-SELECT generation FROM alerts WHERE id = $1 AND enabled = true
+SELECT generation FROM alerts WHERE id = $1 AND enabled = true FOR SHARE
 `
 
+// FOR SHARE makes a pause or change of the alert wait for the commit reading
+// it, or the commit wait for theirs and read the new row.
 func (q *Queries) LiveAlertGeneration(ctx context.Context, id pgtype.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, liveAlertGeneration, id)
 	var generation int32

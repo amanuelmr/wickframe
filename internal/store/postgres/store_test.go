@@ -163,6 +163,62 @@ func TestContract(t *testing.T) {
 			}
 		}
 	})
+	t.Run("an alert's commit never lands after a pause that committed first", func(t *testing.T) {
+		dsn := newDatabase(t)
+		s, err := postgres.Open(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		if err := s.Migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		owner := id.New(time.UnixMilli(storetest.T0))
+		a := alert.Alert{
+			ID: id.New(time.UnixMilli(storetest.T0 + 1)), Name: "a", Instrument: "fake:DEMO", TF: marketdata.TF1m, Policy: alert.EveryTime,
+			Rearm: time.Minute, Enabled: true, Version: 1, CreatedAt: storetest.T0, UpdatedAt: storetest.T0,
+			Condition: alert.Condition{Op: alert.GreaterThan, A: alert.Operand{Kind: alert.Price}, B: &alert.Operand{Kind: alert.Value, Value: 1}},
+		}
+		if err := s.CreateAlert(t.Context(), owner, a); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("pgx", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		pause, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pause.ExecContext(t.Context(), "UPDATE alerts SET enabled = false WHERE id = $1", a.ID[:]); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- s.Commit(context.Background(), alert.Commit{
+				Events:      []alert.Event{{ID: id.New(time.UnixMilli(storetest.T0 + 2)), Alert: a.ID, BarT: storetest.T0, FiredAt: storetest.T0}},
+				At:          storetest.T0,
+				Generations: map[id.ID]int32{a.ID: 0},
+			})
+		}()
+		// Let the commit reach the alert's row, where it waits, before the
+		// pause commits.
+		for waiting := 0; waiting == 0 && len(done) == 0; time.Sleep(10 * time.Millisecond) {
+			if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM pg_locks WHERE NOT granted").Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := pause.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if es, err := s.Events(t.Context(), owner, a.ID, id.ID{}, 10); err != nil || len(es) != 0 {
+			t.Errorf("events = %d, %v; want none, as the alert was paused first", len(es), err)
+		}
+	})
 	t.Run("schema", func(t *testing.T) {
 		storetest.TestSchema(t, func(t *testing.T) storetest.Schema {
 			s, err := postgres.Open(t.Context(), newDatabase(t))
