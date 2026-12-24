@@ -92,6 +92,7 @@ export default defineConfig({
       { text: 'Decisions', collapsed: true, items: [{ text: 'Index', link: '/adr/' }, ...pages('adr')] },
       { text: 'Engineering', collapsed: true, items: pages('engineering') },
       { text: 'Design', collapsed: true, items: pages('design') },
+      { text: 'Security', collapsed: true, items: pages('security') },
       { text: 'Spikes', collapsed: true, items: pages('spikes') },
     ],
     search: { provider: 'local' },
