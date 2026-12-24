@@ -41,6 +41,19 @@ type CandleGap struct {
 	UpdatedAt    int64
 }
 
+type DataSource struct {
+	ID          []byte
+	Connector   string
+	Name        string
+	Slug        string
+	Settings    string
+	Credentials sql.NullString
+	Enabled     int64
+	Version     int64
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type Drawing struct {
 	ID            []byte
 	LayoutID      []byte
@@ -85,6 +98,11 @@ type Layout struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+type SourceSlug struct {
+	Slug      string
+	Connector string
 }
 
 type Watchlist struct {

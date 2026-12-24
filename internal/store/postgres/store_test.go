@@ -111,6 +111,9 @@ func TestContract(t *testing.T) {
 	t.Run("watchlists", func(t *testing.T) {
 		storetest.TestWatchlists(t, func(t *testing.T) workspace.Repository { return newStore(t) })
 	})
+	t.Run("sources", func(t *testing.T) {
+		storetest.TestSources(t, func(t *testing.T) marketdata.SourceRepository { return newStore(t) })
+	})
 	t.Run("migration puts drawings saved before layouts in one", func(t *testing.T) {
 		dsn := newDatabase(t)
 		db, err := sql.Open("pgx", dsn)

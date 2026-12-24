@@ -41,6 +41,19 @@ type CandleGap struct {
 	UpdatedAt    int64
 }
 
+type DataSource struct {
+	ID          pgtype.UUID
+	Connector   string
+	Name        string
+	Slug        string
+	Settings    []byte
+	Credentials *string
+	Enabled     bool
+	Version     int32
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type Drawing struct {
 	ID            pgtype.UUID
 	LayoutID      pgtype.UUID
@@ -85,6 +98,11 @@ type Layout struct {
 	Version       int32
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+type SourceSlug struct {
+	Slug      string
+	Connector string
 }
 
 type Watchlist struct {
