@@ -9,6 +9,11 @@ name: Release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"]
+  workflow_dispatch: # verifies a published release again, without rebuilding it
+    inputs:
+      tag:
+        description: Release tag to verify, such as v0.1.0-rc.1
+        required: true
 
 permissions: {}
 
@@ -18,6 +23,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.event_name == 'push'
     timeout-minutes: 45
     runs-on: ubuntu-latest
     permissions:
@@ -99,3 +105,29 @@ jobs:
           subject-name: ghcr.io/amanuelmr/wickframe
           subject-digest: ${{ needs.release.outputs.digest }}
           push-to-registry: true
+
+  verify:
+    needs: [release, provenance]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.provenance.result == 'success') }}
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: scripts/verify-release.sh "$TAG"
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
