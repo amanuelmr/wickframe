@@ -8,6 +8,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Alert struct {
+	ID            pgtype.UUID
+	OwnerID       pgtype.UUID
+	Name          string
+	InstrumentKey string
+	Tf            int16
+	Condition     []byte
+	Policy        string
+	RearmMs       int64
+	ExpiresAt     int64
+	Enabled       bool
+	Version       int32
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+type AlertEvent struct {
+	ID      pgtype.UUID
+	AlertID pgtype.UUID
+	BarT    int64
+	FiredAt int64
+	Vals    []byte
+	Late    bool
+}
+
+type AlertState struct {
+	AlertID   pgtype.UUID
+	State     []byte
+	UpdatedAt int64
+}
+
 type ApiToken struct {
 	ID         pgtype.UUID
 	UserID     pgtype.UUID
@@ -122,6 +153,19 @@ type Layout struct {
 	Version       int32
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+type NotificationOutbox struct {
+	ID             pgtype.UUID
+	EventID        pgtype.UUID
+	ChannelID      pgtype.UUID
+	IdempotencyKey string
+	Status         string
+	Attempts       int32
+	NextAttemptAt  int64
+	LastError      *string
+	CreatedAt      int64
+	UpdatedAt      int64
 }
 
 type PasswordCredential struct {

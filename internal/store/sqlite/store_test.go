@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/audit"
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
@@ -63,6 +64,9 @@ func TestContract(t *testing.T) {
 	})
 	t.Run("tokens", func(t *testing.T) {
 		storetest.TestTokens(t, func(t *testing.T) identity.Repository { return newStore(t) })
+	})
+	t.Run("alerts", func(t *testing.T) {
+		storetest.TestAlerts(t, func(t *testing.T) alert.Repository { return newStore(t) })
 	})
 	t.Run("audit", func(t *testing.T) {
 		storetest.TestAudit(t, func(t *testing.T) audit.Repository { return newStore(t) })
