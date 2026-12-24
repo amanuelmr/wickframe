@@ -36,8 +36,9 @@ var domainForbiddenStd = []string{"database/sql", "net/http"}
 // check returns why pkg may not import imp, or "" if it may. Both are paths
 // relative to the module root for module packages, full paths otherwise.
 func check(pkg, imp string) string {
-	if root := adapterRoot(imp); root != "" && !within(pkg, root) && !within(pkg, "internal/app") {
-		return "only internal/app may import the concrete adapter " + imp
+	// The test programs under internal/e2e set up data as the app would.
+	if root := adapterRoot(imp); root != "" && !within(pkg, root) && !within(pkg, "internal/app") && !within(pkg, "internal/e2e") {
+		return "only internal/app and internal/e2e may import the concrete adapter " + imp
 	}
 	m := domainModule(pkg)
 	if m == "" {
@@ -137,6 +138,7 @@ func TestCheck(t *testing.T) {
 		{"internal/marketdata/connector/binance", m + "internal/marketdata", true},
 		{"internal/app", m + "internal/store/sqlite", true},
 		{"internal/app", m + "internal/marketdata/connector/fake", true},
+		{"internal/e2e/seedbars", m + "internal/store/sqlite", true},
 		{"cmd/wickframe", m + "internal/store/postgres", false},
 	}
 	for _, tt := range tests {
