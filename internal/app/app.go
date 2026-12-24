@@ -44,6 +44,9 @@ type Options struct {
 // data from the enabled sources. Closed candles of streamed series are stored
 // in a SQLite database in the data directory.
 func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (err error) {
+	if err := loopback("server.listen", ln.Addr()); err != nil {
+		return err
+	}
 	names, err := newSite(opts.Server.PublicURL, ln.Addr())
 	if err != nil {
 		return err
@@ -56,7 +59,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return fmt.Errorf("create data directory: %w", err)
 	}
 	keyFile := filepath.Join(opts.DataDir, "secret.key")
-	key, created, err := secret.LoadKey(secret.Personal, opts.Security.SecretKey, opts.Security.SecretKeyFile, keyFile)
+	mode := secret.Personal
+	if opts.Mode == config.ModeServer {
+		mode = secret.Server
+	}
+	key, created, err := secret.LoadKey(mode, opts.Security.SecretKey, opts.Security.SecretKeyFile, keyFile)
 	if err != nil {
 		return err
 	}

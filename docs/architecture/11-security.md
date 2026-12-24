@@ -48,7 +48,7 @@ flowchart LR
 
 | ID | Threat | Category | Boundary | Controls |
 |---|---|---|---|---|
-| T1 | Personal-mode server exposed on the LAN or internet with no auth | Elevation of privilege | TB1 | Refuse non-loopback bind unless auth is enabled (FR-USER-01); until then, a non-loopback bind also needs `--public-url`; desktop per-launch token; startup warning banner. |
+| T1 | Personal-mode server exposed on the LAN or internet with no auth | Elevation of privilege | TB1 | Refuse a non-loopback bind unless auth is enabled (FR-USER-01). Until auth exists this holds in personal and server mode, whatever `server.publicURL` says: reach the server from elsewhere through a reverse proxy on the same host. Desktop per-launch token; startup warning banner. |
 | T2 | Credential stuffing / brute force | Spoofing | TB1 | Argon2id; per-account and per-IP rate limits with backoff; optional TOTP and passkeys; audit log; generic error messages. |
 | T3 | Session hijacking or fixation | Spoofing | TB1 | `__Host-` HttpOnly Secure SameSite cookie; rotation on login; idle and absolute timeouts; logout invalidates server-side. |
 | T4 | CSRF, cross-site WebSocket hijacking and DNS rebinding | Tampering | TB1 | `http.CrossOriginProtection`; `Origin` check on WS upgrade; `Host` check on every request (`421` for a name that is not the server's); SameSite cookies. |
