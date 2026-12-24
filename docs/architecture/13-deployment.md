@@ -53,7 +53,7 @@ with `knadh/koanf` v2; the CLI uses `spf13/cobra`.
 ### 2.2 Key settings (initial)
 
 Implemented today: `mode`, `server.listen`, `server.publicURL`,
-`server.admin.listen`, `dataDir`, `database.*`, `sources`, `security.*` and
+`server.allowRemote`, `server.shutdownDelay`, `server.admin.listen`, `dataDir`, `database.*`, `sources`, `security.*` and
 `log.*`. The rest are planned.
 
 ```yaml
@@ -61,6 +61,8 @@ mode: personal              # personal | server
 server:
   listen: "127.0.0.1:7317"  # loopback only until sign-in exists (FR-USER-01), in either mode
   publicURL: ""             # the URL browsers use, such as behind a reverse proxy on this host; the only Host answered and Origin allowed
+  allowRemote: false        # true lets listen be any address, for a container whose port is published on the host's loopback (§3, 11 T1); warns at every start
+  shutdownDelay: 0s         # up to 15s: on SIGTERM /readyz answers 503 this long before the listener closes, so a load balancer stops first
   trustedProxies: []        # CIDRs allowed to set X-Forwarded-*
   targets: ["all"]          # ADR-0003 roles
   admin:
@@ -125,11 +127,21 @@ credentials are entered again.
 ## 3. Container image
 
 * Base: `gcr.io/distroless/static-debian13:nonroot` (UID 65532). No shell.
-* `ENTRYPOINT ["/wickframe"]`, `CMD ["serve"]`. Data directory: `/data` (a volume).
-* Exposes 7317. Health check: the Compose `healthcheck` calls
-  `/wickframe healthcheck`, a subcommand that requests `/livez` (there is no curl
-  in distroless).
+* `ENTRYPOINT ["/wickframe"]`, `CMD ["serve"]`. Data directory: `/data` (a volume,
+  owned by the nonroot user).
+* Exposes 7317 and sets `WICKFRAME_SERVER_LISTEN=0.0.0.0:7317`, since inside the
+  container's network namespace a published port cannot reach 127.0.0.1. It does
+  not set `server.allowRemote`, so the image refuses to start until the operator
+  sets `WICKFRAME_SERVER_ALLOW_REMOTE=true`, and should publish the port on the
+  host's loopback only, `-p 127.0.0.1:7317:7317` (11-security T1). The `Host`
+  check answers only `127.0.0.1`, `localhost` and `[::1]` on port 7317 unless
+  `server.publicURL` is set, so publish the same port number, or set the URL.
+* Health check: `HEALTHCHECK` runs `/wickframe healthcheck`, a subcommand that loads
+  the configuration as `serve` does and requests `/livez` on `server.listen` (there
+  is no curl in distroless).
 * Read-only root filesystem compatible; writes only to `/data` and `/tmp` (tmpfs).
+* Built by GoReleaser for linux/amd64 and linux/arm64, with an SPDX SBOM
+  attestation, a cosign signature and a build provenance attestation.
 * Labels: OCI annotations (`org.opencontainers.image.*`), including the source,
   version and license.
 
@@ -142,13 +154,18 @@ services:
     restart: unless-stopped
     environment:
       WICKFRAME_MODE: server
+      WICKFRAME_SERVER_ALLOW_REMOTE: "true"   # published on the host's loopback only, below
       WICKFRAME_SERVER_PUBLIC_URL: https://charts.example.com
+      WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s
       WICKFRAME_DATABASE_DRIVER: postgres
       WICKFRAME_DATABASE_POSTGRES_DSN_FILE: /run/secrets/pg_dsn
       WICKFRAME_SECURITY_SECRET_KEY_FILE: /run/secrets/wf_key
     secrets: [pg_dsn, wf_key]
     volumes: [wickframe-data:/data]
     ports: ["127.0.0.1:7317:7317"]          # put a TLS reverse proxy in front
+    healthcheck:
+      test: ["CMD", "/wickframe", "healthcheck"]
+    stop_grace_period: 40s
     depends_on:
       db: { condition: service_healthy }
     read_only: true
@@ -163,7 +180,7 @@ services:
       POSTGRES_USER: wickframe
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
     secrets: [pg_password]
-    volumes: [pg-data:/var/lib/postgresql/data]
+    volumes: [pg-data:/var/lib/postgresql]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U wickframe"]
       interval: 10s
@@ -176,8 +193,16 @@ volumes:
   pg-data: {}
 ```
 
-This is illustrative. The maintained file lives in `deploy/compose/` and is
-exercised by CI.
+This is illustrative. The maintained files live in `deploy/compose/` and are
+exercised by CI: `docker-compose.yml` (this one; `./init-secrets.sh` creates the
+secrets) and `docker-compose.sqlite.yml` (Wickframe alone, with SQLite and a
+generated key in its volume). Both set `WICKFRAME_SERVER_ALLOW_REMOTE: "true"`
+with the port published on the host's loopback, `WICKFRAME_SERVER_SHUTDOWN_DELAY:
+5s`, and `stop_grace_period: 40s`, since Docker's default 10 s would kill the
+server partway through its 30 s shutdown. Compose mounts the secret files as they
+are on the host, so `init-secrets.sh` makes them readable by the containers'
+users and the `secrets/` directory private; the server's warning that other
+users can read the key file is expected there.
 
 ### 4.1 Reverse proxy
 
