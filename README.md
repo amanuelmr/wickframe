@@ -9,7 +9,7 @@
 Professional charts, indicators, drawings and 24/7 alerts that run on your own
 machine or server, using market data you connect yourself.
 
-> **Status: pre-alpha.** Milestone M0 is done and M1 (v0.1) is in progress.
+> **Status: pre-alpha.** M1 (v0.1.0) is released and M2 (v0.2) is in progress.
 > Wickframe is not ready for production use.
 
 What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
@@ -43,8 +43,8 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 - Watchlists beside the chart (W): instruments from any source in named sections,
   each with its last price and change since 00:00 UTC. Drag or Alt+Up/Down to
   reorder; click a row to chart it.
-- Packaged as signed archives, a signed container image and Docker Compose files,
-  published from the first release ([install guide](docs/guide/install.md)).
+- Signed archives on [GitHub Releases](https://github.com/amanuelmr/wickframe/releases),
+  a signed container image and Docker Compose files ([install guide](docs/guide/install.md)).
 - The performance budgets are measured and checked in CI: first paint of 5,000
   bars with 3 indicators within 1 s, and pan and zoom over 20,000 bars at 55 fps
   or more ([performance](docs/perf.md)).
@@ -81,8 +81,8 @@ See the [roadmap](docs/product/roadmap.md) for milestones.
 
 Signed release archives, a signed container image and two Docker Compose files:
 see the [install guide](docs/guide/install.md), which also covers verifying a
-download, the first start, upgrading and rolling back. There is no release yet;
-until then, build from source ([Quick start](#quick-start)).
+download, the first start, upgrading and rolling back. To build from source, see the
+[Quick start](#quick-start).
 
 ## Quick start
 
