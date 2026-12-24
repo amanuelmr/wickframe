@@ -16,12 +16,37 @@ always listed under "Breaking changes" in the notes.
 
 1. **Freeze:** confirm all milestone issues are closed or moved; `main` is green
    including the nightly suites.
-2. **Release candidate:** a maintainer creates a **signed** tag `vX.Y.Z-rc.1`.
-   The release workflow builds everything as a pre-release.
-3. **Validation:** the upgrade test from the previous minor version (automatic),
-   plus the manual exploratory checklist (new features, onboarding on each
-   operating system via the binaries and the container).
-4. **Final:** signed tag `vX.Y.Z` on the same commit. The release workflow:
+2. **Release candidate:** a maintainer creates a **signed** tag `vX.Y.Z-rc.1`
+   on `main` and pushes it:
+
+   ```bash
+   git tag -s v0.1.0-rc.1 -m v0.1.0-rc.1 && git push origin v0.1.0-rc.1
+   ```
+
+   The release workflow runs the whole pipeline below, with three differences.
+   The GitHub release is a **pre-release** and never the latest release, so
+   links to the latest release keep pointing at the last final version. The
+   image gets only its exact tag, `ghcr.io/amanuelmr/wickframe:0.1.0-rc.1`, and
+   never `latest` or `0.1`, so the install guide's and Compose files' image tags
+   never pull an rc. A failed rc is fixed on `main` and followed by `-rc.2`.
+3. **Validation:** once the workflow has finished,
+   `scripts/verify-release.sh vX.Y.Z-rc.N` checks what users can check, and
+   more:
+   * the cosign signature of `checksums.txt` and the linux/amd64 archive's
+     checksum and build provenance (`gh attestation verify`);
+   * an SPDX SBOM next to every archive;
+   * the image's cosign signature, its build provenance and its attached SBOM;
+   * for an rc, that the release is a pre-release, is not the latest release,
+     and that the image's `latest` tag is not the rc.
+
+   Then the upgrade test from the previous minor version (automatic), and the
+   manual exploratory checklist (new features, onboarding on each operating
+   system via the binaries and the container).
+4. **Final:** signed tag `vX.Y.Z` on the **same commit** as the validated rc
+   (`git tag -s vX.Y.Z -m vX.Y.Z vX.Y.Z-rc.N^{}`), then
+   `scripts/verify-release.sh vX.Y.Z`. The release workflow builds again from
+   that commit, rather than copying the rc's files, so the final release has its
+   own signatures and provenance for its own tag. It:
    1. Builds the web UI (`pnpm build`) and embeds it.
    2. Runs `goreleaser release`: binaries for 5 targets, archives, `checksums.txt`,
       SBOMs (Syft, SPDX JSON), and a multi-arch image on distroless.
