@@ -4,6 +4,7 @@ package marketdata_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
@@ -184,6 +185,49 @@ func TestSourceServiceNamesSlugsAfterTheConnectorAndNeverChangesThem(t *testing.
 		change(&up)
 		if _, err := s.Update(t.Context(), all[0].ID, 1, up); !errors.Is(err, marketdata.ErrInvalidSource) {
 			t.Errorf("Update to %+v = %v, want ErrInvalidSource", up, err)
+		}
+	}
+}
+
+// meeting is a connector whose catalogue is listed only while another
+// meeting's is.
+type meeting struct {
+	*streamStub
+	self, other chan struct{}
+}
+
+func (m meeting) Instruments(context.Context) ([]marketdata.Instrument, error) {
+	close(m.self)
+	select {
+	case <-m.other:
+		return nil, nil
+	case <-time.After(time.Second):
+		return nil, errors.New("the other source's catalogue is not being synced")
+	}
+}
+
+func TestSourceServiceStartsTheSourcesTogether(t *testing.T) {
+	a, b := make(chan struct{}), make(chan struct{})
+	meets := func(id string, self, other chan struct{}) marketdata.ConnectorType {
+		return marketdata.ConnectorType{Info: marketdata.ConnectorInfo{ID: id, Name: id}, New: func(_, _ map[string]string) (marketdata.Connector, error) {
+			return meeting{&streamStub{stubConnector: stubConnector{native: []marketdata.Timeframe{marketdata.TF1m}}}, self, other}, nil
+		}}
+	}
+	keys, err := secret.NewKeyring(secret.GenerateKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, log := newMemStore(), slog.New(slog.DiscardHandler)
+	var svc *marketdata.SourceService
+	reg := marketdata.NewRegistry(func(s marketdata.Source) (marketdata.Connector, error) { return svc.Build(s) },
+		store, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{}, log)
+	svc = marketdata.NewSourceService(store, keys, []marketdata.ConnectorType{meets("a", a, b), meets("b", b, a)}, reg, clock.System{}, log)
+	if err := svc.Start(t.Context(), []string{"a", "b"}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, slug := range []string{"a", "b"} {
+		if st := svc.Status(slug); st.LastError != "" {
+			t.Errorf("status of %s = %+v, want no error", slug, st)
 		}
 	}
 }
