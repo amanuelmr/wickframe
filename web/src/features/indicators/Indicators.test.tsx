@@ -168,6 +168,22 @@ test('editing an indicator changes its params in place', async () => {
   expect(screen.queryByRole('form')).toBeNull();
 });
 
+test('an indicator in a category the picker does not know is listed under that category', async () => {
+  const pattern = {
+    ...sma,
+    id: 'doji',
+    name: 'Doji',
+    category: 'pattern' as Descriptor['category'],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ indicators: [sma, pattern] })),
+  );
+  renderHarness();
+  const doji = await screen.findByRole('option', { name: 'Doji' });
+  expect(doji.closest('optgroup')?.label).toBe('pattern');
+});
+
 test('no more indicators can be added after ten', async () => {
   renderHarness(Array.from({ length: 10 }, (_, i) => ({ id: 'sma', params: { length: i + 1 } })));
   await screen.findByRole('option', { name: 'Simple Moving Average' });

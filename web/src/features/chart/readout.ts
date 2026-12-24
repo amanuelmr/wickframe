@@ -3,11 +3,15 @@
 import type { Readout } from '../../chart/engine/candle-chart';
 import { formatChange, formatPercent, formatPrice, formatVolume } from '../../lib/format';
 
-/** An indicator as the readout names it; one with a fixed range shows two decimals. */
+/**
+ * An indicator as the readout names it; one with a fixed range shows two decimals, and its
+ * volumes are shortened as the bar's volume is.
+ */
 export interface ReadoutIndicator {
   key: string;
   label: string;
   outputs: string[];
+  volumes?: string[];
   range: boolean;
 }
 
@@ -94,7 +98,14 @@ export function readoutView(
         const x = r?.values[output];
         const target = values[i] as HTMLElement;
         target.style.color = r?.color ?? '';
-        write(target, x == null ? none : formatPrice(x, ind.range ? 2 : decimals));
+        write(
+          target,
+          x == null
+            ? none
+            : ind.volumes?.includes(output)
+              ? formatVolume(x)
+              : formatPrice(x, ind.range ? 2 : decimals),
+        );
       }
     }
   };
