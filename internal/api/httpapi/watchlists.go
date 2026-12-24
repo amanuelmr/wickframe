@@ -291,66 +291,38 @@ func fromSections(in []watchlistSection) []workspace.Section {
 }
 
 // firstItems picks what an owner's first watchlist holds: the demo market when
-// the fake source is on, or else BTC and ETH of the first source, quoted in a
-// dollar if it lists them so, falling back to its first instrument.
+// the fake source is on, or else the first source's BTC and ETH in dollars,
+// named as its connector names them even before its catalogue is in, or else
+// its first instrument.
 func firstItems(s Services) func(context.Context) []string {
 	return func(ctx context.Context) []string {
 		running := s.Sources.Running()
 		if slices.Contains(running, "fake") {
 			return []string{"fake:DEMO"}
 		}
-		for _, slug := range running {
-			var keys []string
-			for _, base := range []string{"BTC", "ETH"} {
-				ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Text: base, Limit: 200})
-				if key := pick(ins, base); err == nil && key != "" {
-					keys = append(keys, key)
-				}
-			}
-			if len(keys) == 0 {
-				ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Limit: 1})
-				if err == nil && len(ins) > 0 {
-					keys = append(keys, ins[0].Key())
-				}
-			}
-			if len(keys) > 0 {
-				return keys
+		connectors := map[string]string{}
+		if all, err := s.Sources.Sources(ctx); err == nil {
+			for _, src := range all {
+				connectors[src.Slug] = src.Connector
 			}
 		}
-		// The first sync failed, as when the source was unreachable: what is
-		// stored now would otherwise outlast it.
-		all, _ := s.Sources.Sources(ctx)
-		for _, src := range all {
-			if symbols, ok := wellKnown[src.Connector]; ok && slices.Contains(running, src.Slug) {
-				return []string{src.Slug + ":" + symbols[0], src.Slug + ":" + symbols[1]}
+		for _, slug := range running {
+			if symbols, ok := wellKnown[connectors[slug]]; ok {
+				return []string{slug + ":" + symbols[0], slug + ":" + symbols[1]}
+			}
+			ins, err := s.Instruments.SearchInstruments(ctx, marketdata.InstrumentQuery{Source: slug, Limit: 1})
+			if err == nil && len(ins) > 0 {
+				return []string{ins[0].Key()}
 			}
 		}
 		return []string{"fake:DEMO"}
 	}
 }
 
-// wellKnown are BTC and ETH in dollars, as each connector names them.
+// wellKnown are each connector's BTC and ETH in dollars, its most traded
+// pairs: Binance's are against USDT, as its USD pairs barely trade.
 var wellKnown = map[string][2]string{
 	"binance":  {"BTCUSDT", "ETHUSDT"},
 	"kraken":   {"BTC/USD", "ETH/USD"},
 	"coinbase": {"BTC-USD", "ETH-USD"},
-}
-
-// pick returns the key of base's instrument quoted in USD, USDT or USDC, in
-// that order of preference, or else of its first one, or "".
-func pick(ins []marketdata.Instrument, base string) string {
-	best, rank := "", 4
-	for _, in := range ins {
-		if !strings.EqualFold(in.Base, base) {
-			continue
-		}
-		r := slices.Index([]string{"USD", "USDT", "USDC"}, strings.ToUpper(in.Quote))
-		if r < 0 {
-			r = 3
-		}
-		if r < rank {
-			best, rank = in.Key(), r
-		}
-	}
-	return best
 }
