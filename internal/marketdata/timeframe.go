@@ -53,3 +53,9 @@ func BarLength(tf Timeframe) (time.Duration, bool) {
 	d, ok := barLengths[tf]
 	return d, ok
 }
+
+// NextBarT returns the open time of the bar after the one opening at t, in
+// UTC: a gap follows a bar when the next bar received opens later than this.
+func NextBarT(t int64, tf Timeframe) int64 {
+	return barsBefore(time.UnixMilli(t).UTC(), tf, -1).UnixMilli()
+}

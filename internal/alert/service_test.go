@@ -3,7 +3,6 @@
 package alert_test
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -15,77 +14,9 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
-// memRepo keeps alerts and states in memory: just what the service uses;
-// storetest checks the real stores.
-type memRepo struct {
-	alerts map[id.ID]alert.Owned
-}
-
-func (m *memRepo) Alerts(context.Context, id.ID, id.ID, int) ([]alert.Alert, error) { return nil, nil }
-
-func (m *memRepo) Alert(_ context.Context, owner, a id.ID) (alert.Alert, error) {
-	o, ok := m.alerts[a]
-	if !ok || o.Owner != owner {
-		return alert.Alert{}, alert.ErrNotFound
-	}
-	return o.Alert, nil
-}
-
-func (m *memRepo) CreateAlert(_ context.Context, owner id.ID, a alert.Alert) error {
-	m.alerts[a.ID] = alert.Owned{Owner: owner, Alert: a}
-	return nil
-}
-
-func (m *memRepo) UpdateAlert(_ context.Context, owner id.ID, a alert.Alert, expected int32, reset bool) error {
-	o, ok := m.alerts[a.ID]
-	switch {
-	case !ok || o.Owner != owner:
-		return alert.ErrNotFound
-	case o.Version != expected:
-		return alert.ErrVersionMismatch
-	}
-	o.Alert = a
-	if reset {
-		o.State = alert.State{}
-	}
-	m.alerts[a.ID] = o
-	return nil
-}
-
-func (m *memRepo) DeleteAlert(_ context.Context, owner, a id.ID) error {
-	if o, ok := m.alerts[a]; !ok || o.Owner != owner {
-		return alert.ErrNotFound
-	}
-	delete(m.alerts, a)
-	return nil
-}
-
-func (m *memRepo) Events(context.Context, id.ID, id.ID, id.ID, int) ([]alert.Event, error) {
-	return nil, nil
-}
-
-func (m *memRepo) Enabled(context.Context) ([]alert.Owned, error) { return nil, nil }
-
-func (m *memRepo) OwnedAlert(_ context.Context, a id.ID) (alert.Owned, error) {
-	o, ok := m.alerts[a]
-	if !ok {
-		return alert.Owned{}, alert.ErrNotFound
-	}
-	return o, nil
-}
-
-func (m *memRepo) Commit(_ context.Context, c alert.Commit) error {
-	for a, st := range c.States {
-		o := m.alerts[a]
-		o.State = st
-		m.alerts[a] = o
-	}
-	return nil
-}
-
 func newService(t *testing.T) (*alert.Service, *memRepo, *clock.Fake, *[]id.ID) {
 	t.Helper()
-	store := &memRepo{alerts: map[id.ID]alert.Owned{}}
+	store := newMemRepo()
 	clk := clock.NewFake(time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC))
 	var changed []id.ID
 	return alert.NewService(store, clk, func(a id.ID) { changed = append(changed, a) }), store, clk, &changed

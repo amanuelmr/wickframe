@@ -1,0 +1,704 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package alert
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/url"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
+	"github.com/amanuelmr/wickframe/internal/platform/logx"
+)
+
+// Market is the market data the engine reads besides the live updates.
+type Market interface {
+	// Instrument returns the instrument with a key, such as binance:BTCUSDT.
+	Instrument(ctx context.Context, key string) (marketdata.Instrument, error)
+	// Closed returns the newest stored closed bars of a range, oldest first.
+	Closed(ctx context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error)
+}
+
+// Indicators gives indicator outputs as charts show them (ADR-0010).
+type Indicators interface {
+	Acquire(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any) (IndicatorHandle, error)
+}
+
+// IndicatorHandle is one indicator series held for the engine.
+type IndicatorHandle interface {
+	// Value returns the outputs at an update's bar, once the series has it.
+	Value(ctx context.Context, u marketdata.CandleUpdate) (indicator.Output, bool)
+	// Backfilled waits for the series to take in a backfilled gap.
+	Backfilled(ctx context.Context, g marketdata.Gap) error
+	Release()
+}
+
+// Metrics records what the engine does (07-alerts §8).
+type Metrics interface {
+	Active(n int)
+	Evaluated(took, lag time.Duration)
+	Fired(p Policy, late bool)
+}
+
+// Engine tuning.
+const (
+	// queue is how many updates a series worker holds. A worker that falls
+	// this far behind stalls its lossless subscription, which the bus then
+	// ends, and the worker restarts from storage; market data is never held up
+	// for longer than the bus's stall timeout.
+	queue = 256
+	// checkpointEvery is how often a forming bar's evaluation state is stored
+	// without a firing (07-alerts §2.2).
+	checkpointEvery = 5 * time.Second
+	// backfillWait is how long a worker holds live updates after a resumed
+	// stream for the gap before them to be backfilled.
+	backfillWait = 2 * time.Minute
+	// catchUpBars is how many stored bars a worker evaluates on starting.
+	catchUpBars = 1000
+	// maxRestart caps the delay before a failed worker starts again.
+	maxRestart = time.Minute
+)
+
+// EngineConfig is what the engine runs on.
+type EngineConfig struct {
+	Repo       Repository
+	Market     Market
+	Indicators Indicators
+	Candles    *bus.Hub[marketdata.CandleUpdate]
+	Gaps       *bus.Hub[marketdata.Gap]
+	Metrics    Metrics
+	Clock      clock.Clock
+	Log        *slog.Logger
+}
+
+// Engine evaluates every enabled alert on every update of its series, in
+// the server, whether or not a browser is open (FR-ALERT-09). Each series
+// with alerts has one worker, which evaluates its updates in order (§2).
+type Engine struct {
+	cfg EngineConfig
+
+	mu      sync.Mutex
+	changed []id.ID
+	wake    chan struct{}
+}
+
+// NewEngine returns an Engine.
+func NewEngine(cfg EngineConfig) *Engine {
+	return &Engine{cfg: cfg, wake: make(chan struct{}, 1)}
+}
+
+// Changed tells the engine an alert was created, changed or deleted.
+func (e *Engine) Changed(a id.ID) {
+	e.mu.Lock()
+	e.changed = append(e.changed, a)
+	e.mu.Unlock()
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}
+
+type seriesKey struct {
+	instrument string
+	tf         marketdata.Timeframe
+}
+
+func keyOf(a Alert) seriesKey { return seriesKey{a.Instrument, a.TF} }
+
+type exit struct {
+	key seriesKey
+	w   *worker
+	err error
+}
+
+// Run evaluates alerts until ctx is done.
+func (e *Engine) Run(ctx context.Context) error {
+	all, err := e.cfg.Repo.Enabled(ctx)
+	if err != nil {
+		return fmt.Errorf("load alerts: %w", err)
+	}
+	groups := map[seriesKey][]Owned{}
+	for _, o := range all {
+		groups[keyOf(o.Alert)] = append(groups[keyOf(o.Alert)], o)
+	}
+	workers := map[seriesKey]*worker{}
+	where := map[id.ID]seriesKey{}
+	failures := map[seriesKey]int{}
+	exits := make(chan exit)
+	restart := make(chan seriesKey)
+	var wg sync.WaitGroup
+	start := func(k seriesKey, alerts []Owned) {
+		w := newWorker(e, k, alerts)
+		workers[k] = w
+		for _, o := range alerts {
+			where[o.ID] = k
+		}
+		wg.Go(func() {
+			err := w.run(ctx)
+			select {
+			case exits <- exit{k, w, err}:
+			case <-ctx.Done():
+			}
+		})
+	}
+	for k, as := range groups {
+		start(k, as)
+	}
+	active := func() { e.cfg.Metrics.Active(len(where)) }
+	active()
+	defer wg.Wait()
+	for {
+		select {
+		case <-ctx.Done():
+			for _, w := range workers {
+				w.stop()
+			}
+			return nil
+		case <-e.wake:
+			e.mu.Lock()
+			changed := e.changed
+			e.changed = nil
+			e.mu.Unlock()
+			for _, a := range changed {
+				if k, ok := where[a]; ok {
+					delete(where, a)
+					if w := workers[k]; w != nil && w.remove(a) == 0 {
+						w.stop()
+						delete(workers, k)
+					}
+				}
+				o, err := e.cfg.Repo.OwnedAlert(ctx, a)
+				if errors.Is(err, ErrNotFound) || err == nil && (!o.Enabled || o.Expired(e.cfg.Clock.Now())) {
+					continue
+				}
+				if err != nil {
+					e.cfg.Log.ErrorContext(ctx, "load an alert", "alert", a, logx.KeyErr, err)
+					continue
+				}
+				k := keyOf(o.Alert)
+				where[a] = k
+				if w := workers[k]; w != nil {
+					w.add(o)
+				} else {
+					start(k, []Owned{o})
+				}
+			}
+			active()
+		case x := <-exits:
+			if workers[x.key] != x.w || x.err == nil {
+				continue
+			}
+			delete(workers, x.key)
+			failures[x.key]++
+			delay := min(time.Second<<min(failures[x.key]-1, 6), maxRestart)
+			e.cfg.Log.ErrorContext(ctx, "alert worker failed; restarting it from the stored state", "instrument", x.key.instrument, "tf", x.key.tf.String(), "in", delay.String(), logx.KeyErr, x.err)
+			time.AfterFunc(delay, func() {
+				select {
+				case restart <- x.key:
+				case <-ctx.Done():
+				}
+			})
+		case k := <-restart:
+			if workers[k] != nil {
+				continue
+			}
+			all, err := e.cfg.Repo.Enabled(ctx)
+			if err != nil {
+				e.cfg.Log.ErrorContext(ctx, "load alerts", logx.KeyErr, err)
+				continue
+			}
+			var alerts []Owned
+			for _, o := range all {
+				if keyOf(o.Alert) == k {
+					alerts = append(alerts, o)
+				}
+			}
+			if len(alerts) > 0 {
+				start(k, alerts)
+			}
+		}
+	}
+}
+
+// entry is an alert as its worker evaluates it.
+type entry struct {
+	Owned
+	dirty bool // its state changed since the last commit
+}
+
+// worker evaluates the alerts of one series in order.
+type worker struct {
+	e    *Engine
+	key  seriesKey
+	in   marketdata.Instrument
+	quit chan struct{}
+	once sync.Once
+
+	mu      sync.Mutex
+	adds    []Owned
+	removes []id.ID
+	count   int
+	wake    chan struct{}
+
+	alerts     map[id.ID]*entry
+	handles    map[string]*held
+	closes     []float64 // closes of the newest closed bars, for moves
+	last       int64     // newest closed bar evaluated
+	checkpoint time.Time
+}
+
+type held struct {
+	h     IndicatorHandle
+	users int
+}
+
+func newWorker(e *Engine, k seriesKey, alerts []Owned) *worker {
+	return &worker{
+		e: e, key: k, quit: make(chan struct{}), wake: make(chan struct{}, 1), adds: alerts, count: len(alerts),
+		alerts: map[id.ID]*entry{}, handles: map[string]*held{},
+	}
+}
+
+func (w *worker) stop() { w.once.Do(func() { close(w.quit) }) }
+
+func (w *worker) add(o Owned) {
+	w.mu.Lock()
+	w.adds = append(w.adds, o)
+	w.count++
+	w.mu.Unlock()
+	w.signal()
+}
+
+// remove takes an alert off the worker and returns how many it has left.
+func (w *worker) remove(a id.ID) int {
+	w.mu.Lock()
+	w.removes = append(w.removes, a)
+	w.count--
+	n := w.count
+	w.mu.Unlock()
+	w.signal()
+	return n
+}
+
+func (w *worker) signal() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// item is one input of a worker, from its candle or gap subscription.
+type item struct {
+	u   *marketdata.CandleUpdate
+	gap *marketdata.Gap
+	at  time.Time // when it was received
+	err error
+}
+
+func (w *worker) run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-w.quit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	defer func() {
+		for _, h := range w.handles {
+			h.h.Release()
+		}
+	}()
+	in, err := w.e.cfg.Market.Instrument(ctx, w.key.instrument)
+	if err != nil {
+		return fmt.Errorf("instrument %s: %w", w.key.instrument, err)
+	}
+	w.in = in
+	topic := marketdata.CandleTopic(in.ID, w.key.tf)
+	candles, gaps := w.e.cfg.Candles.SubscribeLossless(topic), w.e.cfg.Gaps.SubscribeLossless(topic)
+	defer candles.Close()
+	defer gaps.Close()
+	items := make(chan item, queue)
+	var readers sync.WaitGroup
+	defer readers.Wait()
+	defer cancel()
+	now := w.e.cfg.Clock.Now
+	readers.Go(func() { read(ctx, candles, items, now, func(u marketdata.CandleUpdate) item { return item{u: &u} }) })
+	readers.Go(func() { read(ctx, gaps, items, now, func(g marketdata.Gap) item { return item{gap: &g} }) })
+
+	if err := w.apply(ctx); err != nil {
+		return err
+	}
+	if err := w.catchUp(ctx); err != nil {
+		return err
+	}
+	var hold []marketdata.CandleUpdate
+	var deadline <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-w.wake:
+			if err := w.apply(ctx); err != nil {
+				return err
+			}
+		case <-deadline:
+			w.e.cfg.Log.WarnContext(ctx, "no backfill came for the gap before a resumed stream; evaluating what is stored", "instrument", w.key.instrument, "tf", w.key.tf.String())
+			if err := w.release(ctx, hold, nil); err != nil {
+				return err
+			}
+			hold, deadline = nil, nil
+		case it := <-items:
+			switch {
+			case it.err != nil:
+				if ctx.Err() != nil {
+					return nil
+				}
+				return it.err
+			case it.gap != nil:
+				if hold != nil {
+					if err := w.release(ctx, hold, it.gap); err != nil {
+						return err
+					}
+					hold, deadline = nil, nil
+				} else if err := w.backfilled(ctx, *it.gap); err != nil {
+					return err
+				}
+			case hold != nil:
+				hold = append(hold, *it.u)
+			case it.u.Closed && it.u.Resumed && w.last != 0 && marketdata.NextBarT(w.last, w.key.tf) < it.u.T:
+				// Bars are missing before a resumed stream's first bar: hold the
+				// live updates until they are backfilled, so they are evaluated
+				// first, in order (A5).
+				hold, deadline = []marketdata.CandleUpdate{*it.u}, time.After(backfillWait)
+			default:
+				if err := w.evaluate(ctx, *it.u, false, it.at); err != nil {
+					return err
+				}
+			}
+		}
+	}
+}
+
+// read passes a subscription's events to items until it ends.
+func read[T any](ctx context.Context, s *bus.Sub[T], items chan<- item, now func() time.Time, wrap func(T) item) {
+	for {
+		v, err := s.Next(ctx)
+		it := item{err: err}
+		if err == nil {
+			it = wrap(v)
+		}
+		it.at = now()
+		select {
+		case items <- it:
+		case <-ctx.Done():
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// apply takes in the alerts added and removed.
+func (w *worker) apply(ctx context.Context) error {
+	w.mu.Lock()
+	adds, removes := w.adds, w.removes
+	w.adds, w.removes = nil, nil
+	w.mu.Unlock()
+	for _, a := range removes {
+		if en, ok := w.alerts[a]; ok {
+			w.drop(en)
+		}
+	}
+	reload := false
+	for _, o := range adds {
+		if en, ok := w.alerts[o.ID]; ok {
+			w.drop(en)
+		}
+		for _, op := range operands(o.Condition) {
+			if op.Kind != Indicator {
+				continue
+			}
+			k := handleKey(op)
+			if h := w.handles[k]; h != nil {
+				h.users++
+				continue
+			}
+			h, err := w.e.cfg.Indicators.Acquire(ctx, w.in, w.key.tf, op.Indicator, op.Params)
+			if err != nil {
+				return fmt.Errorf("indicator %s of alert %s: %w", op.Indicator, o.ID, err)
+			}
+			w.handles[k] = &held{h: h, users: 1}
+		}
+		w.alerts[o.ID] = &entry{Owned: o}
+		reload = reload || o.Condition.Bars >= len(w.closes)
+	}
+	if !reload {
+		return nil
+	}
+	bars := 0
+	for _, en := range w.alerts {
+		bars = max(bars, en.Condition.Bars)
+	}
+	if bars == 0 {
+		return nil
+	}
+	cs, err := w.e.cfg.Market.Closed(ctx, marketdata.CandleRange{InstrumentID: w.in.ID, TF: w.key.tf, To: math.MaxInt64, Limit: bars})
+	if err != nil {
+		return fmt.Errorf("closes for moves: %w", err)
+	}
+	w.closes = w.closes[:0]
+	for _, c := range cs {
+		if w.last != 0 && c.T > w.last {
+			break
+		}
+		w.closes = append(w.closes, c.C)
+	}
+	return nil
+}
+
+func (w *worker) drop(en *entry) {
+	for _, op := range operands(en.Condition) {
+		if op.Kind != Indicator {
+			continue
+		}
+		k := handleKey(op)
+		if h := w.handles[k]; h != nil {
+			if h.users--; h.users == 0 {
+				h.h.Release()
+				delete(w.handles, k)
+			}
+		}
+	}
+	delete(w.alerts, en.ID)
+}
+
+// catchUp evaluates the bars stored since the alerts were last evaluated,
+// such as while the server was stopped, as late (A5).
+func (w *worker) catchUp(ctx context.Context) error {
+	from := int64(math.MaxInt64)
+	for _, en := range w.alerts {
+		if en.State.HaveClosed {
+			from = min(from, en.State.LastClosedT)
+		}
+		w.last = max(w.last, en.State.LastClosedT)
+	}
+	if from == math.MaxInt64 {
+		return nil
+	}
+	return w.stored(ctx, marketdata.NextBarT(from, w.key.tf), math.MaxInt64)
+}
+
+// stored evaluates the stored closed bars in [from, to), oldest first, as
+// late.
+func (w *worker) stored(ctx context.Context, from, to int64) error {
+	cs, err := w.e.cfg.Market.Closed(ctx, marketdata.CandleRange{InstrumentID: w.in.ID, TF: w.key.tf, From: from, To: to, Limit: catchUpBars})
+	if err != nil {
+		return fmt.Errorf("stored bars: %w", err)
+	}
+	for _, c := range cs {
+		u := marketdata.CandleUpdate{
+			InstrumentID: w.in.ID, Sub: marketdata.StreamSub{Symbol: w.in.Symbol, TF: w.key.tf},
+			T: c.T, O: c.O, H: c.H, L: c.L, C: c.C, V: c.V, Closed: true, Rev: c.Rev,
+		}
+		if err := w.evaluate(ctx, u, true, time.Time{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// backfilled evaluates the bars of a backfilled gap, once the indicators have
+// them.
+func (w *worker) backfilled(ctx context.Context, g marketdata.Gap) error {
+	if g.Status != marketdata.GapBackfilled {
+		return nil
+	}
+	for _, h := range w.handles {
+		if err := h.h.Backfilled(ctx, g); err != nil {
+			return fmt.Errorf("indicator backfill: %w", err)
+		}
+	}
+	return w.stored(ctx, g.From, g.To)
+}
+
+// release evaluates the bars backfilled before the held live updates, then
+// them.
+func (w *worker) release(ctx context.Context, hold []marketdata.CandleUpdate, g *marketdata.Gap) error {
+	if g != nil {
+		for _, h := range w.handles {
+			if err := h.h.Backfilled(ctx, *g); err != nil {
+				return fmt.Errorf("indicator backfill: %w", err)
+			}
+		}
+	}
+	if err := w.stored(ctx, marketdata.NextBarT(w.last, w.key.tf), hold[0].T); err != nil {
+		return err
+	}
+	for _, u := range hold {
+		if err := w.evaluate(ctx, u, false, time.Time{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// evaluate runs every alert of the series on one update and stores what
+// changed: in one transaction on a closed bar or a firing, and otherwise at
+// most every checkpointEvery.
+func (w *worker) evaluate(ctx context.Context, u marketdata.CandleUpdate, late bool, received time.Time) error {
+	start := w.e.cfg.Clock.Now()
+	now := start.UnixMilli()
+	outputs := map[string]indicator.Output{}
+	value := func(op *Operand) Num {
+		switch op.Kind {
+		case Price:
+			return Num(u.C)
+		case Value:
+			return Num(op.Value)
+		case Indicator:
+		}
+		k := handleKey(*op)
+		out, ok := outputs[k]
+		if !ok {
+			h := w.handles[k]
+			if h == nil {
+				return NA
+			}
+			if out, ok = h.h.Value(ctx, u); !ok {
+				return NA
+			}
+			outputs[k] = out
+		}
+		return Num(out[outputIndex(*op)])
+	}
+	c := Commit{States: map[id.ID]State{}, At: now}
+	next := map[id.ID]State{}
+	ids := make([]id.ID, 0, len(w.alerts))
+	for a := range w.alerts {
+		ids = append(ids, a)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
+	for _, a := range ids {
+		en := w.alerts[a]
+		if en.Expired(start) {
+			c.Disable = append(c.Disable, a)
+			continue
+		}
+		v := Values{A: value(&en.Condition.A), B: NA, Upper: NA, Ref: NA}
+		if en.Condition.B != nil {
+			v.B = value(en.Condition.B)
+		}
+		if en.Condition.Upper != nil {
+			v.Upper = value(en.Condition.Upper)
+		}
+		if n := en.Condition.Bars; n > 0 && len(w.closes) >= n {
+			v.Ref = Num(w.closes[len(w.closes)-n])
+		}
+		st, r := Step(en.Condition, en.Policy, en.Rearm.Milliseconds(), en.State, Update{
+			T: u.T, Rev: int32(u.Rev), Closed: u.Closed, Now: now, Values: v, Late: late,
+		})
+		if r.Ignored {
+			continue
+		}
+		next[a] = st
+		if r.Fire {
+			c.Events = append(c.Events, Event{ID: id.New(start), Alert: a, BarT: u.T, FiredAt: now, Values: v, Late: r.Late})
+			if en.Policy == Once {
+				c.Disable = append(c.Disable, a)
+			}
+		}
+	}
+	commit := len(c.Events) > 0 || len(c.Disable) > 0 || u.Closed || start.Sub(w.checkpoint) >= checkpointEvery
+	if commit {
+		for a, en := range w.alerts {
+			if st, ok := next[a]; ok {
+				c.States[a] = st
+			} else if en.dirty {
+				c.States[a] = en.State
+			}
+		}
+		if err := w.e.cfg.Repo.Commit(ctx, c); err != nil {
+			return fmt.Errorf("commit alert evaluation: %w", err)
+		}
+		w.checkpoint = start
+		for _, en := range w.alerts {
+			en.dirty = false
+		}
+	}
+	for a, st := range next {
+		en := w.alerts[a]
+		en.State, en.dirty = st, !commit
+	}
+	if commit {
+		for _, ev := range c.Events {
+			w.e.cfg.Metrics.Fired(w.alerts[ev.Alert].Policy, ev.Late)
+		}
+		// Off the worker at once; the engine then drops them for good.
+		for _, a := range c.Disable {
+			w.drop(w.alerts[a])
+			w.e.Changed(a)
+		}
+	}
+	if u.Closed {
+		switch {
+		case u.T == w.last && len(w.closes) > 0:
+			w.closes[len(w.closes)-1] = u.C
+		case u.T > w.last:
+			w.closes = append(w.closes, u.C)
+			if n := len(w.closes); n > MaxBars+1 {
+				w.closes = w.closes[n-MaxBars-1:]
+			}
+			w.last = u.T
+		}
+	}
+	end, lag := w.e.cfg.Clock.Now(), time.Duration(0)
+	if !received.IsZero() {
+		lag = end.Sub(received)
+	}
+	w.e.cfg.Metrics.Evaluated(end.Sub(start), lag)
+	return nil
+}
+
+// operands returns a condition's operands.
+func operands(c Condition) []Operand {
+	ops := []Operand{c.A}
+	for _, o := range []*Operand{c.B, c.Upper} {
+		if o != nil {
+			ops = append(ops, *o)
+		}
+	}
+	return ops
+}
+
+// handleKey names an indicator series by its ID and parameters.
+func handleKey(op Operand) string {
+	q := url.Values{}
+	for k, v := range op.Params {
+		q.Set(k, fmt.Sprint(v))
+	}
+	return op.Indicator + "?" + q.Encode()
+}
+
+// outputIndex is an output's place in the indicator's outputs.
+func outputIndex(op Operand) int {
+	d, _ := indicator.Builtins.Lookup(op.Indicator)
+	for i, o := range d.Outputs {
+		if o.ID == op.Output {
+			return i
+		}
+	}
+	return 0
+}
