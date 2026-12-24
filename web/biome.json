@@ -1,7 +1,14 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!dist", "!src/app/routeTree.gen.ts", "!src/api/generated"]
+    "includes": [
+      "**",
+      "!dist",
+      "!src/app/routeTree.gen.ts",
+      "!src/api/generated",
+      "!test-results",
+      "!playwright-report"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -27,7 +34,7 @@
   },
   "overrides": [
     {
-      "includes": ["*.config.ts"],
+      "includes": ["*.config.ts", "e2e/global-setup.ts"],
       "linter": {
         "rules": {
           "style": {

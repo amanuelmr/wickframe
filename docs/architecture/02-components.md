@@ -97,7 +97,8 @@ Rules (enforced by `internal/archtest`, which runs in CI):
    I/O library. (Exception: `internal/alert` may import `expr-lang/expr`, a pure
    computation library.)
 3. **Adapters** import the domain; the domain never imports adapters.
-4. Only `internal/app` imports concrete adapters.
+4. Only `internal/app` imports concrete adapters, and the test programs under
+   `internal/e2e`, which set up data as the app would and which nothing can import.
 5. Each module exposes a narrow public surface (a `Service` interface plus types).
    Implementation details live in sub-packages, for example
    `internal/alert/internal/eval`.
