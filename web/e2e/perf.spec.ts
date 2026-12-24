@@ -5,8 +5,8 @@ import { expect, firstPaintMark, mark, percentile, report, test } from './fixtur
 
 // docs/perf.md gives the method and the numbers. A 4x CPU throttle stands in for
 // the reference client, a mid-range 2022 laptop, and its budgets are asserted
-// locally; CI runners are slower and GPU-less, so CI asserts looser ceilings on
-// unthrottled runs, set from the numbers measured there.
+// locally; CI runs unthrottled only, as throttling its runners models no real
+// machine.
 const ci = !!process.env.CI;
 const throttles = ci ? [1] : [1, 4];
 
@@ -51,7 +51,7 @@ test.describe('NFR-PERF-01', () => {
         'NFR-PERF-01',
         `CPU ${rate}x: navigation to first candle paint over ${runs} loads: p50 ${Math.round(percentile(took, 50))} ms, p95 ${Math.round(p95)} ms`,
       );
-      expect(p95).toBeLessThanOrEqual(ci ? 3000 : 1000);
+      expect(p95).toBeLessThanOrEqual(1000);
     });
   }
 });
@@ -131,7 +131,8 @@ test.describe('NFR-PERF-02', () => {
         'NFR-PERF-02',
         `CPU ${rate}x: ${loaded} bars loaded, ${gaps.length} frames: ${fps.toFixed(1)} fps, p95 frame ${percentile(gaps, 95).toFixed(1)} ms`,
       );
-      expect(fps).toBeGreaterThanOrEqual(ci ? 20 : 55);
+      // CI's GPU-less runners measured 57 fps, too close to 55 to assert on shared machines.
+      expect(fps).toBeGreaterThanOrEqual(ci ? 45 : 55);
     });
   }
 });

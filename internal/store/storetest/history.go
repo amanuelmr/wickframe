@@ -5,7 +5,6 @@ package storetest
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -25,11 +24,7 @@ type HistoryRepository interface {
 const (
 	historyBars   = 5000
 	historyBudget = 50 * time.Millisecond // NFR-PERF-07, p95
-	// historyCIBudget allows for shared CI runners, whose noisy neighbours
-	// and containerised PostgreSQL make reads several times slower;
-	// docs/perf.md records the numbers measured there.
-	historyCIBudget = 3 * historyBudget
-	historyReads    = 50
+	historyReads  = 50
 )
 
 // cachedSource is a source whose history is all stored, so asking it is a bug.
@@ -76,8 +71,8 @@ func readHistory(tb testing.TB, repo HistoryRepository) func() (marketdata.Page,
 }
 
 // TestHistoryReads checks NFR-PERF-07: reading 5,000 stored 1m bars through
-// the history path takes at most 50 ms at the 95th percentile, or the CI
-// budget on CI. Under the race detector it only reports the time.
+// the history path takes at most 50 ms at the 95th percentile. Under the race
+// detector it only reports the time.
 // newRepo must return an empty, migrated store.
 func TestHistoryReads(t *testing.T, newRepo func(t *testing.T) HistoryRepository) {
 	read := readHistory(t, newRepo(t))
@@ -96,13 +91,9 @@ func TestHistoryReads(t *testing.T, newRepo func(t *testing.T) HistoryRepository
 	}
 	slices.Sort(took)
 	p50, p95 := took[len(took)/2], took[len(took)*95/100-1]
-	budget := historyBudget
-	if os.Getenv("CI") != "" {
-		budget = historyCIBudget
-	}
-	t.Logf("NFR-PERF-07: %d bars, %d reads: p50 %v, p95 %v (budget %v)", historyBars, len(took), p50, p95, budget)
-	if p95 > budget && !race.Enabled {
-		t.Errorf("p95 %v, want at most %v", p95, budget)
+	t.Logf("NFR-PERF-07: %d bars, %d reads: p50 %v, p95 %v (budget %v)", historyBars, len(took), p50, p95, historyBudget)
+	if p95 > historyBudget && !race.Enabled {
+		t.Errorf("p95 %v, want at most %v", p95, historyBudget)
 	}
 }
 
