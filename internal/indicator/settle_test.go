@@ -11,8 +11,9 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 )
 
-// Outputs warmUp+settle bars after any starting bar agree, within the
-// reference tolerance, with those of a computation from the first bar.
+// Outputs warmUp+settle bars after any starting bar, or for an anchored
+// indicator from the first anchor period wholly after it, agree within the
+// reference tolerance with those of a computation from the first bar.
 func TestBuiltins_SettleBoundsTheStartingBarsInfluence(t *testing.T) {
 	t.Parallel()
 	for _, d := range indicator.Builtins.Descriptors() {
@@ -26,6 +27,9 @@ func TestBuiltins_SettleBoundsTheStartingBarsInfluence(t *testing.T) {
 					for _, start := range []int{1, 500, 1500} {
 						later := replay(t, d.ID, ref.params, bars[start:])
 						for i := start + d.WarmUp(p) + d.Settle(p); i < len(bars); i++ {
+							if d.Anchor != nil && d.Anchor(p)(bars[i].T) < bars[start].T {
+								continue
+							}
 							got, want := later[i-start][ref.output], from0[i][ref.output]
 							if !within(got, want, toleranceScale(d, bars[i])) {
 								t.Fatalf("%v started at bar %d: bar %d is %.17g, from bar 0 %.17g", ref.params, start, i, got, want)
@@ -82,6 +86,7 @@ func TestSettle(t *testing.T) {
 		{"mfi", map[string]any{}, 0, 0, 0},
 		{"ichimoku", map[string]any{}, 0, 0, 0},
 		{"volume", map[string]any{}, 0, 0, 0},
+		{"vwap", map[string]any{}, 0, 0, 0}, // anchored
 		// The slow EMA settles at 25 + 360, the signal 124 after, less the warm-up of 33.
 		{"macd", map[string]any{}, 0, 0, 476},
 		// Wilder smoothing twice from the first DI at bar 14, less the warm-up of 27.

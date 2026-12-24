@@ -656,3 +656,28 @@ func TestIndicatorsStartOverAfterAnUnrecoverableGap(t *testing.T) {
 		check(t, r, 100)
 	})
 }
+
+func TestAnAnchoredRangeIsReplayedFromTheStartOfItsPeriod(t *testing.T) {
+	all := walk(6, 3000) // from 2026-01-01 00:00, a minute apart
+	src := &source{bars: all}
+	r := newRig(t, nil, src)
+	const day = 1440 // the first bar of 2 January
+	params := map[string]any{"anchor": "session", "source": "close"}
+	_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "vwap", params, marketdata.Range{From: all[2000].T, To: all[2050].T}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ind, _ := indicator.Builtins.New("vwap", params)
+	want := make([]indicator.Output, 0, 2050-day)
+	for _, b := range all[day:2050] {
+		want = append(want, ind.Close(b))
+	}
+	for i := range outs {
+		if !same(outs[i], want[2000-day+i]) {
+			t.Fatalf("bar %d: got %v, want %v", 2000+i, outs[i][0], want[2000-day+i][0])
+		}
+	}
+	if !src.asked(all[day].T) || src.asked(all[day-1].T) {
+		t.Error("the bars from the session's start were not loaded from the source, or older ones were")
+	}
+}

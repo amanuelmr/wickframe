@@ -222,7 +222,17 @@ func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketd
 		}
 	}
 	var warm marketdata.Page
-	if n := d.WarmUp(p) + d.Settle(p); n > 0 {
+	if d.Anchor != nil {
+		// Every bar since the period's start; daily and longer bars are at least a day long.
+		from := d.Anchor(p)(bars[0].T)
+		bar, ok := marketdata.BarLength(tf)
+		if !ok {
+			bar = 24 * time.Hour
+		}
+		if warm, err = c.history.Candles(ctx, in, tf, marketdata.Range{From: from, To: bars[0].T}, int((bars[0].T-from)/bar.Milliseconds())+1); err != nil {
+			return marketdata.Page{}, nil, d, err //nolint:wrapcheck // as above
+		}
+	} else if n := d.WarmUp(p) + d.Settle(p); n > 0 {
 		if warm, err = c.history.Candles(ctx, in, tf, marketdata.Range{From: 0, To: bars[0].T}, n); err != nil {
 			return marketdata.Page{}, nil, d, err //nolint:wrapcheck // as above
 		}
@@ -329,7 +339,8 @@ type series struct {
 	ind     indicator.Indicator
 	fresh   indicator.State // ind's state before any bar
 	ring    []entry
-	base    int // closed bars before ring[0], counted from the first loaded
+	base    int   // closed bars before ring[0], counted from the first loaded
+	first   int64 // the open time of the first loaded bar
 	snaps   []snapshot
 	pos     int64 // open time of the newest bar processed, closed or forming
 }
@@ -475,7 +486,7 @@ func (s *series) load(ctx context.Context) error {
 		s.commit(b, i > 0 && marketdata.GapBetween(page.Gaps, bars[i-1].T, b.T))
 	}
 	if len(bars) > 0 {
-		s.pos = bars[len(bars)-1].T
+		s.first, s.pos = bars[0].T, bars[len(bars)-1].T
 	}
 	s.ready = true
 	s.notify()
@@ -655,7 +666,8 @@ func (s *series) value(u marketdata.CandleUpdate) (out indicator.Output, ok, don
 
 // outputs returns the ring's outputs for bars, once the series is ready, or
 // false if the ring lacks one of them or holds it within WarmUp plus Settle
-// bars of the first one loaded, where its output still depends on that start.
+// bars of the first one loaded, or for an anchored indicator in the period
+// the first one loaded is in, where its output still depends on that start.
 func (s *series) outputs(ctx context.Context, bars []marketdata.Candle) ([]indicator.Output, bool, error) {
 	if err := s.waitReady(ctx); err != nil {
 		return nil, false, err
@@ -665,7 +677,7 @@ func (s *series) outputs(ctx context.Context, bars []marketdata.Candle) ([]indic
 	outs := make([]indicator.Output, len(bars))
 	for k, b := range bars {
 		i, found := slices.BinarySearchFunc(s.ring, b.T, func(e entry, t int64) int { return cmp.Compare(e.bar.T, t) })
-		if !found || s.base+i < s.d.WarmUp(s.p)+s.d.Settle(s.p) {
+		if !found || s.base+i < s.d.WarmUp(s.p)+s.d.Settle(s.p) || s.d.Anchor != nil && s.d.Anchor(s.p)(b.T) < s.first {
 			return nil, false, nil
 		}
 		outs[k] = s.ring[i].out

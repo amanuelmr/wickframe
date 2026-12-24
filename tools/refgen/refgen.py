@@ -213,6 +213,16 @@ def volume(p, bars, t=None):
     return {"volume": v.copy(), "ma": per_window(talib.SMA, v, p["length"])}
 
 
+def periods(t, anchor):
+    """Each bar's anchor period: its UTC day, ISO week or month."""
+    days = t // 86_400_000
+    if anchor == "session":
+        return days
+    if anchor == "week":
+        return (days + 3) // 7  # 1970-01-01 was a Thursday
+    return days.astype("datetime64[D]").astype("datetime64[M]").astype(int)
+
+
 def mfi(p, bars, t=None):
     # The formula, each window summed exactly, with 50 for a window with no
     # flow either way.
@@ -242,6 +252,21 @@ def check_mfi(p, bars, out):
     for i in range(n, len(out)):
         if math.fsum(abs(f) for f in flow[i - n + 1 : i + 1]) >= 1:
             assert abs(out[i] - ref[i]) <= 1e-9 * max(1, abs(ref[i])), (i, out[i], ref[i])
+
+
+def vwap(p, bars, t=None):
+    # Not in TA-Lib: from the first bar of each anchor period, the exact sum
+    # of price times volume over the exact sum of volume.
+    x, v = source(p["source"], *bars), bars[4]
+    per, out = periods(t, p["anchor"]), np.full(len(x), np.nan)
+    for k in np.unique(per):
+        i = np.flatnonzero(per == k)
+        for j in range(len(i)):
+            w = i[: j + 1]
+            vol = math.fsum(v[w])
+            if vol > 0:
+                out[i[j]] = math.fsum(x[w] * v[w]) / vol
+    return {"vwap": out}
 
 
 # Each indicator's cases: its function and the params of each case, as the
@@ -352,10 +377,15 @@ CASES = {
         {"length": 14},
         {"length": 200},
     ]),
+    "vwap": (vwap, [
+        {"anchor": "session", "source": "hlc3"},
+        {"anchor": "session", "source": "close"},
+        {"anchor": "week", "source": "ohlc4"},
+    ]),
 }
 
 # The indicators TA-Lib does not have, whose reference is their formula above.
-FORMULAS = {"vwma", "hma", "keltner", "ichimoku", "mfi"}
+FORMULAS = {"vwma", "hma", "keltner", "ichimoku", "mfi", "vwap"}
 
 
 def read(path):
