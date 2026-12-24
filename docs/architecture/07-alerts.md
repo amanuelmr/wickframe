@@ -22,25 +22,34 @@
 
 ```mermaid
 flowchart LR
-    bus{{"Bus: candle.* (lossless)"}} --> router["Router<br/>(instrument, tf) → shard"]
-    router --> s1["Shard worker 1"]
-    router --> s2["Shard worker N"]
-    s1 --> eval["Evaluate compiled conditions<br/>for alerts on this series"]
+    bus{{"Bus: candle.* and gaps (lossless)"}} --> s1["Series worker<br/>(instrument, tf)"]
+    bus --> s2["Series worker …"]
+    s1 --> eval["Evaluate the conditions<br/>of the alerts on this series"]
     eval -- fire --> tx["DB transaction:<br/>alert_state + alert_events + outbox rows"]
     tx --> disp["Outbox dispatcher"]
     disp --> w["Delivery workers<br/>(per channel kind)"]
     w --> ext[("Webhook · SMTP · Telegram · Discord · ntfy")]
 ```
 
-* **Sharding:** alerts are partitioned by `hash(instrument_id, tf) mod N` (default
-  N = GOMAXPROCS). One goroutine per shard processes events in order, so there is
-  no locking on alert state within a series, and ordering is deterministic.
+* **Workers:** each series (instrument, timeframe) with enabled alerts has one
+  goroutine. It reads the series' updates and gap notices from lossless bus
+  subscriptions into a bounded queue (256), and evaluates them in order, so there
+  is no locking on alert state within a series and ordering is deterministic. A
+  slow series holds back only itself; the bus ends a subscription that lags for
+  5 s, and the worker then starts again from its stored state. A worker that fails
+  (a failed commit, say) restarts with backoff up to 1 min, from stored state.
+  A worker per series rather than hash shards keeps one series' work from
+  queueing behind another's; idle series cost a blocked goroutine each.
 * **Inputs per evaluation:** the candle event plus the indicator outputs required
   by the alerts on that series. These come from the shared indicator cache in the
   same process, so values are identical to what charts show (ADR-0010).
-* **Compiled conditions:** structured conditions and expressions both compile to
-  an `expr` program at save time. Compile errors are rejected by the API with field
-  details. Programs are cached by alert ID and version.
+* **Conditions:** structured conditions (operands: the price, an indicator
+  output, a value) are validated at save time, with field details in the 422, and
+  evaluated by a pure state machine: `(state, update, values) → (state', fire)`.
+  Expressions (M3) will compile to the same evaluation. An indicator output drawn
+  shifted from its bar (Ichimoku's spans) is refused. A move (`moves_up_pct`,
+  `moves_down_pct`) compares the price with the close `bars` closed bars back, as
+  "Moving Up %" does in other tools; its window is in bars, not time.
 
 ### 2.1 Trigger policies
 
@@ -56,9 +65,12 @@ Crossing semantics are defined in the
 
 ### 2.2 State persistence
 
-`alert_state` stores, per alert: `last_eval_t`, `last_eval_rev`, the previous
-operand values needed for crossings, `armed`, `last_fired_t`, and a
-`fire_count_in_bar` marker.
+`alert_state` stores, per alert, one JSON document: the last closed bar's time and
+`rev`, the previous tick's and the last two closed bars' operand values (for
+crossings and corrections), `armed`, whether the condition has been false since
+the last firing, the last firing's time, and the bar it fired on. A change to what
+an alert evaluates (instrument, timeframe, condition, policy), and resuming it,
+start its state over.
 
 * State updates and firings are written **in the same transaction**. After a
   crash, the engine reloads state and continues. Events at or before `last_eval_t`
@@ -67,7 +79,20 @@ operand values needed for crossings, `armed`, `last_fired_t`, and a
   Crash recovery may re-evaluate a few forming ticks, which cannot double-fire
   because firing is recorded atomically with state.
 
-### 2.3 Degraded inputs
+### 2.3 Outages and restarts
+
+* When a series' stream comes back after an outage with bars missing (its first
+  closed bar is `resumed` and later than the bar after the last one evaluated),
+  the worker holds that bar and what follows until the gap notice says the gap
+  is backfilled or unrecoverable, or for at most 2 min. It then evaluates the
+  stored bars of the gap, in order, as `late`, then the held updates.
+* After a restart, each worker first evaluates the stored closed bars since its
+  alerts' last evaluated bar (up to 1,000), as `late`.
+* Forming ticks that arrive after a reconnect but before the source's first
+  closed bar are evaluated live, before the gap's bars: the stream marks a series
+  resumed only on a closed bar. They are real prices, and no bar can fire twice.
+
+### 2.4 Degraded inputs
 
 * If the source is disconnected, the alert shows `degraded` (from
   `source.status`). Evaluation resumes on recovered bars (A5).
@@ -83,7 +108,9 @@ Firing writes, in one transaction:
    `late`).
 2. One `notification_outbox` row per configured channel:
    `(id, event_id, channel_id, idempotency_key = event_id:channel_id,
-   status = pending, attempts = 0, next_attempt_at = now)`.
+   status = pending, attempts = 0, next_attempt_at = now)`, and one without a
+   channel, key `event_id:app`, for the notification in the app itself. Until
+   channels exist, the dispatcher delivers that row by marking it delivered.
 
 The **dispatcher** polls for due outbox rows (PostgreSQL: `SELECT … FOR UPDATE
 SKIP LOCKED`; SQLite: the single writer claims rows in a transaction) and hands
@@ -179,7 +206,7 @@ blocked.
 |---|---|---|
 | `wickframe_alerts_active` | gauge | — |
 | `wickframe_alert_eval_duration_seconds` | histogram | — |
-| `wickframe_alert_eval_lag_seconds` | histogram | — (update publish → evaluated) |
+| `wickframe_alert_eval_lag_seconds` | histogram | — (update received by the engine → its evaluation stored) |
 | `wickframe_alerts_fired_total` | counter | `policy`, `late` |
 | `wickframe_notifications_total` | counter | `kind`, `result` (`ok`, `retry`, `failed`) |
 | `wickframe_notification_delivery_seconds` | histogram | `kind` |

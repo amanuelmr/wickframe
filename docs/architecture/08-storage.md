@@ -56,12 +56,12 @@ Theme and colours are preferences, not part of a layout.
 
 | Table | Columns | Keys |
 |---|---|---|
-| `alerts` | `id`, `owner_id`, `name`, `instrument_id`, `tf`, `condition json`, `policy text`, `rearm_ms int`, `expires_at ms NULL`, `template text`, `enabled bool`, `version int`, timestamps | PK; index `(instrument_id, tf) WHERE enabled` |
+| `alerts` | `id`, `owner_id`, `name`, `instrument_key text`, `tf`, `condition json`, `policy text`, `rearm_ms int`, `expires_at ms` (0 for never), `enabled bool`, `version int`, timestamps | PK; index `(owner_id, id)`; index `(instrument_key, tf) WHERE enabled` |
 | `alert_channels` | `alert_id`, `channel_id` | PK `(alert_id, channel_id)` |
-| `alert_state` | `alert_id`, `last_eval_t`, `last_eval_rev`, `prev json`, `armed bool`, `last_fired_t`, `updated_at` | PK `alert_id` |
-| `alert_events` | `id uuid`, `alert_id`, `bar_t ms`, `fired_at ms`, `values json`, `late bool` | PK; index `(alert_id, fired_at DESC)` |
+| `alert_state` | `alert_id`, `state json` ([07-alerts §2.2](07-alerts.md#22-state-persistence)), `updated_at` | PK `alert_id` |
+| `alert_events` | `id uuid`, `alert_id`, `bar_t ms`, `fired_at ms`, `vals json`, `late bool` | PK; index `(alert_id, id)` |
 | `notification_channels` | `id`, `owner_id`, `kind`, `name`, `config enc`, `enabled`, timestamps | PK |
-| `notification_outbox` | `id uuid`, `event_id`, `channel_id`, `idempotency_key text`, `status text`, `attempts int`, `next_attempt_at ms`, `last_error text NULL`, timestamps | PK; UNIQUE `idempotency_key`; index `(status, next_attempt_at)` |
+| `notification_outbox` | `id uuid`, `event_id`, `channel_id` (NULL for the app itself), `idempotency_key text`, `status text`, `attempts int`, `next_attempt_at ms`, `last_error text NULL`, timestamps | PK; UNIQUE `idempotency_key`; index `(status, next_attempt_at)` |
 | `notification_attempts` | `id`, `outbox_id`, `at ms`, `duration_ms int`, `result text`, `http_status int NULL`, `error text NULL` | PK; index `(outbox_id)` |
 
 ### 1.4 Identity and audit

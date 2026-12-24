@@ -84,6 +84,7 @@ export default defineConfig({
           { text: 'Install', link: '/guide/install' },
           { text: 'Configuration reference', link: '/guide/configuration' },
           { text: 'Data sources', link: '/guide/data-sources' },
+          { text: 'Alerts', link: '/guide/alerts' },
           { text: 'Performance budgets', link: '/perf' },
         ],
       },
