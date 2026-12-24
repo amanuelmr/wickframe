@@ -41,9 +41,11 @@ curl -fsS -i http://127.0.0.1:7317/readyz
 echo
 
 echo "--- /data"
-docker cp "$name:/data" - | tar -tv
-docker cp "$name:/data" - | tar -t | grep -q 'data/secret.key'
-docker cp "$name:/data" - | tar -t | grep -q 'data/wickframe.db'
+# Listed once into a variable: grep -q quitting early would fail tar on a closed pipe.
+files=$(docker cp "$name:/data" - | tar -tv)
+echo "$files"
+grep -q ' data/secret.key$' <<<"$files"
+grep -q ' data/wickframe.db$' <<<"$files"
 
 echo "--- stop"
 docker stop "$name" >/dev/null
