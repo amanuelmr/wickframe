@@ -41,6 +41,7 @@ func builtins() *Registry {
 	r.register(macdDescriptor, newMACD)
 	r.register(stochDescriptor, newStoch)
 	r.register(cciDescriptor, newCCI)
+	r.register(willrDescriptor, newWillR)
 	return r
 }
 
