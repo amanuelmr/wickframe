@@ -189,6 +189,40 @@ components:
       required:
         - connector
       type: object
+    CreateTokenInputBody:
+      additionalProperties: false
+      properties:
+        expiresAt:
+          description: Absent for a token that never expires.
+          format: date-time
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        scopes:
+          description: admin only for an admin.
+          items:
+            type: string
+          minItems: 1
+          type: array
+          uniqueItems: true
+      required:
+        - name
+        - scopes
+      type: object
+    CreateTokenOutputBody:
+      additionalProperties: false
+      properties:
+        secret:
+          description: "The token to send as Authorization: Bearer. It is shown only here, once."
+          type: string
+        token:
+          $ref: "#/components/schemas/Token"
+      required:
+        - token
+        - secret
+      type: object
     CreateUserInputBody:
       additionalProperties: false
       properties:
@@ -1184,6 +1218,47 @@ components:
       required:
         - from
         - to
+      type: object
+    Token:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        expiresAt:
+          description: Absent for a token that never expires.
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        lastUsedAt:
+          description: To the minute; absent for a token never used.
+          format: date-time
+          type: string
+        name:
+          type: string
+        scopes:
+          description: read, write, alerts and admin, in that order.
+          items:
+            type: string
+          type: array
+      required:
+        - id
+        - name
+        - scopes
+        - createdAt
+      type: object
+    TokensOutputBody:
+      additionalProperties: false
+      properties:
+        items:
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/Token"
+          type: array
+      required:
+        - items
       type: object
     User:
       additionalProperties: false
@@ -2528,6 +2603,110 @@ paths:
       summary: Test a data source
       tags:
         - Sources
+  /api/v1/tokens:
+    get:
+      description: Returns the signed-in user's API tokens that are not revoked, newest first, without their secrets.
+      operationId: listTokens
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokensOutputBody"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: List your API tokens
+      tags:
+        - Tokens
+    post:
+      description: "Makes an API token with scopes for the signed-in user and returns its secret, which is never shown again. Programs send it as Authorization: Bearer wf_…; it may call what its scopes allow and the user may do, but not manage tokens."
+      operationId: createToken
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTokenInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateTokenOutputBody"
+          description: Created
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Make an API token
+      tags:
+        - Tokens
+  /api/v1/tokens/{id}:
+    delete:
+      description: Revokes one of the signed-in user's API tokens at once.
+      operationId: revokeToken
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Revoke an API token
+      tags:
+        - Tokens
   /api/v1/users:
     get:
       operationId: listUsers
