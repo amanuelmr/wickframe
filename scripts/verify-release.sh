@@ -3,10 +3,11 @@
 
 # Verifies the published release for the tag in $1, as release-process §2 says:
 # the cosign signature of checksums.txt, the linux/amd64 archive's checksum and
-# provenance, an SBOM for every archive, and the image's signature, provenance
-# and SBOM. For a vX.Y.Z-rc.N tag it also checks that the release is a
-# pre-release, is not the latest release, and that the image's latest tag is
-# not the rc. Needs gh (signed in), cosign, docker and jq.
+# provenance, an SBOM for every archive, the OpenAPI document, and the image's
+# signature, provenance and SBOM. For a vX.Y.Z-rc.N tag it also checks that the
+# release is a pre-release, is not the latest release, and that the image's
+# latest tag is not the rc. The release workflow runs it after publishing; by
+# hand it needs gh (signed in), cosign, docker and jq.
 set -euo pipefail
 
 tag=$1
@@ -25,10 +26,13 @@ gh release download "$tag" --repo "$repo" \
   -p checksums.txt -p checksums.txt.sigstore.json -p "$archive"
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
-grep " $archive\$" checksums.txt | sha256sum -c -
+sha256=(sha256sum)
+command -v sha256sum >/dev/null || sha256=(shasum -a 256)
+grep " $archive\$" checksums.txt | "${sha256[@]}" -c -
 gh attestation verify "$archive" --repo "$repo"
 
 assets=$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')
+grep -qx openapi.yaml <<<"$assets" || { echo "no openapi.yaml in $tag" >&2; exit 1; }
 for a in $(grep -E '\.(tar\.gz|zip)$' <<<"$assets"); do
   grep -qx "$a.sbom.json" <<<"$assets" || { echo "no SBOM for $a" >&2; exit 1; }
 done
