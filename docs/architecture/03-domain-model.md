@@ -37,9 +37,11 @@ classDiagram
 ### 2.1 DataSource
 
 A configured connection to one connector (for example "Binance (spot)"). It has
-an ID (UUIDv7), connector type, display name, encrypted credentials, an enabled
-flag, and status. **Invariant:** credentials are never returned by any API
-(NFR-SEC-02).
+an ID (UUIDv7), connector type, display name, slug, settings, encrypted
+credentials, an enabled flag, and status. **Invariants:** credentials are never
+returned by any API (NFR-SEC-02); the connector type and slug never change, as
+instrument keys hold the slug; a deleted source's slug can only be taken by a
+source of the same connector, whose instruments and candles it then has again.
 
 ### 2.2 Instrument
 
