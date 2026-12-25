@@ -5,6 +5,8 @@ package marketdata
 import (
 	"fmt"
 	"time"
+
+	"github.com/amanuelmr/wickframe/internal/marketdata/session"
 )
 
 var tfCodes = [...]string{
@@ -54,8 +56,38 @@ func BarLength(tf Timeframe) (time.Duration, bool) {
 	return d, ok
 }
 
-// NextBarT returns the open time of the bar after the one opening at t, in
-// UTC: a gap follows a bar when the next bar received opens later than this.
-func NextBarT(t int64, tf Timeframe) int64 {
-	return barsBefore(time.UnixMilli(t).UTC(), tf, -1).UnixMilli()
+// NextBarT returns the open time of the bar expected after the one opening at
+// t, in a market with the named session: a gap follows a bar when the next bar
+// received opens later than this. In a session market it is the next bar in
+// session, so nights, weekends and holidays are no gap; its daily and longer
+// bars are labelled by trading date (package session).
+func NextBarT(t int64, tf Timeframe, sessionName string) int64 {
+	next := barsBefore(time.UnixMilli(t).UTC(), tf, -1)
+	c, ok := session.Lookup(sessionName)
+	if !ok {
+		return next.UnixMilli()
+	}
+	if d, ok := BarLength(tf); ok {
+		// Intraday bars keep their clock alignment, so the first of a session
+		// opens at or before the session's open.
+		if open := c.NextSession(next).Open.Truncate(d); open.After(next) {
+			return open.UnixMilli()
+		}
+		return next.UnixMilli()
+	}
+	for !anyTradingDay(c, next, tf) {
+		next = barsBefore(next, tf, -1)
+	}
+	return next.UnixMilli()
+}
+
+// anyTradingDay reports whether the daily, weekly or monthly bar labelled
+// open has a trading day.
+func anyTradingDay(c *session.Calendar, open time.Time, tf Timeframe) bool {
+	for day := open; day.Before(barsBefore(open, tf, -1)); day = day.AddDate(0, 0, 1) {
+		if c.TradingDay(day) {
+			return true
+		}
+	}
+	return false
 }

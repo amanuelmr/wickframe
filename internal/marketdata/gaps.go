@@ -52,9 +52,10 @@ type gapRetry struct {
 
 // resumption is a series' first closed bar since its stream started.
 type resumption struct {
-	s     Series
-	after int64
-	t     int64
+	s       Series
+	session string
+	after   int64
+	t       int64
 }
 
 // NewGaps returns Gaps that fetches through history, publishes recovered bars
@@ -69,10 +70,11 @@ func NewGaps(store GapStore, history *History, hub *bus.Hub[CandleUpdate], notic
 
 // Resumed reports a series' first closed bar since its stream started or
 // restarted, opening at t, and the newest closed bar its stream delivered
-// before, opening at after, or 0 if none. It never blocks.
-func (g *Gaps) Resumed(s Series, after, t int64) {
+// before, opening at after, or 0 if none, in a market with the named session.
+// It never blocks.
+func (g *Gaps) Resumed(s Series, session string, after, t int64) {
 	g.mu.Lock()
-	g.resumed = append(g.resumed, resumption{s, after, t})
+	g.resumed = append(g.resumed, resumption{s, session, after, t})
 	g.mu.Unlock()
 	g.signal()
 }
@@ -143,7 +145,7 @@ func (g *Gaps) detect(ctx context.Context) error {
 			if r.after > 0 {
 				newest = min(newest, r.after)
 			}
-			from := barsBefore(time.UnixMilli(newest).UTC(), r.s.TF, -1).UnixMilli()
+			from := NextBarT(newest, r.s.TF, r.session)
 			if from < r.t {
 				now := g.clk.Now()
 				gap := Gap{

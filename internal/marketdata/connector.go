@@ -129,6 +129,8 @@ type CandleUpdate struct {
 	// After is, on a Resumed candle, the open time of the newest closed
 	// candle the series' stream delivered before it, or 0; set by the core.
 	After int64
+	// Session is, on a Resumed candle, the instrument's; set by the core.
+	Session string
 }
 
 // Connectors are the connectors of the running sources, by slug.
