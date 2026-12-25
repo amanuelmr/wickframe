@@ -5,6 +5,7 @@ package fake
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -130,4 +131,37 @@ func TestDemoRunsUntilCancelled(t *testing.T) {
 			t.Errorf("closed bar times (-want +got):\n%s", diff)
 		}
 	})
+}
+
+func TestTheInstrumentsSettingListsThatManyInstruments(t *testing.T) {
+	for _, tc := range []struct {
+		setting string
+		want    []string // the first and last symbols
+		err     bool
+	}{
+		{"", []string{"DEMO", "DEMO"}, false},
+		{"1", []string{"DEMO", "DEMO"}, false},
+		{"500", []string{"DEMO", "DEMO500"}, false},
+		{"0", nil, true},
+		{"1001", nil, true},
+		{"many", nil, true},
+	} {
+		sc, err := WithSettings(Demo(), map[string]string{"instruments": tc.setting})
+		if (err != nil) != tc.err {
+			t.Errorf("instruments %q: err = %v, want an error %v", tc.setting, err, tc.err)
+		}
+		if tc.err {
+			continue
+		}
+		ins, err := New(sc, clock.System{}).Instruments(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := []string{ins[0].Symbol, ins[len(ins)-1].Symbol}; !slices.Equal(got, tc.want) {
+			t.Errorf("instruments %q: first and last %q, want %q", tc.setting, got, tc.want)
+		}
+		if tc.setting == "500" && (len(ins) != 500 || ins[1].Symbol != "DEMO002" || ins[1].Display != "DEMO002/USD") {
+			t.Errorf("instruments 500: %d, second %+v", len(ins), ins[1])
+		}
+	}
 }
