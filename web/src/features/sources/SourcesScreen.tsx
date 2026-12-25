@@ -50,9 +50,14 @@ export function SourcesScreen() {
   return (
     <section className="flex max-w-5xl flex-col gap-3">
       <h1 className="text-lg font-medium">Data sources</h1>
-      <Link to="/" className="self-start text-sm underline">
-        Back to the chart
-      </Link>
+      <div className="flex gap-4 text-sm">
+        <Link to="/" className="underline">
+          Back to the chart
+        </Link>
+        <Link to="/settings/import" className="underline">
+          Import candles from a file
+        </Link>
+      </div>
       {notice && (
         <p role="alert" className="font-medium">
           {notice}
