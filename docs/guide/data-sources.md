@@ -10,7 +10,7 @@ redistribute data: each source's terms apply to you.
 | `kraken` | None | The newest 720 bars of each timeframe | Older bars can be [imported from Kraken's files](importing.md). |
 | `coinbase` | None | Back to the listing | Live 1m bars are built from trades. |
 | `alpaca` | An API key, free | As far back as Alpaca serves | US stocks and ETFs. The free plan has the IEX exchange's trades only. |
-| `fake` | None | Generated | An offline demo market, for trying Wickframe without a network. |
+| `fake` | None | Generated | An offline demo market, for trying Wickframe without a network. Its `instruments` setting lists DEMO and up to 999 more (DEMO002 on), for load tests. |
 
 Each source's limits, timeframes and terms are in
 [market data §3](../architecture/04-market-data.md#3-built-in-connector-plan).

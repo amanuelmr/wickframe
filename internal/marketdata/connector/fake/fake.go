@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"strconv"
 	"sync"
 	"time"
 
@@ -55,6 +56,30 @@ type Scenario struct {
 	Price float64
 	Steps []Step
 	Loop  bool
+	// Instruments is how many instruments the market lists: DEMO, then
+	// DEMO002 and on. One when zero.
+	Instruments int
+}
+
+// maxInstruments bounds the instruments setting, well past the 500 that
+// NFR-PERF-04 streams.
+const maxInstruments = 1000
+
+// Settings are the fake market's source settings.
+var Settings = []marketdata.Setting{
+	{ID: "instruments", Title: "Instruments listed, DEMO then DEMO002 and on, up to 1000; for load tests"},
+}
+
+// WithSettings returns sc with a source's settings applied.
+func WithSettings(sc Scenario, settings map[string]string) (Scenario, error) {
+	if s := settings["instruments"]; s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > maxInstruments {
+			return sc, fmt.Errorf("instruments %q is not a number from 1 to %d", s, maxInstruments)
+		}
+		sc.Instruments = n
+	}
+	return sc, nil
 }
 
 // Demo runs forever, with a forming update every second and a close every
@@ -127,16 +152,25 @@ func (f *Connector) Info() marketdata.ConnectorInfo {
 	}
 }
 
-// Instruments implements marketdata.Connector. The fake market has one
-// instrument, DEMO; its prices have two decimals and its volumes four.
+// Instruments implements marketdata.Connector. The fake market lists DEMO and
+// as many more as its Scenario says; their prices have two decimals and their
+// volumes four.
 func (f *Connector) Instruments(ctx context.Context) ([]marketdata.Instrument, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("fake instruments: %w", err)
 	}
-	return []marketdata.Instrument{{
-		Symbol: "DEMO", Display: "DEMO/USD", Kind: marketdata.KindCryptoSpot, Base: "DEMO", Quote: "USD",
-		TickSize: 0.01, LotSize: 0.0001, Session: "24x7", Timezone: "UTC", Status: marketdata.StatusActive,
-	}}, nil
+	out := make([]marketdata.Instrument, max(1, f.sc.Instruments))
+	for i := range out {
+		base := "DEMO"
+		if i > 0 {
+			base = fmt.Sprintf("DEMO%03d", i+1)
+		}
+		out[i] = marketdata.Instrument{
+			Symbol: base, Display: base + "/USD", Kind: marketdata.KindCryptoSpot, Base: base, Quote: "USD",
+			TickSize: 0.01, LotSize: 0.0001, Session: "24x7", Timezone: "UTC", Status: marketdata.StatusActive,
+		}
+	}
+	return out, nil
 }
 
 // start sets up the series of subs that have not streamed before.

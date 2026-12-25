@@ -28,7 +28,16 @@ func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []market
 		return marketdata.ConnectorType{Info: c().Info(), New: func(_, _ map[string]string) (marketdata.Connector, error) { return c(), nil }}
 	}
 	return []marketdata.ConnectorType{
-		plain(func() marketdata.Connector { return fake.New(fake.Demo(), clk) }),
+		{
+			Info: fake.New(fake.Demo(), clk).Info(), Settings: fake.Settings,
+			New: func(settings, _ map[string]string) (marketdata.Connector, error) {
+				sc, err := fake.WithSettings(fake.Demo(), settings)
+				if err != nil {
+					return nil, fmt.Errorf("fake: %w", err)
+				}
+				return fake.New(sc, clk), nil
+			},
+		},
 		plain(func() marketdata.Connector { return binance.New(binance.Options{Clock: clk, Limiters: limiters}) }),
 		plain(func() marketdata.Connector { return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}) }),
 		plain(func() marketdata.Connector { return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}) }),
