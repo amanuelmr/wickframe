@@ -165,7 +165,7 @@ network errors are retried.
 | Kind | Transport | Configuration (encrypted at rest) | Notes |
 |---|---|---|---|
 | `webhook` | HTTPS POST, JSON | URL, signing secret, custom headers | Signed per §6. SSRF protection per §7. |
-| `email` | SMTP | Host, port, username, password, from, to | STARTTLS by default, or implicit TLS; plaintext only with `security: insecure`. A plain-text body; the subject is the alert's name, instrument and timeframe on one line. |
+| `email` | SMTP | Host, port, username, password, from, to | STARTTLS by default, or implicit TLS; plaintext only with `security: insecure`, which refuses a username, so a password never crosses the network in plaintext. A plain-text body; the subject is the alert's name, instrument and timeframe on one line. |
 | `telegram` | Telegram Bot API `sendMessage` | Bot token, chat ID | Plain text, with no parse mode, so nothing in a message is markup; at most 4,096 characters. |
 | `discord` | Discord webhook URL | Webhook URL | Message content of at most 2,000 characters; mentions disabled (`allowed_mentions: {parse: []}`). |
 | `ntfy` | HTTP POST to an ntfy server | Server URL, topic, optional priority and token | The alert's name as the title, on one line; a link to the alerts page. |

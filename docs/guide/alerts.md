@@ -49,7 +49,7 @@ the **Channels** tab of the alerts page, then pick it on the alert:
 | Channel | What it needs |
 |---|---|
 | Webhook | An https URL. Wickframe makes a signing secret and shows it once; keep it to verify deliveries. Extra headers are optional. |
-| Email | An SMTP server, port, sender and recipient; a username and password if it asks for them. STARTTLS by default, or `tls` for implicit TLS. |
+| Email | An SMTP server, port, sender and recipient; a username and password if it asks for them. STARTTLS by default, or `tls` for implicit TLS. `insecure` (plaintext) is for a relay that needs no password. |
 | Telegram | A bot token from @BotFather and the chat ID. |
 | Discord | A channel's webhook URL. |
 | ntfy | The server URL and topic; a token for a protected topic. |
