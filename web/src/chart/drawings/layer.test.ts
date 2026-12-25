@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'vitest';
-import { logicalToTime, timeToLogical } from '../model/bars';
+import { barsBetween, logicalToTime, timeToLogical } from '../model/bars';
 import { type Drawing, hitTest, shapes, type View } from './drawing';
 import { type Change, DrawingLayer } from './layer';
 
@@ -24,6 +24,13 @@ function view(): View {
     height: () => 300,
     measure: (text) => text.length * 7,
     formatPrice: (p) => p.toFixed(2),
+    barsBetween: (from, to) =>
+      barsBetween(
+        slots.map((t) => ({ t })),
+        from,
+        to,
+        H,
+      ),
   };
 }
 
@@ -109,6 +116,44 @@ describe('placing', () => {
     l.pointerDown(x(6 * H), y(900));
     expect(l.selection()?.style.levels).toEqual([0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]);
     expect(l.selection()?.z).toBe(1);
+  });
+
+  test('a channel and an extension take three clicks, and an extension stores its levels', () => {
+    const { l, changes } = layer();
+    for (const tool of ['parallel_channel', 'fib_extension'] as const) {
+      l.startPlacing(tool);
+      l.pointerDown(x(1 * H), y(800));
+      l.pointerDown(x(3 * H), y(900));
+      expect(l.placing?.anchors).toHaveLength(2);
+      l.pointerDown(x(5 * H), y(850));
+      expect(l.selection()?.anchors).toEqual([
+        { t: 1 * H, p: 800 },
+        { t: 3 * H, p: 900 },
+        { t: 5 * H, p: 850 },
+      ]);
+    }
+    expect(l.selection()?.style.levels).toEqual([0, 0.618, 1, 1.272, 1.618, 2, 2.618]);
+    expect(changes).toHaveLength(2);
+  });
+
+  test('a position takes an entry and a target, and its stop mirrors the target', () => {
+    const { l, changes } = layer();
+    l.startPlacing('position');
+    l.pointerDown(x(1 * H), y(800));
+    l.pointerDown(x(4 * H), y(830));
+    expect(l.placing).toBeNull();
+    expect(changes[0]).toMatchObject({
+      kind: 'put',
+      drawing: {
+        tool: 'position',
+        anchors: [
+          { t: 1 * H, p: 800 },
+          { t: 4 * H, p: 830 },
+          { t: 4 * H, p: 770 },
+        ],
+      },
+    });
+    expect(l.selection()?.style.levels).toBeUndefined();
   });
 
   test('Escape cancels a drawing in progress', () => {

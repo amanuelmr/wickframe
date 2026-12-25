@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'vitest';
-import { logicalToTime, prependOlder, replaceFrom, timeToLogical, upsert } from './bars';
+import {
+  barsBetween,
+  logicalToTime,
+  prependOlder,
+  replaceFrom,
+  timeToLogical,
+  upsert,
+} from './bars';
 
 const at = (...ts: number[]) => ts.map((t) => ({ t, v: 0 }));
 const times = (items: { t: number }[]) => items.map((i) => i.t);
@@ -89,4 +96,19 @@ describe('timeToLogical', () => {
 test.each([-3, 0, 0.5, 1.5, 2, 3, 13])('logicalToTime inverts timeToLogical at %d', (logical) => {
   const t = logicalToTime(week, logical, H) as number;
   expect(timeToLogical(week, t, H)).toBeCloseTo(logical, 9);
+});
+
+test('bars between two times count the loaded bars, and every bar length past them', () => {
+  const h = 3_600_000;
+  // A weekend with no bars from 3h to 50h.
+  const items = [0, 1, 2, 3, 50, 51].map((i) => ({ t: i * h }));
+  expect(barsBetween(items, 0, 4 * h, h)).toBe(4);
+  expect(barsBetween(items, 2 * h, 51 * h, h)).toBe(3);
+  expect(barsBetween(items, 1 * h, 1 * h, h)).toBe(0);
+  expect(barsBetween(items, -3 * h, 1 * h, h)).toBe(4);
+  expect(barsBetween(items, -5 * h, -2 * h, h)).toBe(3);
+  expect(barsBetween(items, 51 * h, 54 * h, h)).toBe(3);
+  expect(barsBetween(items, 53 * h, 55 * h, h)).toBe(2);
+  expect(barsBetween(items, -1 * h, 53 * h, h)).toBe(1 + 6 + 1);
+  expect(barsBetween([], 0, h, h)).toBe(0);
 });

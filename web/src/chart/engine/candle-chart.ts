@@ -153,6 +153,8 @@ export interface CandleChart {
     warning: string;
     background: string;
     font: string;
+    up: string;
+    down: string;
   };
   /** The bars shown, oldest first. */
   bars(): readonly Bar[];
@@ -830,6 +832,8 @@ export function createCandleChart(
       warning: colours.warning,
       background: colours.chart.layout.background.color,
       font: colours.chart.layout.fontFamily,
+      up: colours.candles.upColor,
+      down: colours.candles.downColor,
     }),
     bars: () => bars,
     nearStart: () => {

@@ -92,3 +92,28 @@ function indexAtOrAfter(items: readonly Timed[], t: number): number {
   }
   return lo;
 }
+
+/**
+ * How many bars open in [from, to): the items among them, and every barMs before the first
+ * and after the last, where none are loaded.
+ */
+export function barsBetween(
+  items: readonly Timed[],
+  from: number,
+  to: number,
+  barMs: number,
+): number {
+  const first = items[0]?.t;
+  const last = items.at(-1)?.t;
+  if (first === undefined || last === undefined || to <= from) return 0;
+  const loaded = indexAtOrAfter(items, to) - indexAtOrAfter(items, from);
+  const before = Math.max(
+    0,
+    Math.floor((first - from) / barMs) - Math.max(0, Math.floor((first - to) / barMs)),
+  );
+  const after = Math.max(
+    0,
+    Math.ceil((to - last) / barMs) - Math.max(1, Math.ceil((from - last) / barMs)),
+  );
+  return loaded + before + after;
+}
