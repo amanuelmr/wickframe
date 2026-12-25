@@ -17,6 +17,11 @@ import { SymbolSearch } from './SymbolSearch';
 import { type ChartSearch, chartTypes, timeframes } from './search';
 
 const typeNames = { candles: 'Candles', bars: 'Bars', line: 'Line', area: 'Area' };
+const scales = [
+  ['linear', 'Linear', 'Linear'],
+  ['log', 'Log', 'Logarithmic'],
+  ['percent', '%', 'Percentage'],
+] as const;
 
 /**
  * A layout's chart with its menu, symbol search, timeframe, type and indicator pickers,
@@ -35,7 +40,7 @@ export function ChartScreen({
   layout: string;
   menu: ReactNode;
 } & Pick<Parameters<typeof LiveChart>[0], 'range' | 'onView' | 'onLoaded'>) {
-  const { symbol, tf, type = 'candles', volume = true, indicators = [] } = search;
+  const { symbol, tf, type = 'candles', volume = true, scale, indicators = [] } = search;
   const catalogue = useListIndicators().data?.indicators;
   // An indicator drawing volume replaces the volume under the price (10-frontend §2).
   const volumeShown = indicators.some((ind) =>
@@ -114,6 +119,30 @@ export function ChartScreen({
             />
             Volume
           </label>
+          <fieldset className="flex rounded-md border border-border">
+            <legend className="sr-only">Price scale</legend>
+            {scales.map(([m, label, name]) => (
+              <label
+                key={m}
+                title={`${name} scale`}
+                className="cursor-pointer px-2 py-1 text-muted-foreground has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-2 has-focus-visible:outline-accent has-focus-visible:outline-offset-2"
+              >
+                <input
+                  type="radio"
+                  name="price-scale"
+                  value={m}
+                  aria-label={`${name} scale`}
+                  checked={(scale ?? 'linear') === m}
+                  onChange={() => {
+                    const { scale: _, ...rest } = search;
+                    onChange(m === 'linear' ? rest : { ...rest, scale: m });
+                  }}
+                  className="sr-only"
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
           <button
             type="button"
             aria-pressed={open}
@@ -158,6 +187,7 @@ export function ChartScreen({
               tf={tf}
               type={type}
               volume={volume}
+              scale={scale}
               indicators={indicators}
               range={range}
               {...(onView && { onView })}

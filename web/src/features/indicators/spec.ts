@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Descriptor } from '../../api/generated/wickframe';
+import type { ScaleMode } from '../../chart/engine/candle-chart';
 
-/** An indicator on the chart, as kept in the URL. */
+/** An indicator on the chart, as kept in the URL, with its own pane's scale when not linear. */
 export interface ChartIndicator {
   id: string;
   params: Record<string, unknown>;
+  scale?: Exclude<ScaleMode, 'linear'>;
 }
+
+/** A scale as kept: absent when linear or unknown. */
+export const keptScale = (s: unknown): Exclude<ScaleMode, 'linear'> | undefined =>
+  s === 'log' || s === 'percent' ? s : undefined;
 
 /** The most indicators the server computes for one chart. */
 export const maxIndicators = 10;
@@ -41,7 +47,8 @@ export function parseIndicators(raw: unknown): ChartIndicator[] {
       typeof item.params === 'object' && item.params !== null && !Array.isArray(item.params)
         ? (item.params as Record<string, unknown>)
         : {};
-    const ind = { id: item.id, params };
+    const scale = keptScale(item.scale);
+    const ind = { id: item.id, params, ...(scale && { scale }) };
     const key = indicatorKey(ind);
     if (seen.has(key) || out.length === maxIndicators) continue;
     seen.add(key);

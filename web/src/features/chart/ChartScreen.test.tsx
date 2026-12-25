@@ -9,7 +9,7 @@ import { ChartNotice } from './ChartNotice';
 import { ChartScreen } from './ChartScreen';
 import { SourceAttribution } from './SourceAttribution';
 import { SymbolSearch } from './SymbolSearch';
-import { parseChartSearch } from './search';
+import { paneFromSearch, parseChartSearch, searchFromPane } from './search';
 
 // The chart itself has tests of its own, and needs a socket.
 vi.mock('./LiveChart', () => ({ LiveChart: () => <div>chart</div> }));
@@ -167,6 +167,43 @@ test('chart search params keep the indicators, dropping malformed and repeated o
   expect(search.indicators).toEqual([rsi, { id: 'sma', params: {} }]);
   const many = Array.from({ length: 12 }, (_, i) => ({ id: 'sma', params: { length: i + 1 } }));
   expect(parseChartSearch({ indicators: many }).indicators).toHaveLength(10);
+});
+
+test('chart search params keep each pane’s scale, linear left out, and carry them to the layout and back', () => {
+  const search = parseChartSearch({
+    symbol: 'binance:BTCUSDT',
+    scale: 'log',
+    indicators: [
+      { id: 'rsi', params: {}, scale: 'percent' },
+      { id: 'macd', params: {}, scale: 'linear' },
+      { id: 'atr', params: {}, scale: 'logarithmic' },
+    ],
+  });
+  expect(search.scale).toBe('log');
+  expect(search.indicators).toEqual([
+    { id: 'rsi', params: {}, scale: 'percent' },
+    { id: 'macd', params: {} },
+    { id: 'atr', params: {} },
+  ]);
+  expect(parseChartSearch({ scale: 'linear' }).scale).toBeUndefined();
+  const pane = paneFromSearch(search, undefined);
+  expect(pane.scale).toBe('log');
+  expect(searchFromPane(pane)).toEqual(search);
+  expect(paneFromSearch(parseChartSearch({}), undefined)).not.toHaveProperty('scale');
+});
+
+test('the price scale is picked in the toolbar, linear leaving it out of the search', () => {
+  stubAPI({ '/api/v1/sources': { items: [{ slug: 'binance', name: 'Binance' }] } });
+  const onChange = vi.fn();
+  const search = { symbol: 'binance:BTCUSDT', tf: '1h' as const, scale: 'log' as const };
+  withQueries(<ChartScreen layout="l1" menu={null} {...search} onChange={onChange} />);
+  expect(
+    (screen.getByRole('radio', { name: 'Logarithmic scale' }) as HTMLInputElement).checked,
+  ).toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: 'Percentage scale' }));
+  expect(onChange).toHaveBeenLastCalledWith({ ...search, scale: 'percent' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Linear scale' }));
+  expect(onChange).toHaveBeenLastCalledWith({ symbol: 'binance:BTCUSDT', tf: '1h' });
 });
 
 test('symbol search queries the catalogue and selects a result by key', async () => {

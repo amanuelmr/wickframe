@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { GetCandlesTf, type Pane } from '../../api/generated/wickframe';
-import type { ChartType } from '../../chart/engine/candle-chart';
-import { type ChartIndicator, parseIndicators } from '../indicators';
+import type { ChartType, ScaleMode } from '../../chart/engine/candle-chart';
+import { type ChartIndicator, keptScale, parseIndicators } from '../indicators';
 
 /**
  * The chart's URL search params: ?symbol=<instrument key>&tf=<timeframe>, the chart type
- * and volume=false when they are not the default candles with volume, and indicators, a
- * JSON list of {id, params} left out when empty.
+ * and volume=false when they are not the default candles with volume, the price pane's
+ * scale when not linear, and indicators, a JSON list of {id, params, scale} left out when empty.
  */
 export interface ChartSearch {
   symbol: string;
   tf: GetCandlesTf;
   type?: ChartType;
   volume?: false | undefined;
+  scale?: Exclude<ScaleMode, 'linear'>;
   indicators?: ChartIndicator[];
 }
 
@@ -31,11 +32,13 @@ export function parseChartSearch(search: Record<string, unknown>): ChartSearch {
   const tf = timeframes.find((t) => t === search.tf) ?? GetCandlesTf['1m'];
   const type = chartTypes.find((t) => t === search.type && t !== 'candles');
   const indicators = parseIndicators(search.indicators);
+  const scale = keptScale(search.scale);
   return {
     symbol,
     tf,
     ...(type && { type }),
     ...(search.volume === false && { volume: false as const }),
+    ...(scale && { scale }),
     ...(indicators.length > 0 && { indicators }),
   };
 }
@@ -47,6 +50,7 @@ export function searchFromPane(p: Pane): ChartSearch {
     tf: p.tf,
     type: p.type,
     volume: p.volume,
+    scale: p.scale,
     indicators: p.indicators,
   });
 }
@@ -59,6 +63,7 @@ export function paneFromSearch(s: ChartSearch, prev: Pane | undefined): Pane {
     tf: s.tf,
     type: s.type ?? 'candles',
     volume: s.volume !== false,
+    ...(s.scale && { scale: s.scale }),
     indicators: s.indicators ?? [],
     ...(kept && { range: kept }),
   };

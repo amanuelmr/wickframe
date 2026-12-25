@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Bar, IndicatorLines, IndicatorPoint } from '../../chart/engine/candle-chart';
+import type { ChartIndicator } from '../indicators';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
 
@@ -20,6 +21,8 @@ const chart = vi.hoisted(() => ({
   viewChanged: () => {},
   view: null as { from: number; to: number } | null,
   lines: [] as IndicatorLines[],
+  // Each pane's scale as last set: the price pane's under ''.
+  scales: {} as Record<string, string>,
 }));
 
 // The chart engine draws on a canvas, which jsdom lacks, so this one keeps what it
@@ -59,6 +62,9 @@ vi.mock('../../chart/engine/candle-chart', async () => {
           chart.type = type;
         },
         setVolume() {},
+        setScale: (mode: string, key?: string) => {
+          chart.scales[key ?? ''] = mode;
+        },
         setStale: (stale: boolean) => {
           chart.stale = stale;
         },
@@ -300,6 +306,37 @@ test('switches the chart type without making the chart again or loading its bars
   expect(chart.made).toBe(made);
   expect(src.asked).toHaveLength(asked);
   expect(indexes(chart.bars)).toEqual(range(1001, 5000));
+});
+
+test('scales each pane without making the chart again, and a new chart keeps the scales', async () => {
+  const src = await scrolledBack();
+  const made = chart.made;
+  const asked = src.asked.length;
+  const draw = (indicators: ChartIndicator[], scale?: 'log' | 'percent', tf: '1m' | '5m' = '1m') =>
+    rendered?.rerender(
+      <QueryClientProvider client={client}>
+        <LiveChart
+          layout="l1"
+          instrument="binance:BTCUSDT"
+          tf={tf}
+          scale={scale}
+          indicators={indicators}
+        />
+      </QueryClientProvider>,
+    );
+  draw([{ id: 'sma', params: {}, scale: 'percent' }], 'log');
+  expect(chart.scales).toEqual({ '': 'log', sma: 'percent' });
+  expect(chart.made).toBe(made);
+  expect(src.asked).toHaveLength(asked);
+  draw([{ id: 'sma', params: {} }]);
+  expect(chart.scales).toEqual({ '': 'linear', sma: 'linear' });
+
+  draw([{ id: 'sma', params: {}, scale: 'log' }], 'percent');
+  chart.scales = {};
+  // Another timeframe makes the chart again with the same scales.
+  draw([{ id: 'sma', params: {}, scale: 'log' }], 'percent', '5m');
+  await vi.waitFor(() => expect(chart.made).toBe(made + 1));
+  expect(chart.scales).toEqual({ '': 'percent', sma: 'log' });
 });
 
 test('shows the range it is given once the bars load, and reports where a pan settles', async () => {

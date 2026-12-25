@@ -2,23 +2,35 @@
 
 import { type FormEvent, useState } from 'react';
 import type { Descriptor } from '../../api/generated/wickframe';
+import type { ScaleMode } from '../../chart/engine/candle-chart';
+import { keptScale } from './spec';
+
+const scaleNames: Record<ScaleMode, string> = {
+  linear: 'Linear',
+  log: 'Logarithmic',
+  percent: 'Percentage',
+};
 
 /**
  * An indicator's settings, generated from its descriptor: one field per
  * param in descriptor order, an integer or a number as a number field within
- * its schema's bounds and an enum as a select.
+ * its schema's bounds and an enum as a select; and, for one in a pane of its own, that
+ * pane's scale.
  */
 export function IndicatorForm({
   descriptor,
   params,
+  scale,
   onSubmit,
   onCancel,
 }: {
   descriptor: Descriptor;
   params: Record<string, unknown>;
-  onSubmit: (params: Record<string, unknown>) => void;
+  scale?: ScaleMode | undefined;
+  onSubmit: (params: Record<string, unknown>, scale: ReturnType<typeof keptScale>) => void;
   onCancel: () => void;
 }) {
+  const [mode, setMode] = useState<ScaleMode>(scale ?? 'linear');
   const [values, setValues] = useState(() =>
     Object.fromEntries(
       descriptor.params.map((p) => [p.id, String(params[p.id] ?? p.schema.default ?? '')]),
@@ -33,6 +45,7 @@ export function IndicatorForm({
           return [p.id, p.schema.type === 'string' ? v : Number(v)];
         }),
       ),
+      keptScale(mode),
     );
   };
   return (
@@ -80,6 +93,22 @@ export function IndicatorForm({
           </label>
         );
       })}
+      {descriptor.pane === 'separate' && (
+        <label className="flex flex-col text-sm">
+          Scale
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value as ScaleMode)}
+            className="rounded border px-2 py-1"
+          >
+            {Object.entries(scaleNames).map(([m, name]) => (
+              <option key={m} value={m}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button type="submit" className="rounded border px-2 py-1">
         Apply
       </button>
