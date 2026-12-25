@@ -312,6 +312,44 @@ describe('chart types and volume', () => {
     chart.setScale('log', 'unknown');
   });
 
+  it('in percent keeps each series of the pane whole, as the library takes a percentage from each series’ own first point', () => {
+    const chart = createCandleChart(
+      document.createElement('div'),
+      [
+        { key: 'sma', outputs: ['sma'], pane: 'overlay', levels: [] },
+        { key: 'rsi', outputs: ['rsi'], pane: 'separate', levels: [] },
+      ],
+      { type: 'line', volume: true },
+    );
+    const at = (i: number) => ({ t: i * 60_000, values: { sma: i, rsi: i } });
+    chart.setData([bar(1, 10, 11), bar(2, 11, 9), bar(3, 9, 10)]);
+    chart.setIndicator('sma', [at(1), at(2), at(3)]);
+    chart.setIndicator('rsi', [at(1), at(2), at(3)]);
+    const longest = (pane: number) =>
+      lwc.state.raw
+        .filter((s) => s.type === 'Line' && s.pane === pane && !s.removed)
+        .map((s) => s.data.length)
+        .sort();
+    expect(longest(0)).toEqual([2, 2, 2, 2]);
+
+    chart.setScale('percent');
+    chart.update(bar(4, 10, 12));
+    expect(longest(0)).toEqual([0, 0, 3, 4]);
+    expect(longest(1)).toEqual([2, 2]);
+    chart.setType('area');
+    expect(lwc.state.raw.filter((s) => s.type === 'Area').map((s) => s.data.length)).toEqual([
+      4, 0,
+    ]);
+
+    chart.setScale('percent', 'rsi');
+    expect(longest(1)).toEqual([0, 3]);
+    chart.setScale('linear');
+    expect(longest(0)).toEqual([2, 2]);
+    expect(lwc.state.raw.filter((s) => s.type === 'Area').map((s) => s.data.length)).toEqual([
+      2, 3,
+    ]);
+  });
+
   it('draws live updates in a series of their own, which the rest takes over every 100 bars', () => {
     const chart = createCandleChart(document.createElement('div'), [], {
       type: 'line',
