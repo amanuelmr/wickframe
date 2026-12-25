@@ -4,6 +4,8 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -117,11 +119,12 @@ func copyTo(ctx context.Context, conn *pgxpool.Conn, table, path string) error {
 // have no tables unless force, and leaves it at schema; run Migrate after. It
 // refuses while a server holds the database.
 func (s *Store) Load(ctx context.Context, dir string, files []string, schema int64, force bool) error {
-	conn, err := s.pool.Acquire(ctx)
+	dc, err := stdlib.GetPoolConnector(s.pool).Connect(ctx)
 	if err != nil {
 		return fmt.Errorf("postgres restore: %w", err)
 	}
-	defer conn.Release()
+	defer func() { _ = dc.Close() }()
+	conn := dc.(*stdlib.Conn).Conn()
 	var ok bool
 	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", serverLock).Scan(&ok); err != nil {
 		return fmt.Errorf("postgres restore: %w", err)
@@ -131,8 +134,15 @@ func (s *Store) Load(ctx context.Context, dir string, files []string, schema int
 	}
 	defer func() { _, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", serverLock) }()
 
+	// One transaction drops the old tables, migrates and loads, so a failure
+	// leaves the database as it was.
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres restore: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	var existing []string
-	if err := conn.QueryRow(ctx, `SELECT coalesce(array_agg(tablename::text), '{}') FROM pg_tables WHERE schemaname = current_schema()`).Scan(&existing); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(tablename::text), '{}') FROM pg_tables WHERE schemaname = current_schema()`).Scan(&existing); err != nil {
 		return fmt.Errorf("postgres restore: %w", err)
 	}
 	if len(existing) > 0 {
@@ -143,11 +153,12 @@ func (s *Store) Load(ctx context.Context, dir string, files []string, schema int
 		for i, t := range existing {
 			ids[i] = pgx.Identifier{t}.Sanitize()
 		}
-		if _, err := conn.Exec(ctx, "DROP TABLE "+strings.Join(ids, ", ")+" CASCADE"); err != nil {
+		if _, err := tx.Exec(ctx, "DROP TABLE "+strings.Join(ids, ", ")+" CASCADE"); err != nil {
 			return fmt.Errorf("postgres restore: drop the old tables: %w", err)
 		}
 	}
-	sqlDB := stdlib.OpenDBFromPool(s.pool)
+	sqlDB := sql.OpenDB(inTx{dc.(*stdlib.Conn)})
+	sqlDB.SetMaxOpenConns(1)
 	defer func() { _ = sqlDB.Close() }()
 	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Postgres, goose.WithGoMigrations(migrations.PostgresGo...))
 	if err != nil {
@@ -156,12 +167,6 @@ func (s *Store) Load(ctx context.Context, dir string, files []string, schema int
 	if _, err := p.UpTo(ctx, schema); err != nil {
 		return fmt.Errorf("postgres restore: migrate to %d: %w", schema, err)
 	}
-
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("postgres restore: %w", err)
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	all, err := names(ctx, tx)
 	if err != nil {
 		return err
@@ -204,6 +209,36 @@ END LOOP; END $$`); err != nil {
 		return fmt.Errorf("postgres restore: %w", err)
 	}
 	return nil
+}
+
+// inTx is a database/sql connector for one connection inside a transaction,
+// on which goose's transactions are savepoints, so its migrations commit only
+// with that transaction.
+type inTx struct{ *stdlib.Conn }
+
+func (c inTx) Connect(context.Context) (driver.Conn, error) { return c, nil }
+func (c inTx) Driver() driver.Driver                        { return stdlib.GetDefaultDriver() }
+
+// Close leaves the connection to Load, which releases it.
+func (c inTx) Close() error { return nil }
+
+func (c inTx) BeginTx(ctx context.Context, _ driver.TxOptions) (driver.Tx, error) {
+	if _, err := c.Conn.Conn().Exec(ctx, "SAVEPOINT goose"); err != nil {
+		return nil, fmt.Errorf("savepoint: %w", err)
+	}
+	return savepoint{c.Conn.Conn()}, nil
+}
+
+type savepoint struct{ conn *pgx.Conn }
+
+func (s savepoint) Commit() error {
+	_, err := s.conn.Exec(context.Background(), "RELEASE SAVEPOINT goose")
+	return err //nolint:wrapcheck // database/sql's own error path
+}
+
+func (s savepoint) Rollback() error {
+	_, err := s.conn.Exec(context.Background(), "ROLLBACK TO SAVEPOINT goose")
+	return err //nolint:wrapcheck // database/sql's own error path
 }
 
 func copyFrom(ctx context.Context, tx pgx.Tx, table, path string) error {

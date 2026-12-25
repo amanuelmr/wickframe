@@ -171,7 +171,7 @@ each file's size and SHA-256. Both commands take the server's configuration
 | Mode | `wickframe backup` | `wickframe restore <file>` |
 |---|---|---|
 | SQLite | An online, consistent snapshot with `VACUUM INTO`, while the server runs. | Copies the snapshot's pages into the database with SQLite's backup API, holding it in exclusive locking mode. |
-| PostgreSQL | In-process, with no `pg_dump`: one `REPEATABLE READ` read-only transaction writes each table with binary `COPY TO`, in creation order. | Migrates an empty database to the archive's schema, then loads each table with binary `COPY FROM` in one transaction and resets identity sequences. |
+| PostgreSQL | In-process, with no `pg_dump`: one `REPEATABLE READ` read-only transaction writes each table with binary `COPY TO`, in creation order. | In one transaction, so a failure leaves the database as it was: drops the old tables (with `--force`), migrates to the archive's schema, loads each table with binary `COPY FROM` and resets identity sequences. |
 
 * After a restore, migrations run, so an archive from an older Wickframe restores
   into a newer one. An archive whose schema is newer than the binary's is
