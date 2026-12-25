@@ -4,11 +4,13 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"time"
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/alpaca"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/binance"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/coinbase"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
@@ -30,6 +32,17 @@ func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []market
 		plain(func() marketdata.Connector { return binance.New(binance.Options{Clock: clk, Limiters: limiters}) }),
 		plain(func() marketdata.Connector { return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}) }),
 		plain(func() marketdata.Connector { return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}) }),
+		{
+			Info: alpaca.New(alpaca.Options{}).Info(), Settings: alpaca.Settings,
+			New: func(settings, secrets map[string]string) (marketdata.Connector, error) {
+				o, err := alpaca.FromSettings(settings, secrets)
+				if err != nil {
+					return nil, fmt.Errorf("alpaca: %w", err)
+				}
+				o.Clock, o.Limiters = clk, limiters
+				return alpaca.New(o), nil
+			},
+		},
 	}
 }
 
