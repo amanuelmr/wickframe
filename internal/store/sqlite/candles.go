@@ -22,7 +22,7 @@ func (s *Store) UpsertCandles(ctx context.Context, candles []marketdata.Candle) 
 		return fmt.Errorf("upsert candles: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := s.w.WithTx(tx)
+	q := s.queries(tx)
 	for _, c := range candles {
 		p := db.UpsertCandleParams{
 			InstrumentID: int64(c.InstrumentID),

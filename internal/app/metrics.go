@@ -4,6 +4,7 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"runtime"
 	"runtime/debug"
@@ -116,4 +117,37 @@ func (s sourceStates) Collect(ch chan<- prometheus.Metric) {
 			ch <- prometheus.MustNewConstMetric(s.desc, prometheus.GaugeValue, v, slug, string(each))
 		}
 	}
+}
+
+// scrapeTimeout bounds the database query a scrape of the outbox makes.
+const scrapeTimeout = 5 * time.Second
+
+// registerOutboxMetrics adds wickframe_outbox_pending and
+// wickframe_outbox_dead_letters, counted in the database when scraped.
+func registerOutboxMetrics(reg prometheus.Registerer, backlog func(context.Context) (pending, failed int64, err error)) {
+	reg.MustRegister(outboxBacklog{
+		backlog,
+		prometheus.NewDesc("wickframe_outbox_pending", "Notification deliveries waiting to be sent or retried.", nil, nil),
+		prometheus.NewDesc("wickframe_outbox_dead_letters", "Notification deliveries that failed for good and wait for a retry by hand.", nil, nil),
+	})
+}
+
+type outboxBacklog struct {
+	backlog         func(context.Context) (pending, failed int64, err error)
+	pending, failed *prometheus.Desc
+}
+
+func (o outboxBacklog) Describe(ch chan<- *prometheus.Desc) { ch <- o.pending; ch <- o.failed }
+
+// Collect reports nothing when the database does not answer, so the series
+// go missing rather than read 0.
+func (o outboxBacklog) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), scrapeTimeout)
+	defer cancel()
+	pending, failed, err := o.backlog(ctx)
+	if err != nil {
+		return
+	}
+	ch <- prometheus.MustNewConstMetric(o.pending, prometheus.GaugeValue, float64(pending))
+	ch <- prometheus.MustNewConstMetric(o.failed, prometheus.GaugeValue, float64(failed))
 }

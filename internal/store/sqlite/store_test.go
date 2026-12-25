@@ -3,6 +3,7 @@
 package sqlite
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -140,5 +141,29 @@ func TestTheAuditLogIsAppendOnly(t *testing.T) {
 		if _, err := s.write.ExecContext(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), "append-only") {
 			t.Errorf("%s = %v, want refused", stmt, err)
 		}
+	}
+}
+
+func TestFailedStatementsAreCountedButCancelledOnesAreNot(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "w.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var failed int
+	s.CountErrors(func() { failed++ })
+	if _, err := s.Layouts(t.Context(), id.New(time.UnixMilli(1)), "", 10); err != nil || failed != 0 {
+		t.Fatalf("a query that succeeds: %v, counted %d", err, failed)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.Layouts(cancelled, id.New(time.UnixMilli(1)), "", 10); err == nil || failed != 0 {
+		t.Errorf("a cancelled query: %v, counted %d, want an error not counted", err, failed)
+	}
+	_ = s.Close()
+	if _, err := s.Layouts(t.Context(), id.New(time.UnixMilli(1)), "", 10); err == nil || failed != 1 {
+		t.Errorf("a query on a closed database: %v, counted %d, want an error counted once", err, failed)
 	}
 }

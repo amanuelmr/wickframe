@@ -139,7 +139,7 @@ func (s *Store) inTx(ctx context.Context, f func(q *db.Queries) error) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := f(s.w.WithTx(tx)); err != nil {
+	if err := f(s.queries(tx)); err != nil {
 		return err
 	}
 	return tx.Commit()

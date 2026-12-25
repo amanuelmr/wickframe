@@ -21,8 +21,9 @@ import (
 
 // Store is a PostgreSQL connection pool.
 type Store struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool   *pgxpool.Pool
+	q      *db.Queries
+	tracer *errorTracer
 }
 
 // Open connects to the database at dsn. Call Migrate before use.
@@ -33,6 +34,8 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	}
 	cfg.MaxConns = int32(min(4*runtime.GOMAXPROCS(0), 32)) //nolint:gosec // at most 32
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30s"
+	tracer := &errorTracer{}
+	cfg.ConnConfig.Tracer = tracer
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
@@ -41,7 +44,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	return &Store{pool: pool, q: db.New(pool)}, nil
+	return &Store{pool: pool, q: db.New(pool), tracer: tracer}, nil
 }
 
 // Migrate applies pending migrations while holding an advisory lock, so

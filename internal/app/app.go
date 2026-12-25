@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/amanuelmr/wickframe/internal/alert"
@@ -137,6 +139,9 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
+	store.CountErrors(promauto.With(metrics).NewCounter(prometheus.CounterOpts{
+		Name: "wickframe_db_errors_total", Help: "Database statements that failed, other than those cancelled.",
+	}).Inc)
 	componentsRunning := false
 	defer func() {
 		// Closing it under a running persister would lose what it holds.
@@ -156,6 +161,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	build := func(s marketdata.Source) (marketdata.Connector, error) { return service.Build(s) }
 	sources := marketdata.NewRegistry(ctx, build, store, pub, statuses, clk, log)
 	registerSourceMetrics(metrics, sources)
+	registerOutboxMetrics(metrics, store.Backlog)
 	service = marketdata.NewSourceService(store, keys, connectorTypes(clk, limiters), sources, clk, log)
 	history := marketdata.NewHistory(store, store, clk, sources)
 	backfills := bus.New[marketdata.Gap]()
@@ -291,6 +297,7 @@ type store interface {
 	notify.Repository
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error
+	CountErrors(failed func())
 	SchemaVersions(ctx context.Context) (current, newest int64, err error)
 }
 

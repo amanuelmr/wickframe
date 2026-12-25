@@ -75,6 +75,9 @@ type DeliveryView struct {
 // Repository stores channels and deliveries.
 type Repository interface {
 	Outbox
+	// Backlog returns how many deliveries are pending and how many failed for
+	// good, the dead letters.
+	Backlog(ctx context.Context) (pending, failed int64, err error)
 	CreateChannel(ctx context.Context, c Channel) error
 	// Channel returns an owner's channel, or ErrNotFound.
 	Channel(ctx context.Context, owner, channel id.ID) (Channel, error)

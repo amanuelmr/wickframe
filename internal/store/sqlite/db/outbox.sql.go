@@ -66,6 +66,38 @@ func (q *Queries) ClaimOutbox(ctx context.Context, arg ClaimOutboxParams) ([]Cla
 	return items, nil
 }
 
+const countOutbox = `-- name: CountOutbox :many
+SELECT status, count(*) AS n FROM notification_outbox WHERE status IN ('pending', 'failed') GROUP BY status
+`
+
+type CountOutboxRow struct {
+	Status string
+	N      int64
+}
+
+func (q *Queries) CountOutbox(ctx context.Context) ([]CountOutboxRow, error) {
+	rows, err := q.db.QueryContext(ctx, countOutbox)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountOutboxRow
+	for rows.Next() {
+		var i CountOutboxRow
+		if err := rows.Scan(&i.Status, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const finishOutbox = `-- name: FinishOutbox :exec
 
 UPDATE notification_outbox

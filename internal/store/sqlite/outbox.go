@@ -38,6 +38,24 @@ func (s *Store) Claim(ctx context.Context, now, until int64, limit int) ([]notif
 	return out, nil
 }
 
+// Backlog implements notify.Repository.
+func (s *Store) Backlog(ctx context.Context) (pending, failed int64, err error) {
+	rows, err := s.r.CountOutbox(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("count outbox: %w", err)
+	}
+	for _, r := range rows {
+		switch notify.Status(r.Status) {
+		case notify.Pending:
+			pending = r.N
+		case notify.Failed:
+			failed = r.N
+		case notify.Delivered:
+		}
+	}
+	return pending, failed, nil
+}
+
 // SystemEvent implements notify.Outbox.
 func (s *Store) SystemEvent(ctx context.Context, event id.ID) (notify.Event, error) {
 	r, err := s.r.GetSystemEvent(ctx, event[:])

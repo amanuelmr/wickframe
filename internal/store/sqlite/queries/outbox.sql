@@ -55,3 +55,6 @@ WHERE id IN (
     ORDER BY next_attempt_at, id LIMIT sqlc.arg(page_size)
 )
 RETURNING id, event_id, system_event_id, channel_id, idempotency_key, attempts, next_attempt_at;
+
+-- name: CountOutbox :many
+SELECT status, count(*) AS n FROM notification_outbox WHERE status IN ('pending', 'failed') GROUP BY status;
