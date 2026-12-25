@@ -45,6 +45,18 @@ type server struct {
 // over the default SQLite database unless they say otherwise.
 func startServer(t *testing.T, set map[string]any) server {
 	t.Helper()
+	base, logs := runServer(t, set)
+	m := regexp.MustCompile(`setup token ([A-Za-z0-9_-]+)`).FindStringSubmatch(logs.String())
+	if m == nil {
+		t.Fatalf("no setup token in the logs:\n%s", logs.String())
+	}
+	return server{base: base, token: m[1]}
+}
+
+// runServer runs Wickframe in server mode, with a new secret key unless set
+// has one, until the test ends, and returns its URL and logs.
+func runServer(t *testing.T, set map[string]any) (string, *syncBuffer) {
+	t.Helper()
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	all := map[string]any{"mode": "server", "security.secretKey": base64.StdEncoding.EncodeToString(key)}
@@ -53,10 +65,10 @@ func startServer(t *testing.T, set map[string]any) server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var logs syncBuffer
+	logs := new(syncBuffer)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), all), slog.New(slog.NewTextHandler(&logs, nil))) }()
+	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), all), slog.New(slog.NewTextHandler(logs, nil))) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -64,11 +76,7 @@ func startServer(t *testing.T, set map[string]any) server {
 		}
 	})
 	waitReady(t, ln.Addr().String())
-	m := regexp.MustCompile(`setup token ([A-Za-z0-9_-]+)`).FindStringSubmatch(logs.String())
-	if m == nil {
-		t.Fatalf("no setup token in the logs:\n%s", logs.String())
-	}
-	return server{base: "http://" + ln.Addr().String(), token: m[1]}
+	return "http://" + ln.Addr().String(), logs
 }
 
 // client is a browser of one session: it keeps the session cookie, which Go's

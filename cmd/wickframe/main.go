@@ -49,6 +49,8 @@ func newRootCmd() *cobra.Command {
 		newConfigCmd(),
 		newHealthcheckCmd(),
 		newUserCmd(),
+		newBackupCmd(),
+		newRestoreCmd(),
 		&cobra.Command{
 			Use:   "openapi",
 			Short: "Print the HTTP API's OpenAPI document as YAML",

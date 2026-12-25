@@ -93,7 +93,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go test -race -tags integration ./internal/store/...
-      - run: go test -race -tags integration -run TestServerModeSecurityOnPostgres ./internal/app/
+      - run: go test -race -tags integration -run 'TestServerModeSecurityOnPostgres|TestRestoreDrillOnPostgres' ./internal/app/
       # The race detector makes timings meaningless, so NFR-PERF-07 is asserted here.
       - run: go test -count=1 -v -tags integration -run 'TestContract/history_reads' ./internal/store/postgres/
 
