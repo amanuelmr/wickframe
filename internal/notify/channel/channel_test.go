@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -156,15 +157,43 @@ func TestMessagesCannotMentionOrInjectHeaders(t *testing.T) {
 	}
 }
 
-func TestAnURLsSecretNeverReachesTheError(t *testing.T) {
+// No failure, including a receiver that echoes the request back, puts a
+// secret in the error the dispatcher records and logs.
+func TestNoSecretReachesAnError(t *testing.T) {
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprintf(w, "%s %v %s", r.URL, r.Header, b) //nolint:gosec // G705: a test receiver echoing the request is the point
+	}))
+	defer echo.Close()
 	l, _ := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	addr := "http://" + l.Addr().String()
+	refused := "http://" + l.Addr().String()
 	_ = l.Close() // nothing listens there now
-	tr := testTransport(addr)
-	for k, cfg := range configs(addr) {
-		r := notifier(tr, k).Send(t.Context(), cfg, message())
-		if r.Err == nil || strings.Contains(r.Err.Error(), "SECRET") || r.Permanent {
-			t.Errorf("%s: %v (permanent %v), want a retried error without the secret", k, r.Err, r.Permanent)
+	strict := httpx.NewClient(httpx.Policy{Mode: httpx.ModeServer}, httpx.ClientOptions{AllowHTTP: true})
+	blocked := Transport{HTTPS: strict, HTTP: strict, Dialer: &net.Dialer{Control: httpx.Policy{Mode: httpx.ModeServer}.Control}, Now: time.Now, Telegram: echo.URL}
+	secrets := []string{"SECRET", "abc", signing, strings.TrimPrefix(signing, "whsec_"), "pw_SECRET"}
+
+	for name, tc := range map[string]struct {
+		tr  Transport
+		url string
+	}{"echoing 500": {testTransport(echo.URL), echo.URL}, "refused": {testTransport(refused), refused}, "blocked": {blocked, echo.URL}} {
+		cfgs := configs(tc.url)
+		host, port, _ := net.SplitHostPort(strings.TrimPrefix(tc.url, "http://"))
+		if tc.url == echo.URL {
+			host, port, _ = smtpServer(t, "550 no such user", false)
+		}
+		cfgs[notify.Email] = notify.Config{Settings: map[string]string{"host": host, "port": port, "security": "insecure", "username": "ann", "from": "a@example.com", "to": "b@example.com"}, Secrets: map[string]string{"password": "pw_SECRET"}}
+		for k, cfg := range cfgs {
+			r := notifier(tc.tr, k).Send(t.Context(), cfg, message())
+			if r.Err == nil {
+				t.Errorf("%s, %s: no error", name, k)
+				continue
+			}
+			for _, s := range secrets {
+				if strings.Contains(r.Err.Error(), s) {
+					t.Errorf("%s, %s: error %q holds the secret %q", name, k, r.Err, s)
+				}
+			}
 		}
 	}
 }
@@ -295,5 +324,17 @@ func TestRetryAfterIsReadInSecondsOrAsADate(t *testing.T) {
 		if got := retryAfter(v, t0); got != want {
 			t.Errorf("retryAfter(%q) = %s, want %s", v, got, want)
 		}
+	}
+}
+
+func TestEmailRefusesAPasswordOverAnInsecureConnection(t *testing.T) {
+	email := notifier(testTransport(""), notify.Email)
+	cfg := notify.Config{Settings: map[string]string{"host": "mail.test", "security": "insecure", "username": "ann"}}
+	if err := email.Validate(cfg); err == nil {
+		t.Error("insecure with a username is valid, want refused")
+	}
+	cfg.Settings["security"] = "starttls"
+	if err := email.Validate(cfg); err != nil {
+		t.Errorf("starttls with a username = %v", err)
 	}
 }

@@ -251,6 +251,9 @@ func (email) Validate(cfg notify.Config) error {
 	default:
 		return errors.New("security must be starttls, tls or insecure")
 	}
+	if cfg.Settings["security"] == "insecure" && cfg.Settings["username"] != "" {
+		return errors.New("insecure security sends no password: it would cross the network in plaintext")
+	}
 	for _, k := range []string{"from", "to"} {
 		if v, ok := cfg.Settings[k]; ok {
 			if _, err := mail.ParseAddress(v); err != nil {
@@ -305,7 +308,6 @@ func (e email) Send(ctx context.Context, cfg notify.Config, msg notify.Message) 
 		}
 	}
 	if user := cfg.Settings["username"]; user != "" {
-		// PlainAuth refuses to send the password over plaintext, but to localhost.
 		if err := c.Auth(smtp.PlainAuth("", user, cfg.Secrets["password"], host)); err != nil {
 			return smtpResult(err)
 		}
