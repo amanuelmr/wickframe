@@ -49,6 +49,14 @@ its newest 100 bars and the rest (10-frontend §7), and the throttled run holds
 re-sends every series when a time point is added: about 300–400 ms at 4×, once
 per bar.
 
+The NFR-PERF-02 test also draws eight drawings, one of each of the trend line,
+rectangle, Fibonacci retracement, parallel channel, Fibonacci extension, position,
+price range and date range, each across all the bars loaded so all stay on screen.
+With them the M4 holds 60.0 fps and 59.0 fps at 4×, p95 frame 16.7–16.8 ms. A pane
+in percent scale is drawn whole, not split, as Lightweight Charts takes each series'
+percentage from its own first bar shown; there each live update rebuilds the pane's
+series again.
+
 ## Method
 
 **NFR-PERF-07** (`internal/store/storetest/history.go`, run by the SQLite and
