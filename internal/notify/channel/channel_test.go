@@ -134,6 +134,36 @@ func TestAWebhookIsSignedTheStandardWebhooksWay(t *testing.T) {
 	}
 }
 
+func TestAWebhookSendsTheAppsOwnEventSigned(t *testing.T) {
+	srv, got := receiver(t, 200, nil)
+	cfg := configs(srv.URL)[notify.Webhook]
+	cfg.Key = "e2:c1"
+	src := notify.SourceState{Slug: "binance", Name: "Binance", Connector: "binance", State: "error", Error: "HTTP 451"}
+	msg := notify.Message{Event: &notify.Event{Type: notify.SourceDown, At: t0.UnixMilli(), Source: src}}
+	if r := notifier(testTransport(""), notify.Webhook).Send(t.Context(), cfg, msg); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	req := (*got)[0]
+	key, _ := webhooksig.DecodeSecret(signing)
+	if err := webhooksig.Verify(key, req.header.Get("webhook-id"), req.header.Get("webhook-timestamp"), req.header.Get("webhook-signature"), req.body, t0, webhooksig.DefaultTolerance); err != nil {
+		t.Fatalf("signature: %v", err)
+	}
+	want := `{"type":"source.down","version":1,"id":"e2:c1","occurredAt":"` + t0.UTC().Format(time.RFC3339Nano) + `","source":{"slug":"binance","name":"Binance","connector":"binance","state":"error","error":"HTTP 451"}}`
+	if string(req.body) != want {
+		t.Errorf("body\n got %s\nwant %s", req.body, want)
+	}
+}
+
+func TestAWebhookSubscribesOnlyToKnownEvents(t *testing.T) {
+	n := notifier(testTransport(""), notify.Webhook)
+	if err := n.Validate(notify.Config{Settings: map[string]string{"events": "source.down, source.up"}}); err != nil {
+		t.Errorf("both source events: %v", err)
+	}
+	if err := n.Validate(notify.Config{Settings: map[string]string{"events": "source.down,alert.fired"}}); err == nil {
+		t.Error("alert.fired was taken: it goes to the channels an alert names")
+	}
+}
+
 func TestMessagesCannotMentionOrInjectHeaders(t *testing.T) {
 	srv, got := receiver(t, 200, nil)
 	tr := testTransport("")

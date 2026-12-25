@@ -18,6 +18,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +124,7 @@ func (webhook) Settings() []notify.Setting {
 		{ID: "allowHTTP", Title: "Allow plain http (true or false)"},
 		{ID: "signingSecret", Title: "Signing secret (whsec_…), made for you if left empty", Secret: true},
 		{ID: "headers", Title: "Extra headers, one Name: value per line", Secret: true},
+		{ID: "events", Title: "The app's events to send too, comma-separated: source.down, source.up (admins only)"},
 	}
 }
 
@@ -135,6 +137,11 @@ func (webhook) Validate(cfg notify.Config) error {
 	if s, ok := cfg.Secrets["signingSecret"]; ok {
 		if _, err := webhooksig.DecodeSecret(s); err != nil {
 			return errors.New("signingSecret must be a whsec_ secret of at least 24 bytes")
+		}
+	}
+	for _, t := range notify.Subscribed(notify.Channel{Settings: cfg.Settings}) {
+		if !slices.Contains(notify.EventTypes, t) {
+			return fmt.Errorf("events: %q is not one of %s", t, strings.Join(notify.EventTypes, ", "))
 		}
 	}
 	_, err := extraHeaders(cfg.Secrets["headers"])
@@ -185,11 +192,16 @@ type eventAlert struct {
 	Name string `json:"name"`
 }
 
+// sourceEvent is the webhook body of source.down and source.up, version 1.
+type sourceEvent struct {
+	Type       string             `json:"type"`
+	Version    int                `json:"version"`
+	ID         string             `json:"id"`
+	OccurredAt time.Time          `json:"occurredAt"`
+	Source     notify.SourceState `json:"source"`
+}
+
 func (w webhook) Send(ctx context.Context, cfg notify.Config, msg notify.Message) notify.SendResult {
-	text, err := msg.Text()
-	if err != nil {
-		return notify.SendResult{Err: err, Permanent: true}
-	}
 	key, err := webhooksig.DecodeSecret(cfg.Secrets["signingSecret"])
 	if err != nil {
 		return notify.SendResult{Err: errors.New("the signing secret is not valid"), Permanent: true}
@@ -198,6 +210,32 @@ func (w webhook) Send(ctx context.Context, cfg notify.Config, msg notify.Message
 	if err != nil {
 		return notify.SendResult{Err: err, Permanent: true}
 	}
+	body, err := webhookBody(cfg.Key, msg)
+	if err != nil {
+		return notify.SendResult{Err: err, Permanent: true}
+	}
+	ts := w.t.Now().Unix()
+	header.Set("Content-Type", "application/json")
+	header.Set(webhooksig.HeaderID, cfg.Key)
+	header.Set(webhooksig.HeaderTimestamp, strconv.FormatInt(ts, 10))
+	header.Set(webhooksig.HeaderSignature, webhooksig.Sign(key, cfg.Key, ts, body))
+	return w.t.post(ctx, w.t.client(cfg), cfg.Settings["url"], header, body)
+}
+
+// webhookBody returns the event a webhook posts for msg, with the delivery's
+// idempotency key as its ID.
+func webhookBody(key string, msg notify.Message) ([]byte, error) {
+	if ev := msg.Event; ev != nil {
+		body, err := json.Marshal(sourceEvent{Type: ev.Type, Version: 1, ID: key, OccurredAt: time.UnixMilli(ev.At).UTC(), Source: ev.Source})
+		if err != nil {
+			return nil, fmt.Errorf("encode the event: %w", err)
+		}
+		return body, nil
+	}
+	text, err := msg.Text()
+	if err != nil {
+		return nil, err //nolint:wrapcheck // Text names the template
+	}
 	values := map[string]float64{}
 	for k, v := range msg.Values {
 		if v == v { // NaN is not JSON
@@ -205,7 +243,7 @@ func (w webhook) Send(ctx context.Context, cfg notify.Config, msg notify.Message
 		}
 	}
 	ev := event{
-		Type: "alert.fired", Version: 1, ID: cfg.Key, Alert: eventAlert{ID: msg.AlertID, Name: msg.Alert.Name},
+		Type: "alert.fired", Version: 1, ID: key, Alert: eventAlert{ID: msg.AlertID, Name: msg.Alert.Name},
 		Instrument: msg.Instrument, Timeframe: msg.Timeframe, Values: values, BarTime: msg.Time.UTC(),
 		FiredAt: msg.FiredAt.UTC(), Late: msg.Late, Message: text, URL: msg.URL,
 	}
@@ -214,14 +252,9 @@ func (w webhook) Send(ctx context.Context, cfg notify.Config, msg notify.Message
 	}
 	body, err := json.Marshal(ev)
 	if err != nil {
-		return notify.SendResult{Err: fmt.Errorf("encode the event: %w", err), Permanent: true}
+		return nil, fmt.Errorf("encode the event: %w", err)
 	}
-	ts := w.t.Now().Unix()
-	header.Set("Content-Type", "application/json")
-	header.Set(webhooksig.HeaderID, cfg.Key)
-	header.Set(webhooksig.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	header.Set(webhooksig.HeaderSignature, webhooksig.Sign(key, cfg.Key, ts, body))
-	return w.t.post(ctx, w.t.client(cfg), cfg.Settings["url"], header, body)
+	return body, nil
 }
 
 type email struct{ t Transport }
