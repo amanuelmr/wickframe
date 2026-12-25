@@ -9,6 +9,7 @@ redistribute data: each source's terms apply to you.
 | `binance` | None | Back to the listing | The default. Binance blocks some countries, the US among them. |
 | `kraken` | None | The newest 720 bars of each timeframe | Older bars can be imported from CSV once import lands. |
 | `coinbase` | None | Back to the listing | Live 1m bars are built from trades. |
+| `alpaca` | An API key, free | As far back as Alpaca serves | US stocks and ETFs. The free plan has the IEX exchange's trades only. |
 | `fake` | None | Generated | An offline demo market, for trying Wickframe without a network. |
 
 Each source's limits, timeframes and terms are in
@@ -35,6 +36,35 @@ wickframe serve --sources fake
 A source that cannot be reached shows as an error, with the error and when it
 retries, and the server keeps trying with backoff
 ([deployment §2.3](../architecture/13-deployment.md#23-data-sources-and-the-secret-key)).
+
+## US stocks with Alpaca
+
+[Alpaca](https://alpaca.markets) gives market data to anyone with an account, and a
+paper trading account is free and needs no funding. In Alpaca's dashboard, create an
+API key for the paper account, then add an Alpaca source with the key ID and secret.
+The secret is stored encrypted and never shown again; the form shows its last four
+characters.
+
+| Setting | Values |
+|---|---|
+| Feed | `iex`, the default and the only one on the free plan; `sip`, every US exchange, on a paid plan |
+| Account of the key | `paper`, the default, or `live`, for a key of a live trading account |
+| Extended hours | `off`, the default: bars from 09:30 to 16:00 New York; `on`: from 04:00 to 20:00 |
+
+Limits of the free plan:
+
+* **IEX only.** Bars hold the IEX exchange's trades, not every US exchange's, so
+  volumes are lower than the consolidated tape's and quiet stocks have minutes
+  without a bar. Charts say "IEX only" beside the freshness.
+* **30 symbols at once.** A symbol streamed for charts or alerts counts once,
+  whatever its timeframes. Past 30 the source shows an error saying so until
+  some close.
+* **One connection per key.** Alpaca refuses a second one with the same key.
+* **200 requests a minute.** Loading history pauses when Alpaca says so, and goes on.
+
+Weekends, nights and NYSE holidays are not gaps, and alerts on stocks do not
+wait over them. Extended hours apply to the whole source, so charts and alerts
+always use the same bars.
 
 ## Credentials and the secret key
 

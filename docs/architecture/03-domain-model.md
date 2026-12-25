@@ -69,8 +69,8 @@ example `binance:BTCUSDT`. It is stable and human-readable.
 | Code | Duration | Bucket alignment |
 |---|---|---|
 | `1m` `3m` `5m` `15m` `30m` | N minutes | Epoch-aligned in UTC (`t - t mod N`) |
-| `1h` `2h` `4h` `6h` `12h` | N hours | Epoch-aligned in UTC for 24x7 markets; session-aligned for session markets |
-| `1D` | 1 day | **Daily boundary policy** of the instrument: UTC midnight (crypto default), session open (equities), or 17:00 America/New_York (FX convention) |
+| `1h` `2h` `4h` `6h` `12h` | N hours | Epoch-aligned in UTC; for session markets, alignment to the session open is planned (§2.5) |
+| `1D` | 1 day | **Daily boundary policy** of the instrument: UTC midnight (crypto default), the trading date for session markets (§2.5), or 17:00 America/New_York (FX convention) |
 | `1W` | 1 week | Starts at the daily boundary on Monday (ISO 8601 week) |
 | `1M` | 1 calendar month | Starts at the daily boundary on the 1st |
 
@@ -109,9 +109,30 @@ chain is deterministic and documented per connector.
 
 Instruments in session-based markets reference a session spec: a time zone,
 regular-hours windows per weekday, optional pre- and post-market windows, and a
-holiday calendar. M1 ships `24x7` only. M2 adds US equities (NYSE/Nasdaq regular
-and extended hours) with a maintained holiday table. Bucket alignment for
-intraday timeframes in session markets starts at the session open.
+holiday calendar. M1 ships `24x7` only. M2 adds `us_equities`, 09:30–16:00
+America/New_York, and `us_equities_extended`, 04:00–20:00 (04:00–17:00 on
+early-close days). NYSE holidays and its 13:00 early closes are generated from
+rules (observed dates, Good Friday from Easter) plus a table of unscheduled
+closures, and tested against NYSE's published calendar for 2026 to 2028.
+
+How sessions apply today:
+
+* **Daily bars are labelled by trading date.** The bar of 23 December 2026 opens
+  at `2026-12-23T00:00Z`, not at 09:30 New York. Weeks and months then fold from
+  days with UTC arithmetic and no daylight saving error, and the regular session,
+  13:30–21:00 UTC at most, never crosses a UTC date.
+* **Intraday bars stay epoch-aligned**, as sources deliver them. Up to 30m a bar
+  is the same in New York all year, and a 1h bar built from 30m bars holds only
+  minutes in session. Bars of 2h to 12h align to UTC; aligning them to the session
+  open is a follow-up.
+* **Extended hours are a source setting.** The source's instruments get the
+  extended session, and its connector drops bars outside the session from history
+  and streams, so the chart, indicators and alerts see the same bars (QS1).
+* **The next expected bar skips closed time** (`marketdata.NextBarT`), so nights,
+  weekends and holidays are neither gaps ([market data §7](04-market-data.md#7-gap-detection-and-backfill))
+  nor alert holds.
+* **Charts skip closed time**, since bars are spaced by index, and intraday charts
+  draw a break between trading days.
 
 ### 2.6 CandleGap
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package alpaca is the Alpaca US stocks connector (04-market-data §3). It
-// needs the user's API key, which a free account has; the free plan streams
-// the IEX exchange's trades only, a few percent of US volume. Read on
+// needs the user's API key, which a free account has; the free plan has the
+// IEX exchange's trades only, not the consolidated tape. Read on
 // 2026-12-25:
 //
 //   - https://docs.alpaca.markets/reference/stockbars

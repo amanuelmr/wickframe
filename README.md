@@ -15,7 +15,10 @@ machine or server, using market data you connect yourself.
 What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 
 - Live and historical candles from Binance spot, out of the box with no account,
-  and from Kraken and Coinbase spot when you turn them on. A built-in fake market
+  and from Kraken and Coinbase spot when you turn them on. US stocks and ETFs from
+  Alpaca with a free API key, IEX-only on the free plan, with NYSE sessions,
+  holidays and early closes, optional extended hours, and breaks between trading
+  days on intraday charts. A built-in fake market
   serves demo data offline. A source that fails to connect or load its symbols
   shows the error and retries with backoff.
 - Closed candles are stored, so history you have loaded comes from the database next
