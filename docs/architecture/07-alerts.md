@@ -218,8 +218,9 @@ use existing verification libraries:
   planned; the header format already allows several signatures.
 * Receivers should reject timestamps more than 5 minutes off and deduplicate on
   `webhook-id` (documented, with examples in Go, Python and JavaScript).
-* Body schema: a versioned JSON event, `type: "alert.fired"`, `version: 1`,
-  documented in the API reference.
+* Body schema: a versioned JSON event, `type: "alert.fired"`, `version: 1`;
+  webhooks also carry the install's own events, `source.down` and `source.up`
+  ([09-api §10](09-api.md#10-outbound-events-webhooks), with a JSON Schema).
 
 ## 7. Outbound request safety (SSRF)
 
