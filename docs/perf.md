@@ -55,7 +55,9 @@ price range and date range, each across all the bars loaded so all stay on scree
 With them the M4 holds 60.0 fps and 59.0 fps at 4×, p95 frame 16.7–16.8 ms. A pane
 in percent scale is drawn whole, not split, as Lightweight Charts takes each series'
 percentage from its own first bar shown; there each live update rebuilds the pane's
-series again.
+series again. Run once with the price pane in percent (the same test, switched to
+percent before it measures), the M4 held 60.0 fps and 59.1 fps at 4×, p95 frame
+16.8 ms; the test asserts linear only.
 
 ## Method
 
