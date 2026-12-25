@@ -228,11 +228,39 @@ jobs:
           FILE: ${{ matrix.file }}
         run: |
           ./init-secrets.sh
-          trap 'docker compose -f "$FILE" logs --tail 20; docker compose -f "$FILE" down -v' EXIT
-          docker compose -f "$FILE" up -d --wait --wait-timeout 120
-          docker compose -f "$FILE" ps
+          trap 'docker compose -f "$FILE" --profile observability logs --tail 20; docker compose -f "$FILE" --profile observability down -v' EXIT
+          docker compose -f "$FILE" --profile observability up -d --wait --wait-timeout 180
+          docker compose -f "$FILE" --profile observability ps
           curl -fsS -i http://127.0.0.1:7317/readyz
           echo
+      - name: Prometheus scrapes the server and loads the rules, Grafana the dashboards
+        run: |
+          for i in $(seq 30); do
+            curl -fsS 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=up{job="wickframe"}' |
+              jq -e '.data.result[0].value[1] == "1"' && break
+            sleep 2
+          done
+          curl -fsS 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=up{job="wickframe"}' | jq -e '.data.result[0].value[1] == "1"'
+          curl -fsS http://127.0.0.1:9090/api/v1/rules | jq -e '[.data.groups[].rules[]] | length == 8'
+          curl -fsS -u admin:admin 'http://127.0.0.1:3000/api/search?tag=wickframe' | jq -e 'length == 4'
+
+  observability:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: promtool checks the config, tests the rules and parses the dashboards' queries
+        working-directory: deploy/observability
+        run: |
+          promtool() { docker run --rm -v "$PWD:/w:ro" -v "$RUNNER_TEMP:/t:ro" -w /w --entrypoint promtool prom/prometheus:v3.17.0 "$@"; }
+          promtool check config prometheus.yml
+          promtool test rules rules_test.yml
+          # Each query as a recording rule, so promtool parses it.
+          jq -rs '[.[].panels[].targets[]?.expr] | to_entries[] | "      - record: dashboard:expr_\(.key)\n        expr: \(.value | @json)"' grafana/dashboards/*.json |
+            { printf 'groups:\n  - name: dashboards\n    rules:\n'; cat; } > "$RUNNER_TEMP/dashboards.yml"
+          promtool check rules /t/dashboards.yml
 
   release-config:
     timeout-minutes: 20
