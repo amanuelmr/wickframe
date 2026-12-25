@@ -88,7 +88,7 @@ type Repository interface {
 	// Deliveries returns up to limit of an owner's deliveries to channels
 	// before the one with ID before, or the newest when it is zero, newest
 	// first, of status unless it is "".
-	Deliveries(ctx context.Context, owner id.ID, status Status, before id.ID, limit int) ([]DeliveryView, error)
+	Deliveries(ctx context.Context, owner id.ID, status Status, alert, before id.ID, limit int) ([]DeliveryView, error)
 	// Delivery returns an owner's delivery with its attempts, oldest first.
 	Delivery(ctx context.Context, owner, delivery id.ID) (DeliveryView, []Attempt, error)
 	// RetryDelivery makes an owner's failed delivery due at now, or returns
@@ -346,8 +346,8 @@ func (s *ChannelService) config(c Channel) (Config, error) {
 }
 
 // Deliveries returns an owner's deliveries, as Repository.Deliveries.
-func (s *ChannelService) Deliveries(ctx context.Context, owner id.ID, status Status, before id.ID, limit int) ([]DeliveryView, error) {
-	ds, err := s.repo.Deliveries(ctx, owner, status, before, limit)
+func (s *ChannelService) Deliveries(ctx context.Context, owner id.ID, status Status, alert, before id.ID, limit int) ([]DeliveryView, error) {
+	ds, err := s.repo.Deliveries(ctx, owner, status, alert, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list deliveries: %w", err)
 	}

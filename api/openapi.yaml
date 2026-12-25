@@ -3747,6 +3747,14 @@ paths:
               - delivered
               - failed
             type: string
+        - description: Only this alert's deliveries; all when absent.
+          explode: false
+          in: query
+          name: alert
+          schema:
+            description: Only this alert's deliveries; all when absent.
+            format: uuid
+            type: string
         - explode: false
           in: query
           name: pageSize

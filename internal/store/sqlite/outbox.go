@@ -58,8 +58,8 @@ func (s *Store) Finish(ctx context.Context, f notify.Finish) error {
 }
 
 // Deliveries implements notify.Repository.
-func (s *Store) Deliveries(ctx context.Context, owner id.ID, status notify.Status, before id.ID, limit int) ([]notify.DeliveryView, error) {
-	rows, err := s.r.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: owner[:], Before: cursor(before), Status: string(status), PageSize: int64(limit)})
+func (s *Store) Deliveries(ctx context.Context, owner id.ID, status notify.Status, alert, before id.ID, limit int) ([]notify.DeliveryView, error) {
+	rows, err := s.r.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: owner[:], Before: cursor(before), Status: string(status), Alert: alertFilter(alert), PageSize: int64(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("deliveries: %w", err)
 	}
@@ -204,4 +204,12 @@ func toChannel(r db.NotificationChannel, err error) (notify.Channel, error) {
 		return notify.Channel{}, fmt.Errorf("channel %s settings: %w", c.ID, err)
 	}
 	return c, nil
+}
+
+// alertFilter is NULL, matching every alert, for the zero ID.
+func alertFilter(a id.ID) any {
+	if a == (id.ID{}) {
+		return nil
+	}
+	return a[:]
 }

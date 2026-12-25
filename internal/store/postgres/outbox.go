@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
@@ -56,8 +57,8 @@ func (s *Store) Finish(ctx context.Context, f notify.Finish) error {
 }
 
 // Deliveries implements notify.Repository.
-func (s *Store) Deliveries(ctx context.Context, owner id.ID, status notify.Status, before id.ID, limit int) ([]notify.DeliveryView, error) {
-	rows, err := s.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: uuid(owner), Before: cursor(before), Status: string(status), PageSize: int32(limit)}) //nolint:gosec // a page size
+func (s *Store) Deliveries(ctx context.Context, owner id.ID, status notify.Status, alert, before id.ID, limit int) ([]notify.DeliveryView, error) {
+	rows, err := s.q.ListDeliveries(ctx, db.ListDeliveriesParams{OwnerID: uuid(owner), Before: cursor(before), Status: string(status), Alert: pgtype.UUID{Bytes: alert, Valid: alert != id.ID{}}, PageSize: int32(limit)}) //nolint:gosec // a page size
 	if err != nil {
 		return nil, fmt.Errorf("deliveries: %w", err)
 	}

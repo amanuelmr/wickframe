@@ -100,7 +100,7 @@ func TestOutbox(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 	if again, _ := s.Claim(ctx, T0+1299, T0+2000, 10); len(again) != 0 {
 		t.Fatalf("claim before the retry is due = %+v, want nothing", again)
 	}
-	ds, err := s.Deliveries(ctx, owner, "", id.ID{}, 10)
+	ds, err := s.Deliveries(ctx, owner, "", id.ID{}, id.ID{}, 10)
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("deliveries = %+v, %v, want the one to a channel", ds, err)
 	}
@@ -112,12 +112,18 @@ func TestOutbox(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 		owner  id.ID
 		status notify.Status
 	}{{stranger, ""}, {owner, notify.Failed}} {
-		if ds, err := s.Deliveries(ctx, q.owner, q.status, id.ID{}, 10); err != nil || len(ds) != 0 {
+		if ds, err := s.Deliveries(ctx, q.owner, q.status, id.ID{}, id.ID{}, 10); err != nil || len(ds) != 0 {
 			t.Errorf("deliveries of %v, status %q = %+v, %v, want none", q.owner, q.status, ds, err)
 		}
 	}
-	if ds, err := s.Deliveries(ctx, owner, notify.Pending, toOn.ID, 10); err != nil || len(ds) != 0 {
+	if ds, err := s.Deliveries(ctx, owner, notify.Pending, id.ID{}, toOn.ID, 10); err != nil || len(ds) != 0 {
 		t.Errorf("deliveries before the only one = %+v, %v, want none", ds, err)
+	}
+	if ds, err := s.Deliveries(ctx, owner, "", a.ID, id.ID{}, 10); err != nil || len(ds) != 1 || ds[0].ID != toOn.ID {
+		t.Errorf("deliveries of the alert = %+v, %v, want its one", ds, err)
+	}
+	if ds, err := s.Deliveries(ctx, owner, "", ev.ID, id.ID{}, 10); err != nil || len(ds) != 0 {
+		t.Errorf("deliveries of another alert = %+v, %v, want none", ds, err)
 	}
 
 	if err := s.RetryDelivery(ctx, owner, toOn.ID, T0+400); !errors.Is(err, notify.ErrNotFound) {
@@ -155,7 +161,7 @@ func TestOutbox(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 	if err := s.DeleteChannel(ctx, owner, on.ID); err != nil {
 		t.Fatal(err)
 	}
-	if ds, err := s.Deliveries(ctx, owner, "", id.ID{}, 10); err != nil || len(ds) != 1 || ds[0].ChannelName != "" || ds[0].Kind != "" {
+	if ds, err := s.Deliveries(ctx, owner, "", id.ID{}, id.ID{}, 10); err != nil || len(ds) != 1 || ds[0].ChannelName != "" || ds[0].Kind != "" {
 		t.Errorf("deliveries after deleting the channel = %+v, %v, want it kept, with no channel name or kind", ds, err)
 	}
 }
