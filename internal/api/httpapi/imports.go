@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -20,8 +21,8 @@ import (
 type importForm struct {
 	File       huma.FormFile `form:"file" required:"true" doc:"A CSV, or a ZIP holding one."`
 	Instrument string        `form:"instrument" required:"true" doc:"The instrument key; one of the csv source is made if missing, such as csv:EURUSD." example:"csv:EURUSD"`
-	TF         string        `form:"tf" required:"true" enum:"1m,3m,5m,15m,30m,1h,2h,4h,6h,12h,1D,1W,1M" doc:"The timeframe of the file's bars."`
-	Layout     string        `form:"layout" required:"true" enum:"wickframe,binance,kraken" doc:"The file's layout."`
+	TF         string        `form:"tf" required:"true" doc:"The timeframe of the file's bars: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1D, 1W or 1M."`
+	Layout     string        `form:"layout" required:"true" doc:"The file's layout: wickframe, binance or kraken."`
 }
 
 type badRow struct {
@@ -119,7 +120,13 @@ func registerImports(api huma.API, s Services) {
 	) (*importOutputBody, error) {
 		form := in.RawBody.Data()
 		defer func() { _ = form.File.Close() }()
-		tf, _ := marketdata.ParseTimeframe(form.TF) // the enum checked it
+		tf, ok := marketdata.ParseTimeframe(form.TF)
+		if !ok {
+			return nil, invalidField("body.tf", "is not a timeframe", form.TF)
+		}
+		if !slices.Contains(csvimport.Layouts, csvimport.Layout(form.Layout)) {
+			return nil, invalidField("body.layout", "is not wickframe, binance or kraken", form.Layout)
+		}
 		j, err := s.Imports.Check(ctx, owner(ctx), form.File, marketdata.ImportRequest{Instrument: form.Instrument, TF: tf, Layout: csvimport.Layout(form.Layout)})
 		if err != nil {
 			return nil, importError(err)
