@@ -257,3 +257,21 @@ func compactJSON(t *testing.T, b []byte) string {
 	out, _ := json.Marshal(v)
 	return string(out)
 }
+
+func TestLayoutsKeepEachPanesScale(t *testing.T) {
+	h := serve(t)
+	createLayout(t, h, swingID, "Swing", "")
+	patch := func(doc string) *httptest.ResponseRecorder {
+		header := map[string]string{"Content-Type": "application/merge-patch+json", "If-Match": `"1"`}
+		return request(t, h, http.MethodPatch, "/api/v1/layouts/"+swingID, `{"doc":{"panes":[`+doc+`]}}`, header)
+	}
+	scaled := `{"instrument":"binance:ETHUSDT","tf":"1h","type":"candles","volume":true,"scale":"log","indicators":[{"id":"rsi","params":{},"scale":"percent"}]}`
+	if code := patch(strings.Replace(scaled, `"log"`, `"logarithmic"`, 1)).Code; code != http.StatusUnprocessableEntity {
+		t.Errorf("an unknown scale = %d, want 422", code)
+	}
+	rec := patch(scaled)
+	b := decode[layoutBody](t, rec)
+	if rec.Code != http.StatusOK || !strings.Contains(string(b.Doc), `"scale":"log"`) || !strings.Contains(string(b.Doc), `"scale":"percent"`) {
+		t.Fatalf("patch = %d %s, want both scales kept", rec.Code, rec.Body)
+	}
+}

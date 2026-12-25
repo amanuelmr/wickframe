@@ -23,6 +23,7 @@ import (
 type indicatorInstance struct {
 	ID     string         `json:"id" minLength:"1" doc:"Indicator id, as in GET /indicators."`
 	Params map[string]any `json:"params" doc:"Parameter values; defaults where left out."`
+	Scale  string         `json:"scale,omitempty" enum:"linear,log,percent" doc:"The scale of the indicator's own pane; linear when absent."`
 }
 
 type timeRange struct {
@@ -35,6 +36,7 @@ type pane struct {
 	TF         string              `json:"tf" enum:"1m,3m,5m,15m,30m,1h,2h,4h,6h,12h,1D,1W,1M"`
 	Type       string              `json:"type" enum:"candles,bars,line,area" doc:"Chart type."`
 	Volume     bool                `json:"volume"`
+	Scale      string              `json:"scale,omitempty" enum:"linear,log,percent" doc:"The price pane's scale; linear when absent."`
 	Indicators []indicatorInstance `json:"indicators" maxItems:"10" doc:"In the order they were added, which sets their colours."`
 	Range      *timeRange          `json:"range,omitempty" doc:"The visible time range; the newest bars when absent."`
 }
