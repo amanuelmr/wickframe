@@ -177,9 +177,10 @@ func TestSourceServiceNamesSlugsAfterTheConnectorAndNeverChangesThem(t *testing.
 	if !cmp.Equal(slugs, []string{"keyed", "keyed-2"}) {
 		t.Errorf("slugs = %v, want keyed and keyed-2", slugs)
 	}
-	in.Slug = "Bad slug"
-	if _, err := s.Create(t.Context(), in); !errors.Is(err, marketdata.ErrInvalidSource) {
-		t.Errorf("Create with slug %q = %v, want ErrInvalidSource", in.Slug, err)
+	for _, in.Slug = range []string{"Bad slug", marketdata.ImportSource} {
+		if _, err := s.Create(t.Context(), in); !errors.Is(err, marketdata.ErrInvalidSource) {
+			t.Errorf("Create with slug %q = %v, want ErrInvalidSource", in.Slug, err)
+		}
 	}
 	all, err := s.Sources(t.Context())
 	if err != nil {
