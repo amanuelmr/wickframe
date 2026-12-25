@@ -1,0 +1,48 @@
+# Charts
+
+A chart shows one instrument at one timeframe, as candles, bars, a line or an area,
+with volume and indicators. It belongs to a layout, which saves everything on it as
+you work: the instrument, timeframe, type, scales, indicators and drawings.
+
+## Drawing tools
+
+Pick a tool in the toolbar above the chart, then click on the chart to place its
+points. Escape cancels a tool before its last point.
+
+| Tool | Points | What it shows |
+|---|---|---|
+| Trend line, ray, rectangle | 2 | |
+| Horizontal line, vertical line, text | 1 | |
+| Fibonacci retracement | 2 | Levels 0 to 1 between the two prices, each with its price |
+| Parallel channel | 3 | A line through the first two points, a parallel one through the third, and the middle line |
+| Fibonacci extension | 3 | Levels 0 to 2.618 of the first leg, measured from the third point |
+| Long/short position | 2 | An entry and a target; the stop mirrors the target and can be dragged. Shows the target and stop as a change from the entry in price and percent, and the risk/reward |
+| Price range | 2 | The change between the two prices, in price and percent |
+| Date range | 2 | The bars and time between the two points, and the change over them in percent |
+
+A position is long when its target is above the entry and short when it is below.
+
+Click a drawing to select it, then drag it or one of its points, or change its
+colour, width and dash in the toolbar. The arrow keys move it by one bar or one
+price step, ten with Shift; Delete or Backspace deletes it. A locked drawing can be
+selected but not moved or deleted, and a hidden one is not drawn until you show it
+again.
+
+Drawings are anchored to time and price, not to the screen, so they stay in place
+across reloads, timeframes and scales. They are saved on the server and are part of
+an export and a backup.
+
+## Scales
+
+The Linear, Log and % buttons next to the chart type set the price pane's scale. An
+indicator in a pane of its own has its own scale, in its settings. Percent shows
+each price as its change from the first bar on screen, so the axis changes as you
+pan; drawings, price lines and alert lines keep their prices in every scale.
+
+## Exporting a PNG
+
+**Export PNG** saves the chart as shown, at your screen's pixel density: every pane,
+the drawings, the legend, the instrument and time, and the source attribution with
+any coverage note, such as Alpaca's IEX-only. The file is named after the symbol,
+timeframe and UTC date, such as `BTCUSDT-1h-2026-12-25.png`. It is made in the
+browser; nothing is sent to the server.

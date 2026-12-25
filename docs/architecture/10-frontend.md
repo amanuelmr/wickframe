@@ -162,9 +162,11 @@ flowchart LR
 ## 4. Drawing tools subsystem (`chart/drawings`)
 
 * The tools are trend line, ray, horizontal and vertical line, rectangle, Fibonacci
-  retracement and text label (FR-CHART-05). One **state machine** works them all
-  (`chart/drawings/layer.ts`), independent of the renderer: idle → placing a tool's
-  anchors (two, or one for the horizontal and vertical lines and text) → selected →
+  retracement and text label (FR-CHART-05), and parallel channel, Fibonacci
+  extension, long/short position, price range and date range (FR-CHART-06). One
+  **state machine** works them all (`chart/drawings/layer.ts`), independent of the
+  renderer: idle → placing a tool's anchors (two; one for the horizontal and vertical
+  lines and text; three for the channel and extension) → selected →
   dragging the body or a handle. Escape cancels placing; Delete or Backspace deletes
   the selection; the arrow keys nudge it by one bar or one tick, ten with Shift. A
   locked drawing can be selected, to unlock or restyle it, but not moved or deleted;
@@ -212,6 +214,18 @@ flowchart LR
   background in both themes. A text label is drawn with `fillText`, never as markup,
   and holds at most 500 characters. A retracement stores its levels in its style
   (0, 0.236, 0.382, 0.5, 0.618, 0.786 and 1 by default) and labels each with its price.
+* **Three-anchor tools.** A parallel channel is the line through its first two
+  anchors and its offset through the third, taken in pixels so the lines stay
+  parallel on a log scale, with the middle line. A Fibonacci extension projects its
+  first leg from the third anchor (levels 0, 0.618, 1, 1.272, 1.618, 2 and 2.618).
+  A position stores entry, target and stop; it is placed with two clicks, the stop
+  mirroring the target at the target's time, and is long when the target is above
+  the entry. Its labels give the target and stop as a change from the entry in price
+  and percent, and the risk/reward.
+* **Measures.** A price range labels its change in price and percent; a date range
+  labels its bars, its time span (the two largest of days, hours and minutes) and
+  the change in percent from the close at its earlier anchor. Bars are counted among
+  those loaded, and extrapolated by the bar interval outside them.
 * Every change is applied at once and saved with debounced batch saves
   (`POST /drawings:batchUpdate`, 09 §2), using optimistic updates with version
   checks. A batch refused with 409 is applied again on top of the drawings as
@@ -222,6 +236,20 @@ flowchart LR
   is edited (and sent again) or deleted; deleting one never stored sends nothing. A
   failed save is retried after 5 s, doubling to at most a minute.
   Undo and redo are not built yet.
+* **Scales** (FR-CHART-10). Each pane, the price pane and each indicator's own, is
+  linear, logarithmic or percent, saved in the layout (`scale` on the pane and on an
+  indicator, linear when absent). Drawings, price lines and alert lines map prices
+  through the price series, so they follow the scale. Lightweight Charts takes a
+  percentage from each series' own first bar shown, so a pane in percent keeps each
+  of its series whole instead of split into its newest bars and the rest (§7), or the
+  two parts would be drawn from two bases.
+* **PNG export** (FR-CHART-12) is made in the browser: the library's screenshot of
+  the panes and axes with the drawings, at the device pixel ratio, with the
+  instrument, timeframe and time and the legend above it, and the source attribution
+  (with its coverage, such as IEX-only) and the library's notice below it (ADR-0005).
+  The file is named `SYMBOL-tf-YYYY-MM-DD.png`, dated in UTC.
+* Drawings changed in one tab reach another on a reload, or when a save there
+  conflicts; syncing them across tabs is not built.
 * Drawings belong to a layout, and within it to an instrument: one store per
   (layout, instrument), so they carry over a change of timeframe. Save as copies
   them with the layout.
