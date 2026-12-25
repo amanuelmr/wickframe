@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useListSources } from '../../api/generated/wickframe';
+import { type Source, useListSources } from '../../api/generated/wickframe';
 import { freshnessLabel, statusLabel } from '../sources';
+
+/** Where a chart's data is from, with its status and freshness, as the chart says it. */
+export const attributionText = (source: Source) =>
+  `Data from ${source.name} · ${statusLabel(source.status)} · ${freshnessLabel(source.freshness)}${source.coverage ? `, ${source.coverage}` : ''}`;
 
 /**
  * Names the source of an instrument's data with its status and freshness (FR-DATA-13), and
@@ -14,8 +18,7 @@ export function SourceAttribution({ instrument }: { instrument: string }) {
   if (!source) return null;
   return (
     <p className="text-sm text-muted-foreground">
-      Data from {source.name} · {statusLabel(source.status)} · {freshnessLabel(source.freshness)}
-      {source.coverage && `, ${source.coverage}`} ·{' '}
+      {attributionText(source)} ·{' '}
       <a href={source.termsURL} target="_blank" rel="noopener noreferrer" className="underline">
         Terms of use
       </a>

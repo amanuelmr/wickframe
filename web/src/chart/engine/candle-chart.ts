@@ -150,6 +150,8 @@ export interface CandleChart {
   xToTime(x: number): number | null;
   priceToY(p: number): number | null;
   yToPrice(y: number): number | null;
+  /** The chart, its panes and axes and what overlays draw, as an image at the device's pixel ratio. */
+  screenshot(): HTMLCanvasElement;
   /** The price pane's size in CSS pixels. */
   paneSize(): { width: number; height: number };
   /** Draws over the price pane on every repaint; returns a function that removes it. */
@@ -844,6 +846,7 @@ export function createCandleChart(
     priceToY: (p) => series.priceToCoordinate(p),
     yToPrice: (y) => series.coordinateToPrice(y),
     paneSize: () => ({ width: timeScale.width(), height: chart.panes()[0]?.getHeight() ?? 0 }),
+    screenshot: () => chart.takeScreenshot(true, false),
     addOverlay: (overlay) => {
       const primitive = new OverlayPrimitive(overlay);
       // On the gap band, the price pane's last series, so drawings are drawn over every
