@@ -25,7 +25,7 @@ func registeredMetrics(t *testing.T) map[string]bool {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) //nolint:gosec // G304: the repository's own source
 		for _, m := range named.FindAllSubmatch(b, -1) {
 			known[string(m[1])] = true
 		}
@@ -57,7 +57,7 @@ func TestTheDashboardsAndAlertRulesUseOnlyMetricsTheServerRegisters(t *testing.T
 	}
 	files = append(files, "../../deploy/observability/rules.yml")
 	for _, file := range files {
-		b, err := os.ReadFile(file)
+		b, err := os.ReadFile(file) //nolint:gosec // G304: the repository's own deploy files
 		if err != nil {
 			t.Fatal(err)
 		}
