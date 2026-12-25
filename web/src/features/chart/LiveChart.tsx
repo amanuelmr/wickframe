@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { ProblemError } from '../../api/fetch';
 import {
@@ -409,13 +410,25 @@ export function LiveChart({
         />
         <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-sm">
           <div ref={readout} className="num flex flex-col gap-0.5 rounded-sm bg-surface/80 px-1" />
-          {older !== 'idle' && (
+          {older === 'start' ? (
             <div
               role="status"
-              className="rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
+              className="pointer-events-auto rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
             >
-              {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
+              No more history from this source ·{' '}
+              <Link to="/settings/import" search={{ instrument }} className="underline">
+                import a file for older bars
+              </Link>
             </div>
+          ) : (
+            older !== 'idle' && (
+              <div
+                role="status"
+                className="rounded-md border border-border bg-surface px-2 py-1 text-muted-foreground text-xs"
+              >
+                {older === 'loading' ? 'Loading older bars…' : 'Showing the newest 20,000 bars'}
+              </div>
+            )
           )}
           {saved && (
             <div
