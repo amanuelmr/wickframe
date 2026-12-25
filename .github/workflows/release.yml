@@ -3,7 +3,7 @@
 # from a vX.Y.Z-rc.N tag (ADR-0015): archives and checksums on the GitHub
 # release, the image on ghcr.io, SPDX SBOMs for both, cosign keyless
 # signatures, and build provenance attestations. Any failed step fails the
-# release.
+# release, and so does the upgrade test from earlier releases.
 name: Release
 
 on:
@@ -22,7 +22,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  upgrade:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/upgrade.yml
+
   release:
+    needs: upgrade
     if: github.event_name == 'push'
     timeout-minutes: 45
     runs-on: ubuntu-latest
