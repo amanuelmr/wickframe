@@ -12,6 +12,11 @@ const tools: [Tool, string][] = [
   ['rectangle', 'Rectangle'],
   ['fib_retracement', 'Fib retracement'],
   ['text', 'Text'],
+  ['parallel_channel', 'Parallel channel'],
+  ['fib_extension', 'Fib extension'],
+  ['position', 'Long/short position'],
+  ['price_range', 'Price range'],
+  ['date_range', 'Date range'],
 ];
 
 const colours: [Colour, string][] = [
