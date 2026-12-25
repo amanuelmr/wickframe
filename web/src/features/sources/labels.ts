@@ -28,3 +28,13 @@ export function freshnessLabel(freshness: string): string {
     ? `Delayed ${delay.replace(/(\d[hm])0s$/, '$1').replace(/(\d)h0m$/, '$1h')}`
     : freshness;
 }
+
+const imported = (key: string) => key.startsWith('csv:');
+
+/** Whether an instrument key's source is configured; instruments imported into csv: have none and need none. */
+export const sourceConfigured = (sources: readonly { slug: string }[], key: string) =>
+  imported(key) || sources.some((s) => s.slug === key.slice(0, key.indexOf(':')));
+
+/** An instrument's freshness; imported bars never update, so, like end-of-day ones, they are never late. */
+export const freshnessOf = (key: string, source?: { freshness: string }) =>
+  imported(key) ? 'eod' : source?.freshness;

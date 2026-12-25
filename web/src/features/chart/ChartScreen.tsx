@@ -9,6 +9,7 @@ import {
 import { useSetting } from '../../lib/settings';
 import { AlertForm } from '../alerts';
 import { Indicators } from '../indicators';
+import { sourceConfigured } from '../sources';
 import { WatchlistPanel } from '../watchlists/WatchlistPanel';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
@@ -42,7 +43,7 @@ export function ChartScreen({
   );
   const slug = symbol.slice(0, symbol.indexOf(':'));
   const sources = useListSources().data?.items;
-  const missing = sources !== undefined && !sources.some((s) => s.slug === slug);
+  const missing = sources !== undefined && !sourceConfigured(sources, symbol);
   const [panel, setPanel] = useSetting('wickframe.watchlistPanel', 'closed');
   const open = panel === 'open';
   const [alerting, setAlerting] = useState(false);

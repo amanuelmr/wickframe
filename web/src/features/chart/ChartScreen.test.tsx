@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { getListSourcesQueryKey } from '../../api/generated/wickframe';
 import { ChartNotice } from './ChartNotice';
 import { ChartScreen } from './ChartScreen';
 import { SourceAttribution } from './SourceAttribution';
@@ -144,6 +145,17 @@ test('an instrument whose source is not configured is not charted, and says so',
     <ChartScreen layout="l1" menu={null} symbol="binance:BTCUSDT" tf="1h" onChange={vi.fn()} />,
   );
   await waitFor(() => expect(screen.getByText('chart')).toBeTruthy());
+  expect(screen.queryByText(/is not configured/)).toBeNull();
+  cleanup();
+  // Imported instruments have no source to configure.
+  const client = new QueryClient();
+  client.setQueryData(getListSourcesQueryKey(), { items: [{ slug: 'binance', name: 'Binance' }] });
+  render(
+    <QueryClientProvider client={client}>
+      <ChartScreen layout="l1" menu={null} symbol="csv:EURUSD" tf="1h" onChange={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText('chart')).toBeTruthy();
   expect(screen.queryByText(/is not configured/)).toBeNull();
 });
 

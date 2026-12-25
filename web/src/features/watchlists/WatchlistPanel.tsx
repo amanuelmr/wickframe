@@ -21,6 +21,7 @@ import { useSetting } from '../../lib/settings';
 import { sourceState } from '../../realtime/candles';
 import { SymbolSearch } from '../chart/SymbolSearch';
 import { staleAfter, staleLabels, staleness } from '../chart/staleness';
+import { freshnessOf, sourceConfigured } from '../sources';
 import {
   addRow,
   addSection,
@@ -223,8 +224,7 @@ function Rows({
       dragged.current = undefined;
     },
   });
-  const configured = (k: string) =>
-    sources?.some((s) => s.slug === k.slice(0, k.indexOf(':'))) ?? false;
+  const configured = (k: string) => (sources ? sourceConfigured(sources, k) : false);
 
   return (
     <div className="flex min-h-0 flex-col gap-2">
@@ -431,7 +431,7 @@ function Row({
         socket === 'connected' ? 'connected' : 'reconnecting',
         sourceState(summary?.state),
         summary?.t,
-        staleAfter('1m', source?.freshness),
+        staleAfter('1m', freshnessOf(instrument, source)),
         now,
       )
     : null;

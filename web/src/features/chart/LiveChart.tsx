@@ -29,6 +29,7 @@ import {
 import { decimalsFromTick, formatPrice } from '../../lib/format';
 import { type IndicatorSpec, type SourceState, sharedConnection } from '../../realtime/candles';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
+import { freshnessOf } from '../sources';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
 import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
@@ -141,7 +142,7 @@ export function LiveChart({
   const source = useListSources().data?.items.find(
     (s) => s.slug === instrument.slice(0, instrument.indexOf(':')),
   );
-  const freshness = source?.freshness;
+  const freshness = freshnessOf(instrument, source);
   // The chart and how it is drawn, for the effects that change it without rebuilding it.
   const shown = useRef<{
     chart?: CandleChart;
