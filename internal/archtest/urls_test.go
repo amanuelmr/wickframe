@@ -23,6 +23,8 @@ var allowedHosts = []string{
 	"data-api.binance.vision", "data-stream.binance.vision",
 	"api.coinbase.com", "advanced-trade-ws.coinbase.com",
 	"api.kraken.com", "ws.kraken.com",
+	// Notification services, called once the user adds a channel of theirs.
+	"api.telegram.org",
 	// Links shown to the user, never fetched.
 	"www.binance.com", "www.coinbase.com", "www.kraken.com", "github.com", "charts.example.com",
 }
