@@ -114,19 +114,43 @@ docker compose exec wickframe /wickframe user reset-password root
 `reset-password` also clears the account's lock after failed sign-ins. With no
 admin yet, `create --admin` makes the first one, as setup does.
 
+## Backing up
+
+`wickframe backup` writes the database to one archive while the server runs, on
+SQLite and on PostgreSQL alike, with the same configuration as the server:
+
+```bash
+wickframe backup                                  # wickframe-backup-<time>.tar.gz
+wickframe backup --without-market-data user.tar.gz   # without candles, which can be fetched again
+# In a container, with the archive in the data volume:
+docker compose exec wickframe /wickframe backup /data/wickframe.tar.gz
+```
+
+The archive does not hold the secret key, only data sealed with it. **Back the
+key up separately**: `secret.key` in the data directory, or the file or value
+given as `security.secretKeyFile` or `security.secretKey`
+(`secrets/wickframe.key` with the Compose file). A database restored without
+its key loses the credentials of data sources and the secrets of notification
+channels, which must then be entered again.
+
+To restore, stop the server, then restore into its database and start it:
+
+```bash
+wickframe restore wickframe-backup-20270101T120000Z.tar.gz
+```
+
+Restore checks every file's checksum, refuses an archive made by a newer
+Wickframe, and migrates one made by an older one. It refuses while a server
+uses the database, and refuses a database that is not empty unless given
+`--force`, which replaces its contents. Details are in
+[storage §5](../architecture/08-storage.md#5-backup-and-restore-fr-ops-04).
+
 ## Upgrading
 
-Back up first, then replace the binary or the image and start it. Migrations run
-at start, under a lock, and `/readyz` answers ready once they are done. Any
-version can move to the next minor version directly ([deployment §5](../architecture/13-deployment.md#5-upgrades)).
-
-`wickframe backup` is planned ([storage §5](../architecture/08-storage.md#5-backup-and-restore-fr-ops-04)).
-Until it lands, back up by hand:
-
-- **SQLite:** stop Wickframe, then copy the whole data directory (or the
-  `wickframe-data` volume). It holds the database and `secret.key`.
-- **PostgreSQL:** `pg_dump --format=custom` the database, and keep a copy of the
-  secret key file (`secrets/wickframe.key` with the Compose file).
+Back up first ([above](#backing-up)), then replace the binary or the image and
+start it. Migrations run at start, under a lock, and `/readyz` answers ready
+once they are done. Any version can move to the next minor version directly
+([deployment §5](../architecture/13-deployment.md#5-upgrades)).
 
 ### From v0.1
 
@@ -144,7 +168,8 @@ Until it lands, back up by hand:
 
 ## Rolling back
 
-Restore the previous version's binary or image together with the backup taken
-before the upgrade. A version refuses to start on a schema newer than its own, so
-the previous version does not start on a database the newer one migrated
+Stop the server, restore the backup taken before the upgrade with
+`wickframe restore --force` using the previous version's binary, and start that
+version. A version refuses to start on a schema newer than its own, so the
+previous version does not start on a database the newer one migrated
 ([storage §3](../architecture/08-storage.md#3-migrations)).

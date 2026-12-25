@@ -140,8 +140,12 @@ Coverage ranges are trimmed accordingly.
   both dialects under one number with no SQL file. Migration 6 is one: it moves
   each owner's drawings saved before layouts into a new default "Untitled" layout on
   the instrument of the most recently changed one.
-* CI tests: migrate an empty DB; migrate a DB seeded at the **previous release's**
-  schema (fixture snapshot) to head; run `storetest` on both dialects.
+* CI tests: migrate an empty DB and run `storetest` on both dialects. The upgrade
+  test (QS7) starts the signed v0.1.0 release on a new database, on SQLite and on
+  PostgreSQL 16 and 18, fills it through that release's API, then starts the
+  current binary on it and checks that the data is intact and that the schema
+  equals a new database's. It runs on pull requests that change the schema and
+  gates every release.
 
 ## 4. Transactions and concurrency
 
@@ -158,17 +162,38 @@ Coverage ranges are trimmed accordingly.
 
 ## 5. Backup and restore (FR-OPS-04)
 
-| Mode | `wickframe backup` | `wickframe restore` |
-|---|---|---|
-| SQLite | Online, consistent snapshot via `VACUUM INTO '<file>'`, then a checksum (SHA-256) and a manifest (version, schema version, time). | Stop server → verify checksum and schema version → swap the file atomically → start. |
-| PostgreSQL | Wraps `pg_dump --format=custom` if available, and documents the native-tool path. | `pg_restore` into an empty database, then `wickframe migrate`. |
+`wickframe backup [file]` writes one archive, a gzipped tar of the database's
+files followed by `manifest.json`: the format, the Wickframe version, the schema
+version, the driver, the creation time, whether market data is included, and
+each file's size and SHA-256. Both commands take the server's configuration
+(`--config`, `WICKFRAME_*`).
 
-* Backups can exclude candle data (`--without-market-data`), since candles can be
-  re-fetched. This makes user-data backups tiny.
-* Restores into a **newer** Wickframe version are supported (migrations run).
-  Restores into older versions are refused.
-* The documentation includes a tested restore drill. CI runs backup → restore →
-  `storetest` smoke on both dialects.
+| Mode | `wickframe backup` | `wickframe restore <file>` |
+|---|---|---|
+| SQLite | An online, consistent snapshot with `VACUUM INTO`, while the server runs. | Copies the snapshot's pages into the database with SQLite's backup API, holding it in exclusive locking mode. |
+| PostgreSQL | In-process, with no `pg_dump`: one `REPEATABLE READ` read-only transaction writes each table with binary `COPY TO`, in creation order. | Migrates an empty database to the archive's schema, then loads each table with binary `COPY FROM` in one transaction and resets identity sequences. |
+
+* After a restore, migrations run, so an archive from an older Wickframe restores
+  into a newer one. An archive whose schema is newer than the binary's is
+  refused, as are an archive from the other driver, any file whose checksum or
+  size differs, and a file the manifest does not list.
+* Restore refuses a database that a server is using. SQLite: any other open
+  connection makes taking the exclusive lock fail. PostgreSQL: every server holds
+  a shared advisory lock for its lifetime, and restore takes it exclusively.
+* Restore refuses a non-empty database unless `--force` is given, which replaces
+  every table.
+* `--without-market-data` leaves out `candles`, `candle_coverage` and
+  `candle_gaps`, which can be fetched again. Instruments are kept. This makes
+  user-data backups small.
+* The archive holds secrets only as stored, sealed with the secret key
+  ([security §5](11-security.md)), and never the key itself. Back the key up
+  separately: restored without it, data source credentials and channel secrets
+  cannot be read and must be entered again.
+* CI runs a restore drill on SQLite and on PostgreSQL 16 and 18: it seeds users,
+  layouts, drawings, watchlists, alerts, a channel with a secret, an API token and
+  candles through the API, backs up with and without market data, restores each
+  into a new database, compares every table's rows, signs in on the restored
+  database, and runs `storetest` on restored databases.
 
 ## 6. Data export (FR-DATA-15, FR-USER-08)
 

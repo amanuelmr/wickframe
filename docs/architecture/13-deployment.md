@@ -242,17 +242,19 @@ does by default. A request from anywhere else is from its own address, whatever
 ## 5. Upgrades
 
 * **Supported path:** any version to the next minor version, directly. Skipping
-  minors is supported when release notes don't say otherwise; CI tests N−1 → N.
-* **Procedure:** back up (`wickframe backup`, planned; until then by hand, as the
-  [install guide](../guide/install.md#upgrading) says), replace the binary or
-  image, start.
+  minors is supported when release notes don't say otherwise; CI tests an
+  upgrade from v0.1.0 on both dialects ([storage §3](08-storage.md#3-migrations)).
+* **Procedure:** back up with `wickframe backup` (keeping the secret key
+  separately, [storage §5](08-storage.md#5-backup-and-restore-fr-ops-04)),
+  replace the binary or image, start.
   Migrations run automatically under a lock. `/readyz` turns ready after
   migrations complete.
-* **Rollback:** restore the binary or image of N−1 together with the backup taken
-  before the upgrade. Startup refuses a schema newer than the binary's
-  ([storage §3](08-storage.md#3-migrations)), so N−1 does not start on a database
-  that N migrated. Planned: a compatibility marker on expand-only migrations, so
-  that N−1 can run against a schema migrated by N without restoring the backup.
+* **Rollback:** stop N, restore the backup taken before the upgrade with N−1's
+  `wickframe restore --force`, and start N−1. Startup refuses a schema newer than
+  the binary's ([storage §3](08-storage.md#3-migrations)), so N−1 does not start
+  on a database that N migrated. Planned: a compatibility marker on expand-only
+  migrations, so that N−1 can run against a schema migrated by N without restoring
+  the backup.
 * The desktop app updates in-app from signed releases (Wails updater, ADR-0009),
   and always backs up the SQLite file first.
 

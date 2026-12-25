@@ -53,18 +53,22 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   evaluates them whether or not a browser is open, with 10,000 alerts within 1 s
   at p95. Bars missed in an outage are evaluated in order once backfilled and
   their firings marked late, and a restart neither loses nor repeats a firing.
-  Firings show in each alert's history; notifications by webhook, email and chat
-  apps come next.
+  Firings show in each alert's history and are delivered to webhooks (signed),
+  email, Telegram, Discord and ntfy, with retries and every attempt recorded
+  ([alerts guide](docs/guide/alerts.md)).
 - Scoped API tokens for scripts (`Authorization: Bearer`), an append-only audit
   log of sign-ins and account changes for admins, and export and import of your
   layouts, drawings, watchlists and alerts as a versioned JSON archive.
+- `wickframe backup` and `wickframe restore` for SQLite and PostgreSQL, online and
+  optionally without market data, with a restore drill and an upgrade test from
+  v0.1.0 in CI ([install guide](docs/guide/install.md#backing-up)).
 - Signed archives on [GitHub Releases](https://github.com/amanuelmr/wickframe/releases),
   a signed container image and Docker Compose files ([install guide](docs/guide/install.md)).
 - The performance budgets are measured and checked in CI: first paint of 5,000
   bars with 3 indicators within 1 s, and pan and zoom over 20,000 bars at 55 fps
   or more ([performance](docs/perf.md)).
 
-Not built yet (milestone M2): alert notification channels, backup and restore, and US stocks.
+Not built yet (milestone M2): US stocks, CSV import, and observability dashboards and alert rules.
 
 ## Why Wickframe?
 
