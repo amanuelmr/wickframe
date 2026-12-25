@@ -56,13 +56,13 @@ Theme and colours are preferences, not part of a layout.
 
 | Table | Columns | Keys |
 |---|---|---|
-| `alerts` | `id`, `owner_id`, `name`, `instrument_key text`, `tf`, `condition json`, `policy text`, `rearm_ms int`, `expires_at ms` (0 for never), `enabled bool`, `version int`, `generation int` ([07-alerts §2.2](07-alerts.md#22-state-persistence)), timestamps | PK; index `(owner_id, id)`; index `(instrument_key, tf) WHERE enabled` |
+| `alerts` | `id`, `owner_id`, `name`, `instrument_key text`, `tf`, `condition json`, `policy text`, `rearm_ms int`, `expires_at ms` (0 for never), `enabled bool`, `version int`, `generation int` ([07-alerts §2.2](07-alerts.md#22-state-persistence)), `message text` (its template, '' for the default), timestamps | PK; index `(owner_id, id)`; index `(instrument_key, tf) WHERE enabled` |
 | `alert_channels` | `alert_id`, `channel_id` | PK `(alert_id, channel_id)` |
 | `alert_state` | `alert_id`, `state json` ([07-alerts §2.2](07-alerts.md#22-state-persistence)), `updated_at` | PK `alert_id` |
 | `alert_events` | `id uuid`, `alert_id`, `bar_t ms`, `fired_at ms`, `vals json`, `late bool` | PK; index `(alert_id, id)` |
-| `notification_channels` | `id`, `owner_id`, `kind`, `name`, `config enc`, `enabled`, timestamps | PK |
+| `notification_channels` | `id`, `owner_id`, `kind`, `name`, `settings json`, `secrets enc` ('' for none), `enabled`, `problem text` ('' for none), `version int`, timestamps | PK; index `(owner_id, id)` |
 | `notification_outbox` | `id uuid`, `event_id`, `channel_id` (NULL for the app itself), `idempotency_key text`, `status text`, `attempts int`, `next_attempt_at ms`, `last_error text NULL`, timestamps | PK; UNIQUE `idempotency_key`; index `(status, next_attempt_at)` |
-| `notification_attempts` | `id`, `outbox_id`, `at ms`, `duration_ms int`, `result text`, `http_status int NULL`, `error text NULL` | PK; index `(outbox_id)` |
+| `notification_attempts` | `id`, `outbox_id`, `at ms`, `duration_ms int`, `result text`, `http_status int NULL`, `error text NULL` | PK; index `(outbox_id, id)` |
 
 ### 1.4 Identity and audit
 

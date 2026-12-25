@@ -122,16 +122,20 @@ Firing writes, in one transaction:
 
 1. An `alert_events` row (ID UUIDv7; fields: alert, bar `t`, operand values,
    `late`).
-2. One `notification_outbox` row per configured channel:
+2. One `notification_outbox` row per enabled channel of the alert:
    `(id, event_id, channel_id, idempotency_key = event_id:channel_id,
    status = pending, attempts = 0, next_attempt_at = now)`, and one without a
-   channel, key `event_id:app`, for the notification in the app itself. Until
-   channels exist, the dispatcher delivers that row by marking it delivered.
+   channel, key `event_id:app`, for the notification in the app itself, which
+   the dispatcher marks delivered.
 
-The **dispatcher** polls for due outbox rows (PostgreSQL: `SELECT … FOR UPDATE
-SKIP LOCKED`; SQLite: the single writer claims rows in a transaction) and hands
-them to delivery workers. This decouples alert evaluation from slow or failing
-external services.
+The **dispatcher** polls every second for due outbox rows and claims up to 100
+(PostgreSQL: `SELECT … FOR UPDATE SKIP LOCKED`; SQLite: one `UPDATE …
+RETURNING` in the single writer). Claiming counts the attempt and leases the row
+for 2 min, longer than an attempt's 15 s timeout, so a row is claimed again only
+if its dispatcher died. Up to 8 deliveries are sent at once. Each attempt is
+stored in `notification_attempts` (result, HTTP status, duration and a truncated
+error) with the row's new status, in one transaction. This decouples alert
+evaluation from slow or failing external services.
 
 ### 3.1 Retry policy
 
@@ -149,19 +153,29 @@ external services.
 
 Each delay has ±20% jitter. A `Retry-After` header from the receiver overrides the
 schedule (capped at 6 h). After attempt 9 the row becomes `failed` (dead letter)
-and is shown in the UI with a "retry now" action. `4xx` responses other than
-`408` and `429` are **not retried**: they are configuration errors, and the
-channel is flagged for the user to fix.
+and is shown in the UI with a "retry now" action, which makes it due once more
+with the same idempotency key. `4xx` responses other than `408` and `429`, an
+SMTP `5xx` reply, a destination the SSRF policy blocks and a channel since deleted
+are **not retried**: they are configuration errors, and the channel shows the
+error as its problem until a delivery to it succeeds. SMTP `4xx` replies and
+network errors are retried.
 
 ## 4. Notification channels
 
 | Kind | Transport | Configuration (encrypted at rest) | Notes |
 |---|---|---|---|
 | `webhook` | HTTPS POST, JSON | URL, signing secret, custom headers | Signed per §6. SSRF protection per §7. |
-| `email` | SMTP | Host, port, username, password, from, to | STARTTLS or implicit TLS required by default; plaintext only with an explicit insecure flag. |
-| `telegram` | Telegram Bot API `sendMessage` | Bot token, chat ID | MarkdownV2 escaping of all variable content. |
-| `discord` | Discord webhook URL | Webhook URL | Embeds; mentions disabled (`allowed_mentions: {parse: []}`). |
-| `ntfy` | HTTP POST to an ntfy server | Server URL, topic, optional token | Priority and tags mapped from alert severity. |
+| `email` | SMTP | Host, port, username, password, from, to | STARTTLS by default, or implicit TLS; plaintext only with `security: insecure`. A plain-text body; the subject is the alert's name, instrument and timeframe on one line. |
+| `telegram` | Telegram Bot API `sendMessage` | Bot token, chat ID | Plain text, with no parse mode, so nothing in a message is markup; at most 4,096 characters. |
+| `discord` | Discord webhook URL | Webhook URL | Message content of at most 2,000 characters; mentions disabled (`allowed_mentions: {parse: []}`). |
+| `ntfy` | HTTP POST to an ntfy server | Server URL, topic, optional priority and token | The alert's name as the title, on one line; a link to the alerts page. |
+
+Secret settings (passwords, tokens, the signing secret, the headers, a Discord
+URL) are sealed with the secret key, bound to the channel's row, and never
+returned or logged: the API lists only which are set, and errors are stripped of
+URLs. Creating, changing and deleting a channel is recorded in the audit log
+with the names of the secrets set. A channel can be sent a test message, once,
+from the UI or `POST /notification-channels/{id}:test`.
 
 Adding a channel = implementing `notify.Notifier`
 ([components §4.3](02-components.md#43-alert-and-notify-services)), plus
@@ -169,15 +183,22 @@ conformance tests with an HTTP test server.
 
 ## 5. Message templates
 
-* Templates use Go `text/template` with a fixed data model:
-  `{{.Alert.Name}}`, `{{.Instrument}}`, `{{.Timeframe}}`, `{{.Price}}`,
-  `{{.Values.rsi}}`, `{{.Time}}`, `{{.Late}}`, `{{.URL}}`.
-* **Only whitelisted functions** are available (formatting numbers and times).
-  Templates have no access to the filesystem, environment or network. Execution
-  time is capped at 100 ms, and output at 4 KiB.
-* **Escaping is per channel**: HTML for email bodies, MarkdownV2 for Telegram, JSON
-  encoding for webhooks. Escaping is applied to the *data*, not the template, so
-  user-controlled names can't inject markup.
+* Each alert has an optional message template, Go `text/template` with a fixed
+  data model: `{{.Alert.Name}}`, `{{.Instrument}}`, `{{.Timeframe}}`,
+  `{{.Price}}`, `{{.Values.rsi}}` (by operand: `price` and indicator outputs),
+  `{{.Time}}` (the bar's), `{{.Late}}`, `{{.URL}}`. Without one, the message is
+  `{{.Alert.Name}}: {{.Instrument}} {{.Timeframe}} at {{num .Price}}`, with
+  "(late)" on a late firing.
+* **Only whitelisted functions** are available: `num`, `fixed` (digits, value)
+  and `utc` (a time). Templates have no access to the filesystem, environment or
+  network. They are parsed when the alert is saved (a 422 with the error), at
+  most 2,000 bytes, and may not use `range`, `define`, `block` or `template`, as
+  a loop can run long without writing. Execution time is capped at 100 ms, and
+  output at 4 KiB.
+* **No markup is interpreted**: messages go to Telegram, email and ntfy as plain
+  text, so user-controlled names can't inject markup, and to a webhook as a JSON
+  string in the event. Header values (an email subject, an ntfy title) have
+  control characters, CR and LF among them, removed.
 
 ## 6. Webhook signing
 
@@ -191,7 +212,8 @@ use existing verification libraries:
 | `webhook-signature` | `v1,<base64(HMAC-SHA256(secret, "{id}.{timestamp}.{body}"))>`. Several space-separated values during secret rotation. |
 
 * Secrets are generated by Wickframe (32 random bytes, shown once as `whsec_…`)
-  and can be rotated with an overlap period.
+  when a webhook is made without one. Rotation with an overlap period is
+  planned; the header format already allows several signatures.
 * Receivers should reject timestamps more than 5 minutes off and deduplicate on
   `webhook-id` (documented, with examples in Go, Python and JavaScript).
 * Body schema: a versioned JSON event, `type: "alert.fired"`, `version: 1`,
@@ -206,15 +228,19 @@ User-supplied URLs (webhooks, ntfy, OIDC discovery) are fetched by the server. I
   `169.254.169.254`), private (RFC 1918, `fc00::/7`) and other non-public ranges,
   **after** resolution, on every connection attempt. This is done in a custom
   dialer, which also defeats DNS rebinding.
-* Allow `https` only by default; `http` requires an explicit per-channel flag.
+* Allow `https` only by default; `http` requires an explicit per-channel flag
+  (`allowHTTP` on webhooks and ntfy).
+* SMTP connections dial through the same check.
 * Do not follow redirects across hosts; at most 3 redirects.
 * Timeouts: connect 5 s, total 15 s. Response body read capped at 64 KiB.
 * An operator allow-list (`notify.allowPrivateHosts`) permits specific internal
   targets (for example a LAN ntfy server).
 
-In personal mode the block-list is relaxed for private ranges, because a local
-user targeting their own LAN is legitimate, but cloud-metadata addresses remain
-blocked.
+In personal mode the block-list is relaxed for private ranges (RFC 1918, CGNAT,
+`fc00::/7`), because a local user targeting their own LAN is legitimate.
+Loopback and link-local still need the allow-list in both modes, and cloud
+metadata addresses are blocked in every mode, even when allow-listed. The
+allow-list is configuration, which no API exposes or changes.
 
 ## 8. Metrics
 

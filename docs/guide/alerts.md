@@ -41,11 +41,101 @@ fetched once the stream is back and evaluated in order. A firing on one of them
 is marked **Late** and keeps the bar's time. A restart never repeats a firing,
 and never loses one that was stored.
 
-## Notifications and the API
+## Notifications
 
-Firings show in each alert's history. Notifications by webhook, email, Telegram,
-Discord and ntfy are not built yet.
+Firings show in each alert's history. To be told elsewhere, add a channel on
+the **Channels** tab of the alerts page, then pick it on the alert:
 
-Programs manage alerts through `/api/v1/alerts`
-([API §2](../architecture/09-api.md#2-resources-v1-overview)) with an API token
-that has the `alerts` scope. Alerts are included in the export archive.
+| Channel | What it needs |
+|---|---|
+| Webhook | An https URL. Wickframe makes a signing secret and shows it once; keep it to verify deliveries. Extra headers are optional. |
+| Email | An SMTP server, port, sender and recipient; a username and password if it asks for them. STARTTLS by default, or `tls` for implicit TLS. |
+| Telegram | A bot token from @BotFather and the chat ID. |
+| Discord | A channel's webhook URL. |
+| ntfy | The server URL and topic; a token for a protected topic. |
+
+**Send test** sends a message at once and shows how the receiver answered. A
+failed delivery is tried again after 10 s, 30 s, 2 min and so on, up to 9 times
+over about 11 hours, or when the receiver's `Retry-After` says. Answers such as
+404 or 401 mean the channel is set up wrongly: those are not retried, and the
+channel shows the problem until a delivery succeeds. The **Deliveries** tab
+lists every delivery with its attempts, and **Retry** sends a failed one again.
+
+An alert's **message** is a Go template, such as
+`{{.Alert.Name}}: {{.Instrument}} at {{num .Price}}`, with `.Timeframe`,
+`.Values.rsi` (an indicator output by its ID), `.Time`, `.Late` and `.URL`, and
+the functions `num`, `fixed` (digits, value) and `utc`. Messages are sent as
+plain text.
+
+In server mode, channels may only reach public addresses. An administrator can
+allow hosts on the local network with
+[`notify.allowPrivateHosts`](configuration.md). In personal mode, addresses on
+the local network are allowed; loopback needs the same setting.
+
+### Verifying webhooks
+
+Deliveries follow [Standard Webhooks](https://www.standardwebhooks.com/). Each
+has a `webhook-id`, the same on every retry, so drop one you have seen; a
+`webhook-timestamp` in Unix seconds, which should be within 5 minutes of your
+clock; and a `webhook-signature`, `v1,` and the base64 HMAC-SHA256 of
+`{id}.{timestamp}.{body}` keyed with the secret's base64-decoded part after
+`whsec_`. Libraries exist for many languages; by hand:
+
+```go
+func verify(secret, id, ts, sig string, body []byte) bool {
+	key, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	t, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil || math.Abs(float64(time.Now().Unix()-t)) > 300 {
+		return false
+	}
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprintf(mac, "%s.%s.%s", id, ts, body)
+	want := "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	for _, s := range strings.Fields(sig) {
+		if hmac.Equal([]byte(s), []byte(want)) {
+			return true
+		}
+	}
+	return false
+}
+```
+
+```python
+import base64, hashlib, hmac, time
+
+def verify(secret, msg_id, ts, sig, body: bytes) -> bool:
+    if abs(time.time() - int(ts)) > 300:
+        return False
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    mac = hmac.new(key, f"{msg_id}.{ts}.".encode() + body, hashlib.sha256)
+    want = "v1," + base64.b64encode(mac.digest()).decode()
+    return any(hmac.compare_digest(s, want) for s in sig.split())
+```
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+function verify(secret, id, ts, sig, body) {
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const want = Buffer.from(
+    "v1," + createHmac("sha256", key).update(`${id}.${ts}.${body}`).digest("base64"),
+  );
+  return sig.split(" ").some((s) => {
+    const got = Buffer.from(s);
+    return got.length === want.length && timingSafeEqual(got, want);
+  });
+}
+```
+
+The body is a JSON event: `type` is `alert.fired`, `version` 1, with `id` (the
+`webhook-id`), `alert` (`id`, `name`), `instrument`, `timeframe`, `price`,
+`values`, `barTime`, `firedAt`, `late`, `message` and `url`.
+
+## The API
+
+Programs manage alerts through `/api/v1/alerts`, and channels and deliveries
+through `/api/v1/notification-channels` and `/api/v1/notification-deliveries`
+([API §2](../architecture/09-api.md#2-resources-v1-overview)), with an API token
+that has the `alerts` scope. Alerts are included in the export archive without
+their channels, which hold secrets.
