@@ -130,6 +130,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.serve(r.Context(), c)
 }
 
+// ErrShutdown is the cause with which the server ends its requests' contexts
+// when it shuts down, which closes WebSockets with 1001.
+var ErrShutdown = errors.New("server shutting down")
+
 // Wait blocks until every connection has ended. http.Server.Shutdown does not
 // wait for WebSockets, so call Wait after it.
 func (g *Gateway) Wait() { g.conns.Wait() }
@@ -168,9 +172,10 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		if err != nil {
 			if status := websocket.CloseStatus(err); status != -1 {
 				code = status
-			} else if ctx.Err() != nil {
+			} else if errors.Is(context.Cause(ctx), ErrShutdown) {
 				// Shutdown closed it with 1001, and the read ended before it saw the
-				// client's reply, or without one.
+				// client's reply, or without one. The request's context also ends
+				// when a client drops, which is 1006.
 				code = websocket.StatusGoingAway
 			}
 			return

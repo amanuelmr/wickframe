@@ -3,6 +3,7 @@
 package ws
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,4 +86,28 @@ func TestTheGatewayCountsClientsSubscriptionsMessagesAndDisconnects(t *testing.T
 		_, _, err = c.Read(t.Context())
 	}
 	eventually(t, reg, `wickframe_ws_disconnects_total{code="1001"} 2`, "wickframe_ws_clients 0", "wickframe_ws_subscriptions 0")
+}
+
+func TestAClientThatDropsWhenItsRequestEndsWithoutShutdownCounts1006(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	cfg := config(clock.System{})
+	cfg.Metrics = reg
+	g := New(cfg)
+	end := make(chan context.CancelFunc, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithCancel(r.Context())
+		end <- cancel
+		g.ServeHTTP(w, r.WithContext(ctx))
+	}))
+	t.Cleanup(func() {
+		srv.Close()
+		g.Wait()
+	})
+	c := dial(t, "ws"+strings.TrimPrefix(srv.URL, "http"), Protocol)
+	eventually(t, reg, "wickframe_ws_clients 1")
+	// The request's context ends as when a client drops, and the client goes
+	// without answering the close that follows.
+	(<-end)()
+	_ = c.CloseNow()
+	eventually(t, reg, `wickframe_ws_disconnects_total{code="1006"} 1`, "wickframe_ws_clients 0")
 }

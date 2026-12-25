@@ -98,8 +98,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	})))
 	// Requests, WebSockets included, end when shutdown begins, after
 	// server.shutdownDelay.
-	reqCtx, endRequests := context.WithCancel(context.WithoutCancel(ctx))
-	defer endRequests()
+	reqCtx, endRequests := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer endRequests(ws.ErrShutdown)
 	srv := &http.Server{
 		Handler:           instrument(metrics, clk, root),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -251,7 +251,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		wait := time.NewTimer(delay)
 		<-wait.C
 	}
-	endRequests()
+	endRequests(ws.ErrShutdown)
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout-delay)
 	defer cancel()
 	if err := srv.Shutdown(dctx); err != nil {
