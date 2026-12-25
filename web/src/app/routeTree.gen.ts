@@ -18,6 +18,7 @@ import { Route as WatchlistsRouteImport } from './routes/watchlists'
 import { Route as ChartLayoutIdRouteImport } from './routes/chart/$layoutId'
 import { Route as SettingsAuditRouteImport } from './routes/settings/audit'
 import { Route as SettingsDataRouteImport } from './routes/settings/data'
+import { Route as SettingsImportRouteImport } from './routes/settings/import'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
 import { Route as SettingsPasswordRouteImport } from './routes/settings/password'
 import { Route as SettingsSourcesRouteImport } from './routes/settings/sources'
@@ -59,6 +60,11 @@ const SettingsDataRoute = SettingsDataRouteImport.update({
   path: '/settings/data',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsImportRoute = SettingsImportRouteImport.update({
+  id: '/settings/import',
+  path: '/settings/import',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsNotificationsRoute = SettingsNotificationsRouteImport.update({
   id: '/settings/notifications',
   path: '/settings/notifications',
@@ -93,6 +99,7 @@ export interface FileRoutesByFullPath {
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/audit': typeof SettingsAuditRoute
   '/settings/data': typeof SettingsDataRoute
+  '/settings/import': typeof SettingsImportRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
@@ -107,6 +114,7 @@ export interface FileRoutesByTo {
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/audit': typeof SettingsAuditRoute
   '/settings/data': typeof SettingsDataRoute
+  '/settings/import': typeof SettingsImportRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
@@ -122,6 +130,7 @@ export interface FileRoutesById {
   '/chart/$layoutId': typeof ChartLayoutIdRoute
   '/settings/audit': typeof SettingsAuditRoute
   '/settings/data': typeof SettingsDataRoute
+  '/settings/import': typeof SettingsImportRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
   '/settings/sources': typeof SettingsSourcesRoute
@@ -138,6 +147,7 @@ export interface FileRouteTypes {
     | '/chart/$layoutId'
     | '/settings/audit'
     | '/settings/data'
+    | '/settings/import'
     | '/settings/notifications'
     | '/settings/password'
     | '/settings/sources'
@@ -152,6 +162,7 @@ export interface FileRouteTypes {
     | '/chart/$layoutId'
     | '/settings/audit'
     | '/settings/data'
+    | '/settings/import'
     | '/settings/notifications'
     | '/settings/password'
     | '/settings/sources'
@@ -166,6 +177,7 @@ export interface FileRouteTypes {
     | '/chart/$layoutId'
     | '/settings/audit'
     | '/settings/data'
+    | '/settings/import'
     | '/settings/notifications'
     | '/settings/password'
     | '/settings/sources'
@@ -181,6 +193,7 @@ export interface RootRouteChildren {
   ChartLayoutIdRoute: typeof ChartLayoutIdRoute
   SettingsAuditRoute: typeof SettingsAuditRoute
   SettingsDataRoute: typeof SettingsDataRoute
+  SettingsImportRoute: typeof SettingsImportRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
   SettingsPasswordRoute: typeof SettingsPasswordRoute
   SettingsSourcesRoute: typeof SettingsSourcesRoute
@@ -239,6 +252,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDataRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/import': {
+      id: '/settings/import'
+      path: '/settings/import'
+      fullPath: '/settings/import'
+      preLoaderRoute: typeof SettingsImportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/notifications': {
       id: '/settings/notifications'
       path: '/settings/notifications'
@@ -285,6 +305,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChartLayoutIdRoute: ChartLayoutIdRoute,
   SettingsAuditRoute: SettingsAuditRoute,
   SettingsDataRoute: SettingsDataRoute,
+  SettingsImportRoute: SettingsImportRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
   SettingsPasswordRoute: SettingsPasswordRoute,
   SettingsSourcesRoute: SettingsSourcesRoute,
