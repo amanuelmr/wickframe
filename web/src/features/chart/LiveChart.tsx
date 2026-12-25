@@ -36,8 +36,10 @@ import { DrawingToolbar } from './DrawingToolbar';
 import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
 import { attachDrawings, type DrawingState } from './drawings';
 import { type ReadoutIndicator, readoutView } from './readout';
+import { attributionText } from './SourceAttribution';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
 import { attachSessionBreaks } from './sessions';
+import { composeSnapshot, downloadPNG, legendLines, libraryNotice, snapshotName } from './snapshot';
 import { barLength, type Staleness, staleAfter, staleLabels, staleness } from './staleness';
 
 // One per layout and instrument, so drawings carry over a change of timeframe without a reload.
@@ -420,9 +422,43 @@ export function LiveChart({
   useEffect(() => {
     if (shown.current.chart) applyScales(shown.current.chart, scales);
   }, [scales]);
+  // The chart as shown, with its legend, instrument and attribution, as a PNG (FR-CHART-12).
+  const exportPNG = async () => {
+    const chart = shown.current.chart;
+    if (!chart || !el.current || !readout.current) return;
+    const shot = chart.screenshot();
+    const palette = chart.palette();
+    const muted = getComputedStyle(document.documentElement).getPropertyValue('--chart-text');
+    const now = Date.now();
+    const at = `${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const canvas = composeSnapshot(
+      shot,
+      {
+        header: [`${instrument} · ${tf} · ${at}`, ...legendLines(readout.current)],
+        footer: [...(source ? [attributionText(source)] : []), libraryNotice],
+      },
+      {
+        background: palette.background,
+        ink: palette.ink,
+        muted: muted.trim() || palette.ink,
+        font: palette.font,
+      },
+      shot.width / Math.max(1, el.current.clientWidth),
+    );
+    await downloadPNG(canvas, snapshotName(instrument, tf, now));
+  };
   return (
     <div className="flex flex-col gap-2">
-      <DrawingToolbar layer={layer.current} state={drawing} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <DrawingToolbar layer={layer.current} state={drawing} />
+        <button
+          type="button"
+          onClick={() => exportPNG().catch(() => setSaved('The PNG could not be made'))}
+          className="rounded-md border border-border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+        >
+          Export PNG
+        </button>
+      </div>
       <div className="relative h-[70vh] w-full">
         <div
           ref={el}
