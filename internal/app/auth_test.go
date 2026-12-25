@@ -357,6 +357,11 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		if len(annAlerts.Items) != 0 {
 			t.Errorf("ann's channels = %+v, want none", annAlerts.Items)
 		}
+		hook := map[string]any{"kind": "webhook", "name": "events", "settings": map[string]string{"url": "https://hooks.invalid/w", "events": "source.down"}}
+		if code, body := ann.do(http.MethodPost, "/api/v1/notification-channels", hook); code != http.StatusForbidden {
+			t.Errorf("ann: a webhook of source events = %d %s, want 403", code, body)
+		}
+		admin.must(http.StatusCreated, http.MethodPost, "/api/v1/notification-channels", hook, nil)
 		ann.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, &annLayouts)
 		if len(annLayouts.Items) != 1 || annLayouts.Items[0].ID == lid {
 			t.Errorf("ann's layouts = %+v, want only her own", annLayouts.Items)

@@ -91,8 +91,9 @@ type attempt struct {
 type delivery struct {
 	ID          string     `json:"id" format:"uuid"`
 	Event       string     `json:"event" format:"uuid"`
-	Alert       string     `json:"alert" format:"uuid"`
-	AlertName   string     `json:"alertName"`
+	Type        string     `json:"type" doc:"alert.fired, or the app's own event: source.down or source.up."`
+	Alert       string     `json:"alert,omitempty" format:"uuid" doc:"Absent for the app's own events."`
+	AlertName   string     `json:"alertName,omitempty"`
 	Channel     string     `json:"channel" format:"uuid"`
 	ChannelName string     `json:"channelName,omitempty" doc:"Absent when the channel was deleted."`
 	Kind        string     `json:"kind,omitempty"`
@@ -124,15 +125,27 @@ func toChannel(s Services, c notify.Channel) channel {
 
 func toDelivery(d notify.DeliveryView) delivery {
 	out := delivery{
-		ID: d.ID.String(), Event: d.Event.String(), Alert: d.Alert.String(), AlertName: d.AlertName, Channel: d.Channel.String(),
+		ID: d.ID.String(), Event: d.Event.String(), Type: d.Type, AlertName: d.AlertName, Channel: d.Channel.String(),
 		ChannelName: d.ChannelName, Kind: string(d.Kind), Status: string(d.Status), Attempts: d.Attempts, LastError: d.LastError,
 		CreatedAt: time.UnixMilli(d.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(d.UpdatedAt).UTC(),
+	}
+	if d.Alert != (id.ID{}) {
+		out.Alert = d.Alert.String()
 	}
 	if d.Status == notify.Pending {
 		at := time.UnixMilli(d.NextAt).UTC()
 		out.NextAt = &at
 	}
 	return out
+}
+
+// mayChangeEvents refuses a member's change to the app's events a webhook
+// sends, since source events are about the whole install (09-api §10).
+func mayChangeEvents(ctx context.Context, cur, next string) error {
+	if next != cur && actor(ctx).Role != identity.RoleAdmin {
+		return huma.Error403Forbidden("only an admin may subscribe a channel to the app's events")
+	}
+	return nil
 }
 
 // notifyError maps the channel service's errors to problems.
@@ -219,6 +232,9 @@ func registerChannels(api huma.API, s Services) {
 		Summary: "Add a notification channel", Tags: tags, DefaultStatus: http.StatusCreated,
 		Errors: []int{http.StatusUnprocessableEntity}, Metadata: scope,
 	}, func(ctx context.Context, in *createChannelInput) (*channelOutput, error) {
+		if err := mayChangeEvents(ctx, "", in.Body.Settings["events"]); err != nil {
+			return nil, err
+		}
 		enabled := in.Body.Enabled == nil || *in.Body.Enabled
 		c, shown, err := s.Channels.Create(ctx, owner(ctx), notify.ChannelInput{
 			Kind: notify.Kind(in.Body.Kind), Name: in.Body.Name, Settings: in.Body.Settings, Secrets: in.Body.Secrets, Enabled: enabled,
@@ -266,6 +282,9 @@ func registerChannels(api huma.API, s Services) {
 		}
 		up := notify.ChannelInput{Kind: cur.Kind, Name: cur.Name, Settings: cur.Settings, Secrets: in.Body.Secrets, Enabled: cur.Enabled}
 		if in.Body.Settings != nil {
+			if err := mayChangeEvents(ctx, cur.Settings["events"], in.Body.Settings["events"]); err != nil {
+				return nil, err
+			}
 			up.Settings = in.Body.Settings
 		}
 		if in.Body.Name != nil {

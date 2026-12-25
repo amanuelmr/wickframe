@@ -1018,6 +1018,7 @@ components:
       additionalProperties: false
       properties:
         alert:
+          description: Absent for the app's own events.
           format: uuid
           type: string
         alertName:
@@ -1059,14 +1060,16 @@ components:
             - delivered
             - failed
           type: string
+        type:
+          description: "alert.fired, or the app's own event: source.down or source.up."
+          type: string
         updatedAt:
           format: date-time
           type: string
       required:
         - id
         - event
-        - alert
-        - alertName
+        - type
         - channel
         - status
         - attempts
