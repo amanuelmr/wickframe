@@ -21,6 +21,7 @@ JOIN alerts a ON a.id = e.alert_id
 LEFT JOIN notification_channels c ON c.id = o.channel_id
 WHERE a.owner_id = sqlc.arg(owner_id) AND o.channel_id IS NOT NULL AND o.id < sqlc.arg(before)
     AND (sqlc.arg(status) = '' OR o.status = sqlc.arg(status))
+    AND (sqlc.narg(alert) IS NULL OR e.alert_id = sqlc.narg(alert))
 ORDER BY o.id DESC
 LIMIT sqlc.arg(page_size);
 

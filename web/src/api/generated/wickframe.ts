@@ -1816,6 +1816,8 @@ export type ListLayoutsParams = {
 export type ListDeliveriesParams = {
   /** Only deliveries in this status; all when absent. */
   status?: ListDeliveriesStatus;
+  /** Only this alert's deliveries; all when absent. */
+  alert?: string;
   /**
    * @minimum 1
    * @maximum 200

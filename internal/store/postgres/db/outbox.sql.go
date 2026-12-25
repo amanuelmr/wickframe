@@ -213,14 +213,16 @@ JOIN alerts a ON a.id = e.alert_id
 LEFT JOIN notification_channels c ON c.id = o.channel_id
 WHERE a.owner_id = $1 AND o.channel_id IS NOT NULL AND o.id < $2
     AND ($3::text = '' OR o.status = $3)
+    AND ($4::uuid IS NULL OR e.alert_id = $4)
 ORDER BY o.id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListDeliveriesParams struct {
 	OwnerID  pgtype.UUID
 	Before   pgtype.UUID
 	Status   string
+	Alert    pgtype.UUID
 	PageSize int32
 }
 
@@ -245,6 +247,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 		arg.OwnerID,
 		arg.Before,
 		arg.Status,
+		arg.Alert,
 		arg.PageSize,
 	)
 	if err != nil {

@@ -323,6 +323,7 @@ func registerChannels(api huma.API, s Services) {
 		Tags: tags, Errors: []int{http.StatusBadRequest}, Metadata: scope,
 	}, func(ctx context.Context, in *struct {
 		Status string `query:"status" enum:"pending,delivered,failed" doc:"Only deliveries in this status; all when absent."`
+		Alert  string `query:"alert" format:"uuid" doc:"Only this alert's deliveries; all when absent."`
 		PageInput
 	},
 	) (*struct{ Body deliveryPage }, error) {
@@ -330,7 +331,13 @@ func registerChannels(api huma.API, s Services) {
 		if err != nil {
 			return nil, err
 		}
-		ds, err := s.Channels.Deliveries(ctx, owner(ctx), notify.Status(in.Status), before, in.PageSize+1)
+		var alert id.ID
+		if in.Alert != "" {
+			if alert, err = id.Parse(in.Alert); err != nil {
+				return nil, invalidField("query.alert", "must be a UUID", in.Alert)
+			}
+		}
+		ds, err := s.Channels.Deliveries(ctx, owner(ctx), notify.Status(in.Status), alert, before, in.PageSize+1)
 		if err != nil {
 			return nil, notifyError(ctx, s, err, "delivery")
 		}
