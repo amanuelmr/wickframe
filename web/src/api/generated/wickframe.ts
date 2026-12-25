@@ -1521,6 +1521,8 @@ export interface SourceStatus {
 export interface Source {
   /** The connector type, such as binance; it never changes. */
   connector: string;
+  /** The part of the market the data covers, when not all of it, such as IEX only. */
+  coverage?: string;
   createdAt: string;
   /** The secret settings that are set; their values are never returned. */
   credentials: SourceCredentials;

@@ -1917,6 +1917,9 @@ components:
         connector:
           description: The connector type, such as binance; it never changes.
           type: string
+        coverage:
+          description: The part of the market the data covers, when not all of it, such as IEX only.
+          type: string
         createdAt:
           format: date-time
           type: string

@@ -48,6 +48,7 @@ type ConnectorInfo struct {
 	TermsURL          string // the source's API terms of use
 	Auth              Auth
 	Freshness         Freshness
+	Coverage          string      // the part of the market the data covers, when not all of it
 	NativeTimeframes  []Timeframe // available from History
 	StreamTimeframes  []Timeframe // available from Stream
 	Capabilities      []Capability
