@@ -54,6 +54,10 @@ func runRestoreDrill(t *testing.T, newDatabase func(t *testing.T) map[string]any
 		"upserts": []any{map[string]any{
 			"id": "019b4a6e-0000-7000-8000-0000000000d1", "tool": "horizontal_line", "anchors": []any{map[string]any{"t": 0, "p": 1}},
 			"style": map[string]any{"color": "ink", "width": 1, "dash": false}, "v": 1, "z": 0, "locked": false, "hidden": false, "version": 0,
+		}, map[string]any{
+			"id": "019b4a6e-0000-7000-8000-0000000000d2", "tool": "parallel_channel",
+			"anchors": []any{map[string]any{"t": 0, "p": 1}, map[string]any{"t": 60_000, "p": 2}, map[string]any{"t": 0, "p": 1.5}},
+			"style":   map[string]any{"color": "ink", "width": 1, "dash": false}, "v": 1, "z": 1, "locked": false, "hidden": false, "version": 0,
 		}},
 	}, nil)
 	var ch struct {

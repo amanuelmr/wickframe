@@ -27,8 +27,8 @@ const maxImport = 100 << 20
 
 type archivedDrawing struct {
 	Instrument string       `json:"instrument" doc:"Instrument key, such as binance:BTCUSDT."`
-	Tool       string       `json:"tool" enum:"trend_line,ray,horizontal_line,vertical_line,rectangle,fib_retracement,text"`
-	Anchors    []anchor     `json:"anchors" minItems:"1" maxItems:"2"`
+	Tool       string       `json:"tool" enum:"trend_line,ray,horizontal_line,vertical_line,rectangle,fib_retracement,text,parallel_channel,fib_extension,position,price_range,date_range"`
+	Anchors    []anchor     `json:"anchors" minItems:"1" maxItems:"3"`
 	Style      drawingStyle `json:"style"`
 	Text       string       `json:"text,omitempty" maxLength:"500"`
 	V          int32        `json:"v"`

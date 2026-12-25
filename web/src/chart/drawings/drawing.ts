@@ -13,7 +13,12 @@ export type Tool =
   | 'vertical_line'
   | 'rectangle'
   | 'fib_retracement'
-  | 'text';
+  | 'text'
+  | 'parallel_channel'
+  | 'fib_extension'
+  | 'position'
+  | 'price_range'
+  | 'date_range';
 
 /** The chart's ink or one of its series colours, by token, so a drawing follows the theme. */
 export type Colour =
@@ -53,6 +58,12 @@ export const anchorCount: Record<Tool, number> = {
   rectangle: 2,
   fib_retracement: 2,
   text: 1,
+  parallel_channel: 3,
+  fib_extension: 3,
+  // Entry, target and stop.
+  position: 3,
+  price_range: 2,
+  date_range: 2,
 };
 
 export const fibLevels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];

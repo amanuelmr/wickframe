@@ -464,12 +464,17 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 				"indicators": []any{map[string]any{"id": "sma", "params": map[string]any{"length": 20}}},
 			}}},
 		}, nil)
+		// A text label, and a position for a tool of three anchors.
 		for i, instrument := range []string{"fake:DEMO", "binance:BTCUSDT"} {
+			tool, anchors := "text", []any{map[string]any{"t": 1_767_225_600_000, "p": 1.5}}
+			if i == 1 {
+				tool, anchors = "position", append(anchors, map[string]any{"t": 1_767_229_200_000, "p": 1.8}, map[string]any{"t": 1_767_229_200_000, "p": 1.4})
+			}
 			root.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", map[string]any{
 				"layout": lid, "instrument": instrument,
 				"upserts": []any{map[string]any{
-					"id": "019b4a6e-0000-7000-8000-0000000000d" + strconv.Itoa(i), "tool": "text",
-					"anchors": []any{map[string]any{"t": 1_767_225_600_000, "p": 1.5}}, "text": "note " + strconv.Itoa(i),
+					"id": "019b4a6e-0000-7000-8000-0000000000d" + strconv.Itoa(i), "tool": tool,
+					"anchors": anchors, "text": "note " + strconv.Itoa(i),
 					"style": map[string]any{"color": "series-2", "width": 1, "dash": true}, "v": 1, "z": int32(i), "locked": true, "hidden": false, "version": 0,
 				}},
 			}, nil)
