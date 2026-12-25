@@ -71,7 +71,7 @@ func sourceType(id, name string, settings ...marketdata.Setting) marketdata.Conn
 // secret API key, the only kind of type that has credentials.
 var apiTypes = []marketdata.ConnectorType{
 	sourceType("binance", "Binance"), sourceType("fake", "Fake market"), sourceType("kraken", "Kraken"),
-	sourceType("keyed", "Keyed", marketdata.Setting{ID: "mode", Title: "Mode"},
+	sourceType("keyed", "Keyed", marketdata.Setting{ID: "mode", Title: "Mode", Options: []string{"up", "down", "slow"}},
 		marketdata.Setting{ID: "apiKey", Title: "API key", Secret: true, Required: true}),
 }
 
@@ -142,7 +142,7 @@ func TestConnectorsDescribeTheirSettingsWithSecretsWriteOnly(t *testing.T) {
 		t.Errorf("connectors = %v", ids)
 	}
 	schema, _ := json.Marshal(keyed.Settings)
-	want := `{"additionalProperties":false,"properties":{"apiKey":{"title":"API key","type":"string","writeOnly":true},"mode":{"title":"Mode","type":"string"}},"required":["apiKey"],"type":"object"}`
+	want := `{"additionalProperties":false,"properties":{"apiKey":{"title":"API key","type":"string","writeOnly":true},"mode":{"enum":["up","down","slow"],"title":"Mode","type":"string"}},"required":["apiKey"],"type":"object"}`
 	if string(schema) != want {
 		t.Errorf("keyed settings schema\n got %s\nwant %s", schema, want)
 	}

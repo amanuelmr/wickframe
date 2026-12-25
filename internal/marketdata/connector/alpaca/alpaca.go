@@ -142,9 +142,9 @@ func New(o Options) *Connector {
 var Settings = []marketdata.Setting{
 	{ID: "apiKey", Title: "API key ID", Secret: true, Required: true},
 	{ID: "apiSecret", Title: "API secret key", Secret: true, Required: true},
-	{ID: "feed", Title: "Feed: iex (free plan) or sip (paid plan)"},
-	{ID: "account", Title: "Account of the key: paper or live"},
-	{ID: "extendedHours", Title: "Extended hours: on or off"},
+	{ID: "feed", Title: "Feed: IEX on every plan, SIP (all US exchanges) on a paid one", Options: []string{"iex", "sip"}},
+	{ID: "account", Title: "Account of the key", Options: []string{"paper", "live"}},
+	{ID: "extendedHours", Title: "Extended hours, 04:00 to 20:00 New York", Options: []string{"off", "on"}},
 }
 
 // FromSettings returns the Options of a source's settings and secrets.

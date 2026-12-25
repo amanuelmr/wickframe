@@ -175,7 +175,10 @@ function Row({
         </td>
         <td>{connector?.name ?? s.connector}</td>
         <td>{statusLabel(s.status)}</td>
-        <td>{freshnessLabel(s.freshness)}</td>
+        <td>
+          {freshnessLabel(s.freshness)}
+          {s.coverage && `, ${s.coverage}`}
+        </td>
         <td>
           <input
             type="checkbox"

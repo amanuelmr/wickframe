@@ -73,6 +73,7 @@ type Setting struct {
 	Title    string
 	Secret   bool
 	Required bool
+	Options  []string // the values it takes, the default first; any text when empty
 }
 
 // Schema returns the JSON Schema of the type's settings, secret ones
@@ -83,6 +84,9 @@ func (t ConnectorType) Schema() map[string]any {
 		p := map[string]any{"type": "string", "title": s.Title}
 		if s.Secret {
 			p["writeOnly"] = true
+		}
+		if len(s.Options) > 0 {
+			p["enum"] = s.Options
 		}
 		props[s.ID] = p
 		if s.Required {

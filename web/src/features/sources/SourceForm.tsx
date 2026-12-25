@@ -6,6 +6,7 @@ import type { ConnectorType, Source } from '../../api/generated/wickframe';
 interface SettingSchema {
   title?: string;
   writeOnly?: boolean;
+  enum?: string[];
 }
 
 /** What the form gives: a secret is in credentials only when one was typed. */
@@ -19,8 +20,8 @@ export interface SourceFormValues {
 
 /**
  * A source's settings, generated from its connector's schema: a text field per
- * setting, a secret one as a password field that shows whether it is set and
- * keeps its value unless another is typed.
+ * setting, a choice for one with options, and a secret one as a password field that
+ * shows whether it is set and keeps its value unless another is typed.
  */
 export function SourceForm({
   connector,
@@ -85,6 +86,21 @@ export function SourceForm({
       )}
       {Object.entries(props).map(([id, schema]) => {
         const configured = source?.credentials[id];
+        if (schema.enum)
+          return (
+            <label key={id} className="flex flex-col text-sm">
+              {schema.title ?? id}
+              <select
+                value={values[id] ?? schema.enum[0]}
+                onChange={(e) => setValues((old) => ({ ...old, [id]: e.target.value }))}
+                className={field}
+              >
+                {schema.enum.map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            </label>
+          );
         return (
           <label key={id} className="flex flex-col text-sm">
             {schema.title ?? id}
