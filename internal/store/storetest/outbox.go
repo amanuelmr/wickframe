@@ -66,6 +66,13 @@ func TestOutbox(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 		t.Fatal(err)
 	}
 
+	backlog := func(wantPending, wantFailed int64) {
+		t.Helper()
+		if p, f, err := s.Backlog(ctx); err != nil || p != wantPending || f != wantFailed {
+			t.Errorf("backlog = %d pending, %d failed, %v; want %d and %d", p, f, err, wantPending, wantFailed)
+		}
+	}
+	backlog(2, 0)
 	claimed, err := s.Claim(ctx, T0, T0+100, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +141,7 @@ func TestOutbox(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 	if c, err := s.ChannelByID(ctx, on.ID); err != nil || c.Problem != problem {
 		t.Errorf("channel after failing for good = %+v, %v, want its problem set", c, err)
 	}
+	backlog(0, 1)
 	d, as, err := s.Delivery(ctx, owner, toOn.ID)
 	if err != nil || d.Status != notify.Failed || len(as) != 2 || as[0].HTTPStatus != 503 || as[1].HTTPStatus != 404 ||
 		as[1].Result != notify.Fail || as[1].Error != problem || as[1].DurationMS != 12 || as[1].At != T0+500 {

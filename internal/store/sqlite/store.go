@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync/atomic"
 
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -29,6 +30,7 @@ const pragmas = "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)" +
 type Store struct {
 	write, read *sql.DB
 	w, r        *db.Queries
+	failed      atomic.Pointer[func()]
 }
 
 // Open opens or creates the database file at path. Call Migrate before use.
@@ -45,7 +47,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	read.SetMaxOpenConns(max(4, runtime.GOMAXPROCS(0)))
 
-	s := &Store{write: write, read: read, w: db.New(write), r: db.New(read)}
+	s := &Store{write: write, read: read}
+	s.w, s.r = s.queries(write), s.queries(read)
 	// The first connection switches the file to WAL; the readers rely on it.
 	if err := write.PingContext(ctx); err != nil {
 		_ = s.Close()

@@ -57,3 +57,6 @@ WITH due AS (
 UPDATE notification_outbox o SET attempts = o.attempts + 1, next_attempt_at = sqlc.arg(until), updated_at = sqlc.arg(now)
 FROM due WHERE o.id = due.id
 RETURNING o.id, o.event_id, o.system_event_id, o.channel_id, o.idempotency_key, o.attempts, o.next_attempt_at;
+
+-- name: CountOutbox :many
+SELECT status, count(*) AS n FROM notification_outbox WHERE status IN ('pending', 'failed') GROUP BY status;

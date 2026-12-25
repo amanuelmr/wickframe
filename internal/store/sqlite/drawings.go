@@ -45,7 +45,7 @@ func (s *Store) ApplyDrawings(ctx context.Context, owner, layout id.ID, changes 
 		return fmt.Errorf("apply drawings: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := s.w.WithTx(tx)
+	q := s.queries(tx)
 	if _, err := q.GetLayout(ctx, db.GetLayoutParams{ID: layout[:], OwnerID: owner[:]}); err != nil {
 		return fmt.Errorf("layout %s: %w", layout, notFound(err))
 	}

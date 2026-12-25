@@ -25,7 +25,7 @@ func (s *Store) UpsertInstruments(ctx context.Context, instruments []marketdata.
 		return fmt.Errorf("upsert instruments: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := s.w.WithTx(tx)
+	q := s.queries(tx)
 	for _, in := range instruments {
 		err := q.UpsertInstrument(ctx, db.UpsertInstrumentParams{
 			Source: in.Source, Symbol: in.Symbol, Display: in.Display, Kind: string(in.Kind),
@@ -126,7 +126,7 @@ func (s *Store) AddCoverage(ctx context.Context, sr marketdata.Series, r marketd
 		return fmt.Errorf("add coverage: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := s.w.WithTx(tx)
+	q := s.queries(tx)
 	id, tf := int64(sr.InstrumentID), int64(sr.TF)
 	touching, err := q.TouchingCoverage(ctx, db.TouchingCoverageParams{InstrumentID: id, Tf: tf, FromT: r.From, ToT: r.To})
 	if err != nil {

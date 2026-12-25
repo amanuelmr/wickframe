@@ -226,6 +226,39 @@ func TestContract(t *testing.T) {
 			t.Errorf("events = %d, %v; want none, as the alert was paused first", len(es), err)
 		}
 	})
+	t.Run("failed queries are counted, cancelled ones not", func(t *testing.T) {
+		dsn := newDatabase(t)
+		s, err := postgres.Open(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		if err := s.Migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var failed atomic.Int32
+		s.CountErrors(func() { failed.Add(1) })
+		owner := id.New(time.UnixMilli(storetest.T0))
+		if _, err := s.Layouts(t.Context(), owner, "", 10); err != nil || failed.Load() != 0 {
+			t.Fatalf("a query that succeeds: %v, counted %d", err, failed.Load())
+		}
+		cancelled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := s.Layouts(cancelled, owner, "", 10); err == nil || failed.Load() != 0 {
+			t.Errorf("a cancelled query: %v, counted %d, want an error not counted", err, failed.Load())
+		}
+		admin, err := sql.Open("pgx", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = admin.Close() }()
+		if _, err := admin.ExecContext(t.Context(), "DROP TABLE layouts CASCADE"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Layouts(t.Context(), owner, "", 10); err == nil || failed.Load() != 1 {
+			t.Errorf("a query the server fails: %v, counted %d, want an error counted once", err, failed.Load())
+		}
+	})
 	t.Run("concurrent claims never share a delivery", func(t *testing.T) {
 		s, err := postgres.Open(t.Context(), newDatabase(t))
 		if err != nil {

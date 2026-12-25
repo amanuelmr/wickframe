@@ -164,6 +164,9 @@ func TestServeStreamsDemoCandlesAndShutsDown(t *testing.T) {
 		`wickframe_source_state{source="fake",state="connected"} 1`,
 		`wickframe_source_state{source="fake",state="error"} 0`,
 		`wickframe_catalogue_sync_duration_seconds_count{source="fake"} 1`,
+		"wickframe_outbox_pending 0",
+		"wickframe_outbox_dead_letters 0",
+		"wickframe_db_errors_total 0",
 	} {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("GET /metrics lacks %s:\n%s", want, metrics)
