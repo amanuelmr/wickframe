@@ -34,6 +34,7 @@ import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store
 import { attachDrawings, type DrawingState } from './drawings';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
+import { attachSessionBreaks } from './sessions';
 import { barLength, type Staleness, staleAfter, staleLabels, staleness } from './staleness';
 
 // One per layout and instrument, so drawings carry over a change of timeframe without a reload.
@@ -125,7 +126,9 @@ export function LiveChart({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [older, setOlder] = useState<ScrollBackState>('idle');
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
-  const tickSize = useGetInstrument(instrument).data?.tickSize;
+  const listing = useGetInstrument(instrument).data;
+  const tickSize = listing?.tickSize;
+  const sessionZone = listing && listing.session !== '24x7' ? listing.timezone : undefined;
   const [stale, setStale] = useState<{ why: Staleness; at: number } | null>(null);
   const [drawing, setDrawing] = useState<DrawingState>({
     placing: null,
@@ -142,6 +145,7 @@ export function LiveChart({
   const shown = useRef<{
     chart?: CandleChart;
     tickSize?: number | undefined;
+    sessionZone?: string | undefined;
     type: ChartType;
     volume: boolean;
     staleAfter: number;
@@ -151,6 +155,7 @@ export function LiveChart({
   view.current = { range, onView, onLoaded };
   Object.assign(shown.current, {
     tickSize,
+    sessionZone,
     type,
     volume,
     staleAfter: staleAfter(tf, freshness),
@@ -209,6 +214,8 @@ export function LiveChart({
     });
     layer.current = drawings.layer;
     drawings.layer.load(store.drawings);
+    if (barLength(tf) < barLength('1D'))
+      attachSessionBreaks(chart, () => shown.current.sessionZone);
     const unsubscribe = store.subscribe((ds, state, field) => {
       drawings.layer.unsaved = new Set(store.refused.keys());
       // Only a conflict or a load changes what is shown, and a save may land mid-drag.
@@ -385,6 +392,9 @@ export function LiveChart({
   useEffect(() => {
     if (tickSize) shown.current.chart?.setTickSize(tickSize);
   }, [tickSize]);
+  useEffect(() => {
+    if (sessionZone) shown.current.chart?.redraw();
+  }, [sessionZone]);
   useEffect(() => shown.current.chart?.setType(type), [type]);
   useEffect(() => shown.current.chart?.setVolume(volume), [volume]);
   return (
