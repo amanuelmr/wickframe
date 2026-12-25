@@ -410,7 +410,7 @@ func (w *worker) run(ctx context.Context) error {
 		case <-deadline:
 			w.e.cfg.Log.WarnContext(ctx, "no backfill came for the gap before a resumed stream; evaluating what is stored, and the rest when it comes", "instrument", w.key.instrument, "tf", w.key.tf.String())
 			o := owed{
-				from: marketdata.NextBarT(w.last, w.key.tf), to: hold[0].T,
+				from: marketdata.NextBarT(w.last, w.key.tf, w.in.Session), to: hold[0].T,
 				states: map[id.ID]State{}, gens: map[id.ID]int32{}, closes: slices.Clone(w.closes), done: map[int64]bool{},
 			}
 			for a, en := range w.alerts {
@@ -439,7 +439,7 @@ func (w *worker) run(ctx context.Context) error {
 				}
 			case hold != nil:
 				hold = append(hold, *it.u)
-			case it.u.Closed && it.u.Resumed && w.last != 0 && marketdata.NextBarT(w.last, w.key.tf) < it.u.T:
+			case it.u.Closed && it.u.Resumed && w.last != 0 && marketdata.NextBarT(w.last, w.key.tf, w.in.Session) < it.u.T:
 				// Bars are missing before a resumed stream's first bar: hold the
 				// live updates until they are backfilled, so they are evaluated
 				// first, in order (A5).
@@ -544,7 +544,7 @@ func (w *worker) apply(ctx context.Context) error {
 	}
 	to := int64(math.MaxInt64)
 	if w.last != 0 {
-		to = marketdata.NextBarT(w.last, w.key.tf)
+		to = marketdata.NextBarT(w.last, w.key.tf, w.in.Session)
 	}
 	cs, err := w.e.cfg.Market.Closed(ctx, marketdata.CandleRange{InstrumentID: w.in.ID, TF: w.key.tf, To: to, Limit: bars})
 	if err != nil {
@@ -586,7 +586,7 @@ func (w *worker) catchUp(ctx context.Context) error {
 	if from == math.MaxInt64 {
 		return nil
 	}
-	return w.stored(ctx, marketdata.NextBarT(from, w.key.tf), math.MaxInt64, nil)
+	return w.stored(ctx, marketdata.NextBarT(from, w.key.tf, w.in.Session), math.MaxInt64, nil)
 }
 
 // stored evaluates the stored closed bars in [from, to), oldest first, as
@@ -656,7 +656,7 @@ func (w *worker) backfilled(ctx context.Context, g marketdata.Gap) error {
 	}
 	from := g.From
 	if w.last != 0 {
-		if next := marketdata.NextBarT(w.last, w.key.tf); from < next {
+		if next := marketdata.NextBarT(w.last, w.key.tf, w.in.Session); from < next {
 			if !covered {
 				w.e.cfg.Log.WarnContext(ctx, "bars backfilled before the last bar the alerts evaluated are not evaluated",
 					"instrument", w.key.instrument, "tf", w.key.tf.String(), "from", g.From, "to", min(g.To, next))
@@ -677,7 +677,7 @@ func (w *worker) release(ctx context.Context, hold []marketdata.CandleUpdate, g 
 			}
 		}
 	}
-	if err := w.stored(ctx, marketdata.NextBarT(w.last, w.key.tf), hold[0].T, nil); err != nil {
+	if err := w.stored(ctx, marketdata.NextBarT(w.last, w.key.tf, w.in.Session), hold[0].T, nil); err != nil {
 		return err
 	}
 	for _, u := range hold {

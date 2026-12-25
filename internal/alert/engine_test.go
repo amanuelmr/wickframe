@@ -16,6 +16,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/marketdata/session"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
@@ -29,12 +30,15 @@ var demo = marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}
 
 // fakeMarket holds the stored closed bars of fake:DEMO 1m.
 type fakeMarket struct {
-	mu   sync.Mutex
-	bars []marketdata.Candle
+	mu      sync.Mutex
+	bars    []marketdata.Candle
+	session string // fake:DEMO's, 24x7 unless set
 }
 
 func (f *fakeMarket) Instrument(context.Context, string) (marketdata.Instrument, error) {
-	return demo, nil
+	in := demo
+	in.Session = f.session
+	return in, nil
 }
 
 func (f *fakeMarket) Closed(_ context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error) {
@@ -319,6 +323,27 @@ func TestWithoutABackfillTheHeldUpdatesGoOnAfterAWhile(t *testing.T) {
 		synctest.Wait()
 		if got := h.firings(above); !slices.Equal(got, []string{"00:03"}) {
 			t.Errorf("fired on %q, want 00:03 once no backfill came", got)
+		}
+	})
+}
+
+func TestAStockAlertNeitherHoldsNorFiresLateOverAWeekend_FRDATA11(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.market.session = session.USEquities
+		above := h.add(alert.OncePerBar, alert.Condition{Op: alert.GreaterThan, A: price(), B: level(100)})
+		h.start()
+		friday := time.Date(2026, 12, 18, 20, 59, 0, 0, time.UTC).UnixMilli() // 15:59 New York
+		monday := time.Date(2026, 12, 21, 14, 30, 0, 0, time.UTC).UnixMilli()
+		h.close(friday, 99)
+		// The stream restarted over the weekend; its first bar is Monday's open.
+		resumed := h.update(monday, 102, true)
+		resumed.Resumed, resumed.After = true, friday
+		h.market.store(monday, 102)
+		h.candles.Publish(marketdata.CandleTopic(demo.ID, marketdata.TF1m), resumed)
+		synctest.Wait()
+		if got := h.firings(above); !slices.Equal(got, []string{"14:30"}) {
+			t.Errorf("fired on %q, want 14:30 at once, not late", got)
 		}
 	})
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/marketdata/session"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
@@ -90,13 +91,35 @@ func ranges(gaps []marketdata.Gap) []marketdata.Range {
 	return out
 }
 
+func TestGapsInASessionMarketLeaveOutTheTimeItIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := func(s string) marketdata.Candle {
+			v, _ := time.Parse(time.RFC3339, s)
+			return marketdata.Candle{InstrumentID: aaa.ID, TF: marketdata.TF1m, T: v.UnixMilli(), O: 1, H: 1, L: 1, C: 1}
+		}
+		store := newMemStore()
+		// Friday's last regular minute, then Monday after Christmas.
+		storeBars(t, store, at("2026-12-24T17:59:00Z"))
+		r := runGaps(t, store, nil)
+		r.g.Resumed(series1m, session.USEquities, 0, at("2026-12-28T14:30:00Z").T)
+		if gaps := recorded(store); len(gaps) != 0 {
+			t.Fatalf("gaps %v over the holiday and the weekend, want none", ranges(gaps))
+		}
+		r.g.Resumed(series1m, session.USEquities, 0, at("2026-12-28T14:35:00Z").T)
+		want := []marketdata.Range{{From: at("2026-12-28T14:30:00Z").T, To: at("2026-12-28T14:35:00Z").T}}
+		if diff := cmp.Diff(want, ranges(recorded(store))); diff != "" {
+			t.Fatalf("gaps (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func TestGapsRecordExactlyTheBarsMissedBeforeTheFirstResumedBar(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newMemStore()
 		// The resumed bar 17 may already be stored when Gaps looks.
 		storeBars(t, store, bar(10), bar(11), bar(12), bar(17))
 		r := runGaps(t, store, nil)
-		r.g.Resumed(series1m, 0, bar(17).T)
+		r.g.Resumed(series1m, "24x7", 0, bar(17).T)
 		gaps := recorded(store)
 		if diff := cmp.Diff([]marketdata.Range{{From: bar(13).T, To: bar(17).T}}, ranges(gaps)); diff != "" {
 			t.Fatalf("gaps (-want +got):\n%s", diff)
@@ -123,7 +146,7 @@ func TestGapsRecordNoGapWhenNothingIsMissingOrNothingWasStored(t *testing.T) {
 				for _, i := range tt.stored {
 					storeBars(t, store, bar(i))
 				}
-				runGaps(t, store, nil).g.Resumed(series1m, 0, bar(tt.resumed).T)
+				runGaps(t, store, nil).g.Resumed(series1m, "24x7", 0, bar(tt.resumed).T)
 				if got := recorded(store); len(got) > 0 {
 					t.Errorf("gaps %+v, want none", got)
 				}
@@ -169,7 +192,7 @@ func TestGapsBackfillAGapPublishTheBarsInOrderAndCoverIt(t *testing.T) {
 		store, src := newMemStore(), &source{}
 		storeBars(t, store, bar(10), bar(11))
 		r := runGaps(t, store, src.connector())
-		r.g.Resumed(series1m, 0, bar(15).T)
+		r.g.Resumed(series1m, "24x7", 0, bar(15).T)
 		gap := marketdata.Range{From: bar(12).T, To: bar(15).T}
 		expectClosed(t, r, 12, 13, 14)
 		expectNotice(t, r, gap, marketdata.GapBackfilled)
@@ -194,7 +217,7 @@ func TestGapsBackfillAGapTheSourceHasNoBarsForAsCoveredAndEmpty(t *testing.T) {
 		}}
 		storeBars(t, store, bar(10))
 		r := runGaps(t, store, src)
-		r.g.Resumed(series1m, 0, bar(15).T)
+		r.g.Resumed(series1m, "24x7", 0, bar(15).T)
 		gap := marketdata.Range{From: bar(11).T, To: bar(15).T}
 		expectClosed(t, r)
 		expectNotice(t, r, gap, marketdata.GapBackfilled)
@@ -211,7 +234,7 @@ func TestGapsMarkAGapBeyondTheSourcesHistoryDepthUnrecoverable(t *testing.T) {
 		c.depth = 995 // the source keeps bars 6 to 1000, the forming one
 		storeBars(t, store, bar(1))
 		r := runGaps(t, store, c)
-		r.g.Resumed(series1m, 0, bar(9).T)
+		r.g.Resumed(series1m, "24x7", 0, bar(9).T)
 		expectClosed(t, r, 6, 7, 8)
 		expectNotice(t, r, marketdata.Range{From: bar(2).T, To: bar(9).T}, marketdata.GapUnrecoverable)
 		if diff := cmp.Diff([]marketdata.Range{{From: bar(6).T, To: bar(9).T}}, src.requests); diff != "" {
@@ -225,7 +248,7 @@ func TestGapsRetryAFailingSourceWithBackoff(t *testing.T) {
 		store, src := newMemStore(), &source{fail: errors.New("HTTP 502")}
 		storeBars(t, store, bar(10))
 		r := runGaps(t, store, src.connector())
-		r.g.Resumed(series1m, 0, bar(13).T)
+		r.g.Resumed(series1m, "24x7", 0, bar(13).T)
 		synctest.Wait()
 		src.mu.Lock()
 		src.fail = nil
@@ -288,7 +311,7 @@ func TestGapsWaitForAChartLoadOfTheSameSeriesInsteadOfAskingTwice(t *testing.T) 
 			loaded <- err
 		}()
 		synctest.Wait()
-		r.g.Resumed(series1m, 0, bar(995).T)
+		r.g.Resumed(series1m, "24x7", 0, bar(995).T)
 		synctest.Wait()
 		close(src.block)
 		if err := <-loaded; err != nil {
@@ -378,7 +401,7 @@ func TestGapsStartAfterTheNewestBarTheStreamDeliveredNotOneAChartLoadStored(t *t
 		if _, err := r.history.Candles(t.Context(), aaa, marketdata.TF1m, all, 10); err != nil {
 			t.Fatal(err)
 		}
-		r.g.Resumed(series1m, bar(994).T, bar(1000).T)
+		r.g.Resumed(series1m, "24x7", bar(994).T, bar(1000).T)
 		expectClosed(t, r, 995, 996, 997, 998, 999)
 		expectNotice(t, r, marketdata.Range{From: bar(995).T, To: bar(1000).T}, marketdata.GapBackfilled)
 	})

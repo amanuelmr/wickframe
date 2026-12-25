@@ -55,10 +55,11 @@ type Streams struct {
 }
 
 type seriesUse struct {
-	id    int32
-	users int
-	stop  *time.Timer // the linger after the last user left
-	conn  *streamConn
+	id      int32
+	session string // the instrument's
+	users   int
+	stop    *time.Timer // the linger after the last user left
+	conn    *streamConn
 	// resumed is true until the first closed bar since the series' stream
 	// started or restarted.
 	resumed bool
@@ -99,7 +100,7 @@ func (s *Streams) Acquire(in Instrument, tf Timeframe) (release func()) {
 	defer s.mu.Unlock()
 	u := s.series[sub]
 	if u == nil {
-		u = &seriesUse{id: in.ID, resumed: true}
+		u = &seriesUse{id: in.ID, session: in.Session, resumed: true}
 		s.series[sub] = u
 		s.attach(sub, u)
 	}
@@ -265,7 +266,7 @@ func (s *Streams) deliver(u CandleUpdate) {
 		use.resumed = use.resumed && !u.Closed
 		if u.Closed {
 			if u.Resumed {
-				u.After = use.last
+				u.After, u.Session = use.last, use.session
 			}
 			use.last = max(use.last, u.T)
 		}
