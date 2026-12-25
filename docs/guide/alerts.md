@@ -142,7 +142,8 @@ A webhook can also tell you when a data source goes down and comes back: put
 `source.down,source.up` in its events setting. Only an admin can set it, since
 sources are shared. Wickframe checks every 15 seconds and sends `source.down`
 with the source's `state` and `error` when it fails or its streams keep
-failing, and `source.up` once it is connected again; both have `occurredAt` and
+failing, and `source.up` once it has stayed connected for a minute, so a
+source that keeps dropping sends one pair, not a stream of them; both have `occurredAt` and
 `source` (`slug`, `name`, `connector`). They are retried and listed with the
 other deliveries ([API §10](../architecture/09-api.md#10-outbound-events-webhooks)).
 

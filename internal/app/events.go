@@ -9,12 +9,18 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/notify"
+	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
 
 // sourceCheck is how often source states are sampled for source.down and
 // source.up; a stream that reconnects between samples sends neither.
 const sourceCheck = 15 * time.Second
+
+// sourceSettled is how long a source that was down stays connected before
+// source.up, so a flapping one sends one down and up per outage, not a pair
+// per sample.
+const sourceSettled = time.Minute
 
 type watchedSources interface {
 	Sources(ctx context.Context) ([]marketdata.Source, error)
@@ -26,12 +32,14 @@ type emitter interface {
 }
 
 // sourceWatch emits source.down when an enabled source fails or its streams
-// keep failing, and source.up when it is connected again.
+// keep failing, and source.up once it has stayed connected for sourceSettled.
 type sourceWatch struct {
 	sources watchedSources
 	events  emitter
+	clk     clock.Clock
 	log     *slog.Logger
 	down    map[string]bool
+	upSince map[string]time.Time // when a down source was first seen connected again
 }
 
 func (w *sourceWatch) Run(ctx context.Context) error {
@@ -60,10 +68,15 @@ func (w *sourceWatch) check(ctx context.Context) {
 		seen[src.Slug] = true
 		st := w.sources.Status(src.Slug)
 		down := st.State == marketdata.SourceFailed || st.State == marketdata.SourceConnecting && st.LastError != ""
+		if st.State != marketdata.SourceConnected {
+			delete(w.upSince, src.Slug)
+		} else if _, ok := w.upSince[src.Slug]; !ok && w.down[src.Slug] {
+			w.upSince[src.Slug] = w.clk.Now()
+		}
 		typ := notify.SourceDown
 		switch {
 		case down && !w.down[src.Slug]:
-		case st.State == marketdata.SourceConnected && w.down[src.Slug]:
+		case st.State == marketdata.SourceConnected && w.down[src.Slug] && w.clk.Now().Sub(w.upSince[src.Slug]) >= sourceSettled:
 			typ = notify.SourceUp
 		default:
 			if st.State == marketdata.SourceDisabled {
@@ -77,10 +90,12 @@ func (w *sourceWatch) check(ctx context.Context) {
 			continue
 		}
 		w.down[src.Slug] = down
+		delete(w.upSince, src.Slug)
 	}
 	for slug := range w.down {
 		if !seen[slug] {
 			delete(w.down, slug)
+			delete(w.upSince, slug)
 		}
 	}
 }
