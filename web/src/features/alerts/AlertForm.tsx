@@ -10,11 +10,12 @@ import {
   type AlertSettingsTf,
   createAlert,
   getListAlertsQueryKey,
+  useListChannels,
   useListIndicators,
 } from '../../api/generated/wickframe';
 import { field, problemText } from '../auth/problem';
 import type { ChartIndicator } from '../indicators/spec';
-import { operandLabel, opLabels, policyLabels } from './labels';
+import { kindLabels, operandLabel, opLabels, policyLabels } from './labels';
 
 const channel = (op: AlertConditionOp) => op === 'enters_channel' || op === 'exits_channel';
 const moves = (op: AlertConditionOp) => op === 'moves_up_pct' || op === 'moves_down_pct';
@@ -36,6 +37,7 @@ export function AlertForm({
 }) {
   const qc = useQueryClient();
   const catalogue = useListIndicators().data?.indicators ?? [];
+  const channels = useListChannels().data?.items ?? [];
   // Shifted outputs, such as Ichimoku's spans, are drawn ahead of the bar they belong to.
   const operands: AlertOperand[] = [
     { kind: 'price' },
@@ -61,6 +63,8 @@ export function AlertForm({
   const [policy, setPolicy] = useState<AlertSettingsPolicy>('once_per_bar_close');
   const [rearm, setRearm] = useState('60');
   const [expires, setExpires] = useState('');
+  const [notify, setNotify] = useState<string[]>([]);
+  const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
   const num = (s: string): AlertOperand => ({ kind: 'value', value: Number(s) });
   const submit = async (e: FormEvent) => {
@@ -78,6 +82,8 @@ export function AlertForm({
           : { op, a, b: against < 0 ? num(value) : (operands[against] ?? num(value)) },
       ...(policy === 'every_time' && { rearmSeconds: Number(rearm) }),
       ...(expires && { expiresAt: new Date(`${expires}T00:00:00Z`).toISOString() }),
+      ...(notify.length > 0 && { channels: notify }),
+      ...(message && { message }),
     };
     setNotice('');
     try {
@@ -255,6 +261,38 @@ export function AlertForm({
           onChange={(e) => setExpires(e.target.value)}
         />
       </label>
+      {channels.length > 0 && (
+        <fieldset className="flex basis-full flex-wrap gap-x-3 text-sm">
+          <legend>Also notify</legend>
+          {channels.map((c) => (
+            <label key={c.id} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={notify.includes(c.id)}
+                disabled={!notify.includes(c.id) && notify.length >= 10}
+                onChange={(e) =>
+                  setNotify(e.target.checked ? [...notify, c.id] : notify.filter((x) => x !== c.id))
+                }
+              />
+              {c.name} <span className="text-muted-foreground">{kindLabels[c.kind]}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {notify.length > 0 && (
+        <label className={`${label} basis-full`}>
+          Message, a template; empty for the default
+          <textarea
+            className={`${field} font-mono`}
+            maxLength={2000}
+            rows={2}
+            placeholder="{{.Alert.Name}}: {{.Instrument}} {{.Timeframe}} at {{num .Price}}"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+        </label>
+      )}
       <button type="submit" className="rounded border border-border px-2 py-1">
         Create alert
       </button>

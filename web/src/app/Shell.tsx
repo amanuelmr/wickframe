@@ -16,6 +16,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link to="/alerts" className="text-sm underline">
             Alerts
           </Link>
+          <Link to="/settings/notifications" className="text-sm underline">
+            Notifications
+          </Link>
           <Link to="/settings/sources" className="text-sm underline">
             Data sources
           </Link>

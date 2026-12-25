@@ -2,3 +2,4 @@
 
 export { AlertForm } from './AlertForm';
 export { AlertsScreen } from './AlertsScreen';
+export { ChannelsScreen } from './ChannelsScreen';

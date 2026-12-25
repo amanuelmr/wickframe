@@ -5,12 +5,16 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
   type AlertBody,
+  type Delivery,
   deleteAlert,
   getListAlertsQueryKey,
   pauseAlert,
   resumeAlert,
+  retryDelivery,
+  useGetDelivery,
   useListAlertEvents,
   useListAlerts,
+  useListDeliveries,
   useListIndicators,
 } from '../../api/generated/wickframe';
 import { problemText } from '../auth/problem';
@@ -47,7 +51,12 @@ export function AlertsScreen() {
       </Link>
       <p className="text-sm text-muted-foreground">
         The server evaluates alerts on every update, whether or not a browser is open. Make one from
-        the chart. A firing on a bar recovered after an outage is marked late.
+        the chart. A firing on a bar recovered after an outage is marked late. Alerts can also
+        notify your{' '}
+        <Link to="/settings/notifications" className="underline">
+          notification channels
+        </Link>
+        .
       </p>
       {(alerts.isError || notice) && (
         <p role="alert" className="font-medium">
@@ -103,7 +112,12 @@ export function AlertsScreen() {
                 </button>
               </span>
             </div>
-            {open === a.id && <History id={a.id} />}
+            {open === a.id && (
+              <>
+                <History id={a.id} />
+                <Deliveries alert={a.id} />
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -143,5 +157,140 @@ function History({ id }: { id: string }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+const deliveryLabels = { pending: 'Pending', delivered: 'Delivered', failed: 'Failed' } as const;
+
+/** The alert's deliveries to its channels, to read their attempts and retry a failed one. */
+function Deliveries({ alert }: { alert: string }) {
+  const qc = useQueryClient();
+  const deliveries = useListDeliveries(
+    { alert, pageSize: 50 },
+    { query: { refetchInterval: 5_000 } },
+  );
+  const [open, setOpen] = useState('');
+  const [notice, setNotice] = useState('');
+  if (deliveries.isError) return <p role="alert">{problemText(deliveries.error)}</p>;
+  const items = deliveries.data?.items;
+  if (!items?.length) return null;
+  const retry = async (d: Delivery) => {
+    setNotice('');
+    try {
+      await retryDelivery(d.id);
+    } catch (err) {
+      setNotice(problemText(err));
+    }
+    await qc.invalidateQueries({ queryKey: deliveries.queryKey });
+  };
+  return (
+    <table className="w-full text-left text-sm">
+      <caption className="py-1 text-left text-muted-foreground">Notifications</caption>
+      <thead className="border-b border-border text-muted-foreground">
+        <tr>
+          <th className="py-1 font-normal">Made</th>
+          <th className="py-1 font-normal">Channel</th>
+          <th className="py-1 font-normal">Status</th>
+          <th className="py-1 font-normal">Attempts</th>
+          <th className="py-1 font-normal">Last error</th>
+          <th className="py-1 font-normal">
+            <span className="sr-only">Actions</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {items.map((d) => (
+          <DeliveryRow
+            key={d.id}
+            delivery={d}
+            open={open === d.id}
+            onToggle={() => setOpen(open === d.id ? '' : d.id)}
+            onRetry={() => void retry(d)}
+          />
+        ))}
+        {notice && (
+          <tr>
+            <td colSpan={6} role="alert" className="font-medium">
+              {notice}
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+function DeliveryRow({
+  delivery: d,
+  open,
+  onToggle,
+  onRetry,
+}: {
+  delivery: Delivery;
+  open: boolean;
+  onToggle: () => void;
+  onRetry: () => void;
+}) {
+  const channel = d.channelName ?? 'A deleted channel';
+  return (
+    <>
+      <tr>
+        <td className="py-1 tabular-nums">{utc(d.createdAt)}</td>
+        <td>{channel}</td>
+        <td>
+          {deliveryLabels[d.status]}
+          {d.status === 'pending' && d.nextAt && d.attempts > 0 && (
+            <span className="text-muted-foreground">, next try {utc(d.nextAt)}</span>
+          )}
+        </td>
+        <td className="tabular-nums">{d.attempts}</td>
+        <td className="max-w-xs break-words text-muted-foreground">{d.lastError}</td>
+        <td className="whitespace-nowrap text-right">
+          <span className="flex justify-end gap-2">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={`Attempts to ${channel}`}
+              onClick={onToggle}
+            >
+              Attempts
+            </button>
+            {d.status === 'failed' && (
+              <button type="button" aria-label={`Retry to ${channel}`} onClick={onRetry}>
+                Retry
+              </button>
+            )}
+          </span>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={6}>
+            <Attempts id={d.id} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function Attempts({ id }: { id: string }) {
+  const d = useGetDelivery(id);
+  if (d.isError) return <p role="alert">{problemText(d.error)}</p>;
+  return (
+    <ol className="py-1 pl-4 text-sm">
+      {d.data?.history?.map((a) => (
+        <li key={a.at} className="tabular-nums">
+          {utc(a.at)}:{' '}
+          {a.result === 'ok'
+            ? 'delivered'
+            : a.result === 'retry'
+              ? 'will retry'
+              : 'failed for good'}
+          {a.httpStatus ? `, HTTP ${a.httpStatus}` : ''}, {a.durationMs} ms
+          {a.error && <span className="text-muted-foreground"> — {a.error}</span>}
+        </li>
+      ))}
+    </ol>
   );
 }
