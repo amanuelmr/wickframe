@@ -83,6 +83,7 @@ export default defineConfig({
         items: [
           { text: 'Install', link: '/guide/install' },
           { text: 'Configuration reference', link: '/guide/configuration' },
+          { text: 'Charts', link: '/guide/charts' },
           { text: 'Data sources', link: '/guide/data-sources' },
           { text: 'Importing candles', link: '/guide/importing' },
           { text: 'Alerts', link: '/guide/alerts' },

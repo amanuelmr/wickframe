@@ -30,17 +30,21 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   up, and indicators start over after them.
 - The chart says when its data may be old: the server or the source is reconnecting,
   or no new bar has come for longer than the timeframe allows.
-- Candle, bar, line and area charts, symbol search and a timeframe picker.
+- Candle, bar, line and area charts, symbol search and a timeframe picker. Each
+  pane scales linearly, logarithmically or in percent, and a chart exports as a PNG
+  with its drawings, legend and source attribution.
 - 23 indicators, each checked against a reference implementation: moving averages
   (SMA, EMA, WMA, DEMA, TEMA, HMA, VWMA), oscillators (RSI, MACD, Stochastic, CCI,
   MFI, Williams %R), trend (ADX, Parabolic SAR, Ichimoku Cloud), bands and channels
   (Bollinger, Keltner, Donchian), volume (VWAP, OBV, volume) and ATR. Each has a
   [formula page](internal/indicator/docs).
 - Drawings: trend lines, rays, horizontal and vertical lines, rectangles, Fibonacci
-  retracements and text labels. They can be moved, restyled, locked, hidden and
+  retracements and extensions, parallel channels, text labels, long/short positions
+  with their risk/reward, and price and date ranges with what they measure
+  ([guide](docs/guide/charts.md)). They can be moved, restyled, locked, hidden and
   deleted, and are saved on the server, anchored to time and price, so they stay put
   across reloads and timeframes.
-- Named layouts: each holds a chart's instrument, timeframe, type, volume,
+- Named layouts: each holds a chart's instrument, timeframe, type, volume, scales,
   indicators, visible range and drawings, and saves itself as you work. Save as,
   rename, delete, and pick the one that opens on start from the menu by the symbol.
 - Watchlists beside the chart (W): instruments from any source in named sections,
