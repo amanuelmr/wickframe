@@ -26,7 +26,12 @@ func TestATokenWorksUntilItIsRevokedOrExpires(t *testing.T) {
 	if err != nil || u.ID != admin.ID || !slices.Equal(scopes, []Scope{ScopeRead, ScopeWrite}) {
 		t.Fatalf("TokenPrincipal = %+v %v %v", u, scopes, err)
 	}
-	for _, bad := range []string{"", "wf_", "wf_zz_x", raw[:len(raw)-1] + "A", "xx" + raw[2:], strings.Replace(raw, "_", "-", 1)} {
+	// The last character of a secret holds 4 of its bits, and is A for a sixteenth of them.
+	last := "A"
+	if strings.HasSuffix(raw, "A") {
+		last = "Q"
+	}
+	for _, bad := range []string{"", "wf_", "wf_zz_x", raw[:len(raw)-1] + last, "xx" + raw[2:], strings.Replace(raw, "_", "-", 1)} {
 		if _, _, err := s.TokenPrincipal(t.Context(), bad); !errors.Is(err, ErrNotFound) {
 			t.Errorf("TokenPrincipal(%q) = %v, want ErrNotFound", bad, err)
 		}
