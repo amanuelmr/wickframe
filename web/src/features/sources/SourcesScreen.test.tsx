@@ -20,6 +20,7 @@ const keyed = {
     type: 'object',
     properties: {
       region: { type: 'string', title: 'Region' },
+      hours: { type: 'string', title: 'Hours', enum: ['regular', 'extended'] },
       apiKey: { type: 'string', title: 'API key', writeOnly: true },
     },
     required: ['apiKey'],
@@ -35,6 +36,7 @@ const mine: Source = {
   termsURL: 'https://example.org/keyed',
   freshness: 'delayed(15m0s)',
   enabled: true,
+  coverage: 'IEX only',
   settings: { region: 'eu' },
   credentials: { apiKey: { configured: true, last4: '1234' } },
   status: { state: 'error', lastError: 'the credentials cannot be opened' },
@@ -91,7 +93,7 @@ const screenWithSources = async () => {
 test('a source shows its status, freshness and last error in words', async () => {
   const row = await screenWithSources();
   expect(row.getByText('Error')).toBeDefined();
-  expect(row.getByText('Delayed 15m')).toBeDefined();
+  expect(row.getByText('Delayed 15m, IEX only')).toBeDefined();
   expect(row.getByText('the credentials cannot be opened')).toBeDefined();
 });
 
@@ -104,6 +106,7 @@ test('the edit form is built from the schema, shows a configured secret and send
   expect(key.placeholder).toBe('configured …1234');
   expect(key.required).toBe(false);
   expect((form.getByLabelText('Region') as HTMLInputElement).value).toBe('eu');
+  expect((form.getByLabelText('Hours') as HTMLSelectElement).value).toBe('regular');
 
   fireEvent.click(form.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(requests).toHaveLength(1));
@@ -119,11 +122,12 @@ test('the edit form is built from the schema, shows a configured secret and send
     screen.getAllByRole('form', { name: 'Mine settings' }).at(-1) as HTMLElement,
   );
   fireEvent.change(again.getByLabelText('API key'), { target: { value: 'new-key' } });
+  fireEvent.change(again.getByLabelText('Hours'), { target: { value: 'extended' } });
   fireEvent.click(again.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests[1]?.body).toEqual({
     name: 'Mine',
-    settings: { region: 'eu' },
+    settings: { region: 'eu', hours: 'extended' },
     credentials: { apiKey: 'new-key' },
   });
 });
