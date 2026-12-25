@@ -295,7 +295,12 @@ func openDatabase(ctx context.Context, c config.Config, clk clock.Clock) (store,
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		return s, s.Sessions(clk), func() error { s.Close(); return nil }, nil
+		release, err := s.HoldServerLock(ctx)
+		if err != nil {
+			s.Close()
+			return nil, nil, nil, err
+		}
+		return s, s.Sessions(clk), func() error { release(); s.Close(); return nil }, nil
 	}
 	s, err := sqlite.Open(ctx, cmp.Or(c.Database.SQLite.Path, filepath.Join(c.DataDir, "wickframe.db")))
 	if err != nil {
