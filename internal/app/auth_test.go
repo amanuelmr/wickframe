@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -39,23 +40,24 @@ var demoAlert = map[string]any{
 type server struct {
 	base  string // http://127.0.0.1:port
 	token string // the setup token it logged
+	stop  func()
 }
 
 // startServer runs Wickframe in server mode on loopback with the keys set,
 // over the default SQLite database unless they say otherwise.
 func startServer(t *testing.T, set map[string]any) server {
 	t.Helper()
-	base, logs := runServer(t, set)
+	base, logs, stop := runServer(t, set)
 	m := regexp.MustCompile(`setup token ([A-Za-z0-9_-]+)`).FindStringSubmatch(logs.String())
 	if m == nil {
 		t.Fatalf("no setup token in the logs:\n%s", logs.String())
 	}
-	return server{base: base, token: m[1]}
+	return server{base: base, token: m[1], stop: stop}
 }
 
 // runServer runs Wickframe in server mode, with a new secret key unless set
-// has one, until the test ends, and returns its URL and logs.
-func runServer(t *testing.T, set map[string]any) (string, *syncBuffer) {
+// has one, until the test ends or stop is called, and returns its URL and logs.
+func runServer(t *testing.T, set map[string]any) (base string, logs *syncBuffer, stop func()) {
 	t.Helper()
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
@@ -65,18 +67,19 @@ func runServer(t *testing.T, set map[string]any) (string, *syncBuffer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := new(syncBuffer)
+	logs = new(syncBuffer)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), all), slog.New(slog.NewTextHandler(logs, nil))) }()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("Run = %v", err)
 		}
 	})
+	t.Cleanup(stop)
 	waitReady(t, ln.Addr().String())
-	return "http://" + ln.Addr().String(), logs
+	return "http://" + ln.Addr().String(), logs, stop
 }
 
 // client is a browser of one session: it keeps the session cookie, which Go's

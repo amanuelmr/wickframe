@@ -83,7 +83,18 @@ func runRestoreDrill(t *testing.T, newDatabase func(t *testing.T) map[string]any
 		t.Fatal("no candles to back up")
 	}
 
+	// One backup while the server runs, which restore must refuse to replace;
+	// the others once it stopped, so its deliveries cannot change the rows
+	// between a backup and the comparison.
 	dir := t.TempDir()
+	online := filepath.Join(dir, "online.tar.gz")
+	if _, err := Backup(t.Context(), cfg(source).Config, "test", online, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(t.Context(), cfg(source).Config, online, true); !errors.Is(err, backup.ErrInUse) {
+		t.Errorf("restore under the running server = %v, want ErrInUse", err)
+	}
+	s.stop()
 	for _, marketData := range []bool{true, false} {
 		t.Run(fmt.Sprintf("market data %v", marketData), func(t *testing.T) {
 			archive := filepath.Join(dir, fmt.Sprintf("market-%v.tar.gz", marketData))
@@ -93,9 +104,6 @@ func runRestoreDrill(t *testing.T, newDatabase func(t *testing.T) map[string]any
 			}
 			if m.MarketData != marketData || m.Schema == 0 {
 				t.Errorf("manifest %+v", m)
-			}
-			if _, err := Restore(t.Context(), cfg(source).Config, archive, true); !errors.Is(err, backup.ErrInUse) {
-				t.Errorf("restore under the running server = %v, want ErrInUse", err)
 			}
 			want := contents(t, db, tables)
 			if !marketData {
@@ -127,7 +135,7 @@ func runRestoreDrill(t *testing.T, newDatabase func(t *testing.T) map[string]any
 			if _, err := Restore(t.Context(), cfg(target).Config, archive, false); !errors.Is(err, backup.ErrNotEmpty) {
 				t.Errorf("restore over the restored database = %v, want ErrNotEmpty", err)
 			}
-			base, _ := runServer(t, settings(target))
+			base, _, _ := runServer(t, settings(target))
 			root := server{base: base}.signIn(t, "root", adminPassword)
 			var chans struct {
 				Items []struct {
