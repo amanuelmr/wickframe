@@ -321,7 +321,9 @@ const newestMax = 100;
  * their own, and the rest. Lightweight Charts rebuilds every point of a series on
  * each update, 20,000 at the bar cap, so live updates stay cheap and the rest
  * changes once every newestMax bars. A joined series, a line, starts its newest
- * points at the last of the rest, to draw the segment between them.
+ * points at the last of the rest, to draw the segment between them. A whole series
+ * keeps every point in one: the library takes a percentage from each series' own first
+ * point shown, so two would draw on two bases.
  */
 function addSplit<T extends SeriesType>(
   chart: IChartApi,
@@ -343,9 +345,10 @@ function addSplit<T extends SeriesType>(
   // Every point; rest draws those before split, newest those from start().
   let all: Point[] = [];
   let split = 0;
+  let whole = false;
   const start = () => Math.max(0, split - (joined ? 1 : 0));
   const draw = () => {
-    split = Math.max(0, all.length - 1);
+    split = whole ? 0 : Math.max(0, all.length - 1);
     rest.setData(all.slice(0, split));
     newest.setData(all.slice(start()));
   };
@@ -358,7 +361,7 @@ function addSplit<T extends SeriesType>(
       const last = all.at(-1);
       if (last === undefined || point.time > last.time) {
         all.push(point);
-        if (all.length - split > newestMax) draw();
+        if (!whole && all.length - split > newestMax) draw();
         else newest.update(point);
         return;
       }
@@ -374,6 +377,10 @@ function addSplit<T extends SeriesType>(
       newest.applyOptions(o);
     },
     options: () => newest.options(),
+    setWhole: (next: boolean) => {
+      whole = next;
+      draw();
+    },
     setSeriesOrder: (order: number) => {
       rest.setSeriesOrder(order);
       newest.setSeriesOrder(order + 1);
@@ -444,6 +451,7 @@ export function createCandleChart(
   // The muted text colour while stale; otherwise the newest bar's, the library's default.
   const dimPriceLine = () => series.applyOptions({ priceLineColor: stale ? colours.level : '' });
   let series = addPrice();
+  let percent = false;
   // A Volume indicator replaces the volume under the price, so it is not drawn twice.
   const replaced = indicators.some((ind) => Object.values(ind.kinds ?? {}).includes('volume'));
   const showVolume = (shown: boolean) => {
@@ -789,6 +797,7 @@ export function createCandleChart(
       series.remove();
       type = next;
       series = addPrice();
+      series.setWhole(percent);
       // Above the volume's two series, below the indicators, as when the chart was made.
       series.setSeriesOrder(2);
       if (priceFormat) series.applyOptions({ priceFormat });
@@ -798,8 +807,16 @@ export function createCandleChart(
     },
     setVolume: showVolume,
     setScale: (mode, key) => {
-      const s = key === undefined ? series : lines.get(key)?.[0]?.series;
-      s?.priceScale().applyOptions({ mode: scaleModes[mode] });
+      const pane = key === undefined ? 0 : paneOf.get(key);
+      const splits = [
+        ...(key === undefined ? [series] : []),
+        ...[...lines]
+          .filter(([k]) => paneOf.get(k) === pane)
+          .flatMap(([, o]) => o.map((l) => l.series)),
+      ];
+      if (key === undefined) percent = mode === 'percent';
+      for (const s of splits) s.setWhole(mode === 'percent');
+      splits[0]?.priceScale().applyOptions({ mode: scaleModes[mode] });
     },
     setStale: (next) => {
       stale = next;
