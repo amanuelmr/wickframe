@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Alerting rules for Wickframe (12-observability §3). rules_test.yml tests
+# them with promtool, and internal/app checks that every metric they name is
+# one the server registers.
+groups:
+  - name: wickframe
+    rules:
+      - alert: WickframeDown
+        expr: up{job="wickframe"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Prometheus has not scraped Wickframe for 5 minutes.
+
+      - alert: WickframeRestarted
+        expr: changes(process_start_time_seconds{job="wickframe"}[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Wickframe restarted in the last 15 minutes; check its logs for a crash or an out-of-memory kill.
+
+      - alert: WickframeSourceDown
+        expr: max by (source) (wickframe_source_state{state=~"connecting|error"}) == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Data source {{ $labels.source }} has not been connected for 5 minutes.
+
+      - alert: WickframeOutboxBacklogGrowing
+        expr: wickframe_outbox_pending > 0 and deriv(wickframe_outbox_pending[15m]) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} notification deliveries are pending, and the backlog has grown for 15 minutes."
+
+      - alert: WickframeDeadLetters
+        expr: delta(wickframe_outbox_dead_letters[1h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Notification deliveries failed for good in the last hour; retry them from the deliveries page once the receiver is fixed.
+
+      - alert: WickframeAlertEvaluationSlow
+        # NFR-PERF-05: evaluated within 1 s at p95.
+        expr: histogram_quantile(0.95, sum by (le) (rate(wickframe_alert_eval_lag_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Alert evaluation p95 is {{ $value | humanizeDuration }}, over its 1 s budget."
+
+      - alert: WickframeWebSocketSlowConsumers
+        # A client that falls behind is closed with 1013 (NFR-REL-05); a few are
+        # normal on poor networks.
+        expr: sum(rate(wickframe_ws_disconnects_total{code="1013"}[10m])) * 60 > 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} WebSocket clients a minute are closed for falling behind."
+
+      - alert: WickframeDatabaseErrors
+        expr: increase(wickframe_db_errors_total[5m]) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Database statements have been failing for 5 minutes; check the database and the server's logs.

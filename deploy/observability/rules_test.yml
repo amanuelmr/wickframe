@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# promtool test rules rules_test.yml
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: down after 5 minutes without a scrape
+    input_series:
+      - series: up{job="wickframe",instance="wickframe:7317"}
+        values: 1 1 0x10
+    alert_rule_test:
+      - { alertname: WickframeDown, eval_time: 6m }
+      - alertname: WickframeDown
+        eval_time: 8m
+        exp_alerts:
+          - exp_labels: { severity: critical, job: wickframe, instance: "wickframe:7317" }
+            exp_annotations: { summary: Prometheus has not scraped Wickframe for 5 minutes. }
+
+  - name: a restart shows for 15 minutes
+    input_series:
+      - series: process_start_time_seconds{job="wickframe",instance="wickframe:7317"}
+        values: 100 100 200x30
+    alert_rule_test:
+      - { alertname: WickframeRestarted, eval_time: 1m }
+      - alertname: WickframeRestarted
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { severity: warning, job: wickframe, instance: "wickframe:7317" }
+            exp_annotations: { summary: "Wickframe restarted in the last 15 minutes; check its logs for a crash or an out-of-memory kill." }
+      - { alertname: WickframeRestarted, eval_time: 20m }
+
+  - name: a source not connected for 5 minutes, and not one that is
+    input_series:
+      - { series: 'wickframe_source_state{source="binance",state="connected"}', values: 1 0x10 }
+      - { series: 'wickframe_source_state{source="binance",state="connecting"}', values: 0 1x10 }
+      - { series: 'wickframe_source_state{source="kraken",state="connected"}', values: 1x10 }
+      - { series: 'wickframe_source_state{source="kraken",state="error"}', values: 0x10 }
+    alert_rule_test:
+      - { alertname: WickframeSourceDown, eval_time: 5m }
+      - alertname: WickframeSourceDown
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels: { severity: warning, source: binance }
+            exp_annotations: { summary: Data source binance has not been connected for 5 minutes. }
+
+  - name: a growing backlog
+    input_series:
+      - { series: wickframe_outbox_pending, values: 0+10x40 }
+    alert_rule_test:
+      - { alertname: WickframeOutboxBacklogGrowing, eval_time: 10m }
+      - alertname: WickframeOutboxBacklogGrowing
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "200 notification deliveries are pending, and the backlog has grown for 15 minutes." }
+
+  - name: a steady backlog is not growing
+    input_series:
+      - { series: wickframe_outbox_pending, values: 50x40 }
+    alert_rule_test:
+      - { alertname: WickframeOutboxBacklogGrowing, eval_time: 30m }
+
+  - name: a new dead letter, then none for an hour
+    input_series:
+      - { series: wickframe_outbox_dead_letters, values: 0 0 1x80 }
+    alert_rule_test:
+      - { alertname: WickframeDeadLetters, eval_time: 1m }
+      - alertname: WickframeDeadLetters
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Notification deliveries failed for good in the last hour; retry them from the deliveries page once the receiver is fixed." }
+      - { alertname: WickframeDeadLetters, eval_time: 70m }
+
+  - name: alert evaluation over its budget
+    input_series:
+      - { series: 'wickframe_alert_eval_lag_seconds_bucket{le="1"}', values: 0+1x30 }
+      - { series: 'wickframe_alert_eval_lag_seconds_bucket{le="2.5"}', values: 0+10x30 }
+      - { series: 'wickframe_alert_eval_lag_seconds_bucket{le="+Inf"}', values: 0+10x30 }
+    alert_rule_test:
+      - { alertname: WickframeAlertEvaluationSlow, eval_time: 8m }
+      - alertname: WickframeAlertEvaluationSlow
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Alert evaluation p95 is 2.417s, over its 1 s budget." }
+
+  - name: alert evaluation within its budget
+    input_series:
+      - { series: 'wickframe_alert_eval_lag_seconds_bucket{le="1"}', values: 0+10x30 }
+      - { series: 'wickframe_alert_eval_lag_seconds_bucket{le="2.5"}', values: 0+10x30 }
+      - { series: 'wickframe_alert_eval_lag_seconds_bucket{le="+Inf"}', values: 0+10x30 }
+    alert_rule_test:
+      - { alertname: WickframeAlertEvaluationSlow, eval_time: 20m }
+
+  - name: slow consumers closed often, and now and then
+    input_series:
+      - { series: 'wickframe_ws_disconnects_total{code="1013"}', values: 0+5x40 }
+      - { series: 'wickframe_ws_disconnects_total{code="1001"}', values: 0+100x40 }
+    alert_rule_test:
+      - { alertname: WickframeWebSocketSlowConsumers, eval_time: 10m }
+      - alertname: WickframeWebSocketSlowConsumers
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "5 WebSocket clients a minute are closed for falling behind." }
+
+  - name: a slow consumer now and then
+    input_series:
+      - { series: 'wickframe_ws_disconnects_total{code="1013"}', values: 0+0.5x40 }
+    alert_rule_test:
+      - { alertname: WickframeWebSocketSlowConsumers, eval_time: 30m }
+
+  - name: database errors for 5 minutes, and a single one
+    input_series:
+      - { series: 'wickframe_db_errors_total{instance="a"}', values: 0+1x20 }
+      - { series: 'wickframe_db_errors_total{instance="b"}', values: 0 1x20 }
+    alert_rule_test:
+      - { alertname: WickframeDatabaseErrors, eval_time: 4m }
+      - alertname: WickframeDatabaseErrors
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: a }
+            exp_annotations: { summary: "Database statements have been failing for 5 minutes; check the database and the server's logs." }

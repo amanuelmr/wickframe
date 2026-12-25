@@ -5,6 +5,7 @@
 # `docker compose -f docker-compose.sqlite.yml logs wickframe`. Back up the
 # volume and secrets/wickframe.key, which seals data source credentials.
 name: wickframe
+include: [observability.yml]
 services:
   wickframe:
     image: ${WICKFRAME_IMAGE:-ghcr.io/amanuelmr/wickframe:latest} # pin a digest in production
