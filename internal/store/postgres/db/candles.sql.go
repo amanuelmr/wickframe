@@ -10,7 +10,7 @@ import (
 )
 
 const candles = `-- name: Candles :many
-SELECT instrument_id, tf, t, o, h, l, c, v, qv, n, rev, derived
+SELECT instrument_id, tf, t, o, h, l, c, v, qv, n, rev, derived, imported
 FROM candles
 WHERE instrument_id = $1 AND tf = $2
     AND t >= $3 AND t < $4
@@ -54,6 +54,7 @@ func (q *Queries) Candles(ctx context.Context, arg CandlesParams) ([]Candle, err
 			&i.N,
 			&i.Rev,
 			&i.Derived,
+			&i.Imported,
 		); err != nil {
 			return nil, err
 		}
@@ -87,15 +88,15 @@ func (q *Queries) LastCandleT(ctx context.Context, arg LastCandleTParams) (int64
 
 const upsertCandle = `-- name: UpsertCandle :exec
 
-INSERT INTO candles (instrument_id, tf, t, o, h, l, c, v, qv, n, rev, derived)
+INSERT INTO candles (instrument_id, tf, t, o, h, l, c, v, qv, n, rev, derived, imported)
 VALUES (
     $1, $2, $3, $4, $5, $6,
-    $7, $8, $9, $10, $11, $12
+    $7, $8, $9, $10, $11, $12, $13
 )
 ON CONFLICT (instrument_id, tf, t) DO UPDATE SET
     o = excluded.o, h = excluded.h, l = excluded.l, c = excluded.c, v = excluded.v,
-    qv = excluded.qv, n = excluded.n, rev = excluded.rev, derived = excluded.derived
-WHERE excluded.rev >= candles.rev
+    qv = excluded.qv, n = excluded.n, rev = excluded.rev, derived = excluded.derived, imported = excluded.imported
+WHERE (excluded.imported OR NOT candles.imported) AND (excluded.rev >= candles.rev OR excluded.imported)
 `
 
 type UpsertCandleParams struct {
@@ -111,6 +112,7 @@ type UpsertCandleParams struct {
 	N            *int32
 	Rev          int16
 	Derived      bool
+	Imported     bool
 }
 
 // SPDX-License-Identifier: AGPL-3.0-only
@@ -128,6 +130,7 @@ func (q *Queries) UpsertCandle(ctx context.Context, arg UpsertCandleParams) erro
 		arg.N,
 		arg.Rev,
 		arg.Derived,
+		arg.Imported,
 	)
 	return err
 }

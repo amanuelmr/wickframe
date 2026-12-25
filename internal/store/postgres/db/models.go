@@ -83,6 +83,7 @@ type Candle struct {
 	N            *int32
 	Rev          int16
 	Derived      bool
+	Imported     bool
 }
 
 type CandleCoverage struct {

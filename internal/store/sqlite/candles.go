@@ -44,6 +44,9 @@ func (s *Store) UpsertCandles(ctx context.Context, candles []marketdata.Candle) 
 		if c.Derived {
 			p.Derived = 1
 		}
+		if c.Imported {
+			p.Imported = 1
+		}
 		if err := q.UpsertCandle(ctx, p); err != nil {
 			return fmt.Errorf("upsert candle %d/%d/%d: %w", c.InstrumentID, c.TF, c.T, err)
 		}
@@ -79,6 +82,7 @@ func (s *Store) Candles(ctx context.Context, r marketdata.CandleRange) ([]market
 			V:            row.V,
 			Rev:          int16(row.Rev), //nolint:gosec // stored from an int16
 			Derived:      row.Derived != 0,
+			Imported:     row.Imported != 0,
 		}
 		if row.Qv.Valid {
 			c.QV = &row.Qv.Float64
