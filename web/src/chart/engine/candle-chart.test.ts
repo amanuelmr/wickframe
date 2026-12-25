@@ -64,6 +64,8 @@ const lwc = vi.hoisted(() => {
     priceLines: [] as { price: unknown; on: Series }[],
     range: null as { from: number; to: number } | null,
     crosshair: (_: { time?: number }) => {},
+    // Each pane's price scales' options, by pane and scale id.
+    scales: {} as Record<string, Record<string, unknown>>,
   };
   const fakeSeries = (type: string, options: Record<string, unknown>, pane = 0) => {
     const s: Series = { type, options: { ...options }, pane, data: [], removed: false };
@@ -88,7 +90,12 @@ const lwc = vi.hoisted(() => {
         else s.data[i] = point;
       },
       applyOptions: (o: Record<string, unknown>) => Object.assign(s.options, o),
-      priceScale: () => ({ applyOptions() {} }),
+      priceScale: () => ({
+        applyOptions: (o: Record<string, unknown>) => {
+          const id = `${s.pane}:${(s.options.priceScaleId as string | undefined) ?? 'right'}`;
+          state.scales[id] = { ...state.scales[id], ...o };
+        },
+      }),
       createPriceLine: (o: Record<string, unknown>) => {
         state.priceLines.push({ price: o.price, on: s });
         return { options: o, applyOptions() {} };
@@ -133,6 +140,7 @@ vi.mock('lightweight-charts', () => ({
   AreaSeries: 'Area',
   HistogramSeries: 'Histogram',
   ColorType: { Solid: 'solid' },
+  PriceScaleMode: { Normal: 0, Logarithmic: 1, Percentage: 2 },
 }));
 // jsdom has none.
 vi.stubGlobal(
@@ -287,6 +295,21 @@ describe('chart types and volume', () => {
     chart.setType('bars');
     expect(shown('Bar')[0]?.data).toHaveLength(3);
     expect(shown('Bar')[0]?.data[2]).toEqual({ time: 180, open: 9, high: 12, low: 9, close: 12 });
+  });
+
+  it('scales the price pane and an indicator’s own pane apart, leaving the volume linear', () => {
+    lwc.state.scales = {};
+    const chart = createCandleChart(document.createElement('div'), [
+      { key: 'rsi', outputs: ['rsi'], pane: 'separate', levels: [], range: [0, 100] },
+    ]);
+    chart.setScale('log');
+    chart.setScale('percent', 'rsi');
+    expect(lwc.state.scales['0:right']?.mode).toBe(1);
+    expect(lwc.state.scales['1:right']?.mode).toBe(2);
+    expect(lwc.state.scales['0:volume']?.mode).toBeUndefined();
+    chart.setScale('linear');
+    expect(lwc.state.scales['0:right']?.mode).toBe(0);
+    chart.setScale('log', 'unknown');
   });
 
   it('draws live updates in a series of their own, which the rest takes over every 100 bars', () => {

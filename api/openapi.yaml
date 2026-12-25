@@ -1463,6 +1463,13 @@ components:
           additionalProperties: {}
           description: Parameter values; defaults where left out.
           type: object
+        scale:
+          description: The scale of the indicator's own pane; linear when absent.
+          enum:
+            - linear
+            - log
+            - percent
+          type: string
       required:
         - id
         - params
@@ -1734,6 +1741,13 @@ components:
         range:
           $ref: "#/components/schemas/TimeRange"
           description: The visible time range; the newest bars when absent.
+        scale:
+          description: The price pane's scale; linear when absent.
+          enum:
+            - linear
+            - log
+            - percent
+          type: string
         tf:
           enum:
             - 1m

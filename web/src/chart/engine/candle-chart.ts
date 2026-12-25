@@ -15,6 +15,7 @@ import {
   LineSeries,
   type Logical,
   type PriceFormat,
+  PriceScaleMode,
   type PrimitiveHoveredItem,
   type SeriesAttachedParameter,
   type SeriesDataItemTypeMap,
@@ -52,6 +53,15 @@ export interface Gap {
 
 /** How the price is drawn; line and area draw the close. */
 export type ChartType = 'candles' | 'bars' | 'line' | 'area';
+
+/** How a pane's prices are scaled: as they are, logarithmically, or as a change from the first shown. */
+export type ScaleMode = 'linear' | 'log' | 'percent';
+
+const scaleModes: Record<ScaleMode, PriceScaleMode> = {
+  linear: PriceScaleMode.Normal,
+  log: PriceScaleMode.Logarithmic,
+  percent: PriceScaleMode.Percentage,
+};
 
 /**
  * How an output is drawn: a line, a dot per bar, a column from zero in the colour of its
@@ -127,6 +137,8 @@ export interface CandleChart {
   setType(type: ChartType): void;
   /** Shows or hides the volume at the bottom of the price pane. */
   setVolume(shown: boolean): void;
+  /** Scales the price pane, or the pane of the indicator with key; its overlays follow it. */
+  setScale(mode: ScaleMode, key?: string): void;
   /** Dims the price line while the bars may not be the market as it is now. */
   setStale(stale: boolean): void;
   /**
@@ -785,6 +797,10 @@ export function createCandleChart(
       series.setData(broken(bars, toPrice, hidePrice()));
     },
     setVolume: showVolume,
+    setScale: (mode, key) => {
+      const s = key === undefined ? series : lines.get(key)?.[0]?.series;
+      s?.priceScale().applyOptions({ mode: scaleModes[mode] });
+    },
     setStale: (next) => {
       stale = next;
       dimPriceLine();

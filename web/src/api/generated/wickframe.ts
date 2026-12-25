@@ -373,6 +373,18 @@ export interface ArchivedAlert {
 }
 
 /**
+ * The scale of the indicator's own pane; linear when absent.
+ */
+export type IndicatorInstanceScale = typeof IndicatorInstanceScale[keyof typeof IndicatorInstanceScale];
+
+
+export const IndicatorInstanceScale = {
+  linear: 'linear',
+  log: 'log',
+  percent: 'percent',
+} as const;
+
+/**
  * Parameter values; defaults where left out.
  */
 export type IndicatorInstanceParams = {[key: string]: unknown};
@@ -385,6 +397,8 @@ export interface IndicatorInstance {
   id: string;
   /** Parameter values; defaults where left out. */
   params: IndicatorInstanceParams;
+  /** The scale of the indicator's own pane; linear when absent. */
+  scale?: IndicatorInstanceScale;
 }
 
 export interface TimeRange {
@@ -393,6 +407,18 @@ export interface TimeRange {
   /** Unix ms UTC. */
   to: number;
 }
+
+/**
+ * The price pane's scale; linear when absent.
+ */
+export type PaneScale = typeof PaneScale[keyof typeof PaneScale];
+
+
+export const PaneScale = {
+  linear: 'linear',
+  log: 'log',
+  percent: 'percent',
+} as const;
 
 export type PaneTf = typeof PaneTf[keyof typeof PaneTf];
 
@@ -439,6 +465,8 @@ export interface Pane {
   instrument: string;
   /** The visible time range; the newest bars when absent. */
   range?: TimeRange;
+  /** The price pane's scale; linear when absent. */
+  scale?: PaneScale;
   tf: PaneTf;
   /** Chart type. */
   type: PaneType;
