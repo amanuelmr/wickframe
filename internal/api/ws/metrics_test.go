@@ -96,6 +96,7 @@ func TestAClientThatDropsWhenItsRequestEndsWithoutShutdownCounts1006(t *testing.
 	end := make(chan context.CancelFunc, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
 		end <- cancel
 		g.ServeHTTP(w, r.WithContext(ctx))
 	}))
