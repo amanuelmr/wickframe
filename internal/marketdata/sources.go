@@ -292,6 +292,16 @@ func (s *SourceService) Type(connector string) (ConnectorType, bool) {
 	return t, ok
 }
 
+// Info returns the metadata of a source's running connector, which its
+// settings may shape, else of its connector type.
+func (s *SourceService) Info(src Source) (ConnectorInfo, bool) {
+	if c := s.reg.Connector(src.Slug); c != nil {
+		return c.Info(), true
+	}
+	t, ok := s.types[src.Connector]
+	return t.Info, ok
+}
+
 // Running returns the slugs of the running sources, sorted.
 func (s *SourceService) Running() []string { return s.reg.Slugs() }
 

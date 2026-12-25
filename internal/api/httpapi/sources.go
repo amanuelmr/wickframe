@@ -49,6 +49,7 @@ type source struct {
 	Name        string                 `json:"name" doc:"Display name."`
 	TermsURL    string                 `json:"termsURL" doc:"The source's terms of use, shown wherever its data is."`
 	Freshness   string                 `json:"freshness" doc:"realtime, eod or delayed(<duration>)."`
+	Coverage    string                 `json:"coverage,omitempty" doc:"The part of the market the data covers, when not all of it, such as IEX only."`
 	Enabled     bool                   `json:"enabled"`
 	Settings    map[string]string      `json:"settings" doc:"The settings that are not secret."`
 	Credentials map[string]secretState `json:"credentials" doc:"The secret settings that are set; their values are never returned."`
@@ -366,8 +367,8 @@ func toSource(s Services, src marketdata.Source) source {
 		Settings: map[string]string{}, Credentials: map[string]secretState{}, Version: src.Version,
 		CreatedAt: time.UnixMilli(src.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(src.UpdatedAt).UTC(),
 	}
-	if t, ok := s.Sources.Type(src.Connector); ok {
-		out.TermsURL, out.Freshness = t.Info.TermsURL, string(t.Info.Freshness)
+	if info, ok := s.Sources.Info(src); ok {
+		out.TermsURL, out.Freshness, out.Coverage = info.TermsURL, string(info.Freshness), info.Coverage
 	}
 	_ = json.Unmarshal(src.Settings, &out.Settings)
 	for k, last4 := range s.Sources.Hints(src) {

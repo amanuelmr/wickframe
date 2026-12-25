@@ -191,16 +191,30 @@ test("source attribution names the instrument's source and links its terms", asy
           freshness: 'delayed(15m0s)',
           status: { state: 'connecting', retryAt: '2026-12-24T09:31:05Z' },
         },
+        {
+          slug: 'stocks',
+          name: 'Alpaca',
+          termsURL: 'https://s3.amazonaws.com/files.alpaca.markets/terms.pdf',
+          freshness: 'realtime',
+          coverage: 'IEX only',
+          status: { state: 'connected' },
+        },
       ],
     },
   });
-  withQueries(<SourceAttribution instrument="binance:BTCUSDT" />);
-  const link = await screen.findByRole('link', { name: 'Terms of use' });
+  withQueries(
+    <>
+      <SourceAttribution instrument="binance:BTCUSDT" />
+      <SourceAttribution instrument="stocks:AAPL" />
+    </>,
+  );
+  const link = (await screen.findAllByRole('link', { name: 'Terms of use' }))[0]!;
   expect(link.getAttribute('href')).toBe('https://www.binance.com/en/terms');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   expect(
     screen.getByText(/^Data from Binance · Connecting, retrying at 09:31:05 UTC · Delayed 15m ·/),
   ).toBeDefined();
+  expect(screen.getByText(/^Data from Alpaca · Connected · Real-time, IEX only ·/)).toBeDefined();
 });
 
 test('a chart notice shows the refusal, or a retry button when the server cannot be reached', () => {

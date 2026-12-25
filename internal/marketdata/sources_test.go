@@ -59,7 +59,7 @@ func TestSourceServiceStartsEachSourceItCanAndKeepsTheErrorOfEachItCannot(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := func(slug, connector, settings string, secrets string, keys *secret.Keyring) {
+	row := func(slug, connector, settings string, secrets string, keys *secret.Keyring) marketdata.Source {
 		t.Helper()
 		src := marketdata.Source{
 			ID: id.New(time.Now()), Connector: connector, Name: slug, Slug: slug, Settings: []byte(settings),
@@ -71,10 +71,11 @@ func TestSourceServiceStartsEachSourceItCanAndKeepsTheErrorOfEachItCannot(t *tes
 		if err := s.repo.CreateSource(t.Context(), src); err != nil {
 			t.Fatal(err)
 		}
+		return src
 	}
-	row("good", "keyed", `{}`, `{"apiKey":"k"}`, s.keys)
+	good := row("good", "keyed", `{}`, `{"apiKey":"k"}`, s.keys)
 	row("gone", "nyse", `{}`, "", nil)
-	row("unschema", "keyed", `{"colour":"red"}`, `{"apiKey":"k"}`, s.keys)
+	unschema := row("unschema", "keyed", `{"colour":"red"}`, `{"apiKey":"k"}`, s.keys)
 	row("rekeyed", "keyed", `{}`, `{"apiKey":"k"}`, other)
 	if err := s.Start(t.Context(), nil, false); err != nil {
 		t.Fatal(err)
@@ -90,6 +91,13 @@ func TestSourceServiceStartsEachSourceItCanAndKeepsTheErrorOfEachItCannot(t *tes
 	}
 	if got := s.Status("good").State; got != marketdata.SourceConnected {
 		t.Errorf("good: %s, want connected beside the broken ones", got)
+	}
+	// The running connector's metadata, which its settings may shape, else the type's.
+	if info, _ := s.Info(good); info.ID != "stub" {
+		t.Errorf("good's metadata is %q's, want its running connector's", info.ID)
+	}
+	if info, _ := s.Info(unschema); info.ID != "keyed" {
+		t.Errorf("unschema's metadata is %q's, want its type's", info.ID)
 	}
 }
 
