@@ -7,7 +7,7 @@ redistribute data: each source's terms apply to you.
 | Connector | Account | History | Notes |
 |---|---|---|---|
 | `binance` | None | Back to the listing | The default. Binance blocks some countries, the US among them. |
-| `kraken` | None | The newest 720 bars of each timeframe | Older bars can be imported from CSV once import lands. |
+| `kraken` | None | The newest 720 bars of each timeframe | Older bars can be [imported from Kraken's files](importing.md). |
 | `coinbase` | None | Back to the listing | Live 1m bars are built from trades. |
 | `alpaca` | An API key, free | As far back as Alpaca serves | US stocks and ETFs. The free plan has the IEX exchange's trades only. |
 | `fake` | None | Generated | An offline demo market, for trying Wickframe without a network. |

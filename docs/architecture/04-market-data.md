@@ -116,7 +116,7 @@ re-verify them when implemented, because sources change their limits.
 | **M1** | **Kraken** | None | `GET /0/public/OHLC` returns the newest **720** closed bars plus the forming one, whatever `since` asks for (verified live 2026-12-06); deeper history via user-imported CSV. Errors come in the body of an HTTP 200 (`EQuery:Unknown asset pair`, `EAPI:Rate limit exceeded`, `EService:Unavailable`); any other status comes from Cloudflare in front of it. No limit is documented for public calls, so the connector sends one a second. | WS v2 `wss://ws.kraken.com/v2`, channel `ohlc`: one interval per symbol on a connection; an update on each trade carries the bar's running values, with no closed flag; a heartbeat every second once subscribed; an idle connection closes after about a minute. Cloudflare allows about 150 connection attempts per IP in 10 min, then bans the IP for 10 min. | Intervals: 1, 5, 15, 30, 60, 240, 1440, 10080 (weeks from **Thursday**) and 21600 (15 days) minutes. A minute without trades comes as a bar at the previous close with a count of 0, which the connector drops (03 §2.4 invariant 6). Native: 1m, 5m, 15m, 30m, 1h, 4h, 1D. Derived: 3m from 1m; 2h and 6h from 1h; 12h from 4h; 1W and 1M from 1D. Live, every series is built from the 1m `ohlc` stream, a bar closing when the next opens; checked live, the last update of each bar equals its REST bar. `HistoryDepth` 720. Terms: no separate API terms; the [Global Terms](https://www.kraken.com/legal/global-terms) license Kraken content for the user's own benefit, and also bar third-party applications that interact with it without Kraken's written consent, which needs review as for Binance. |
 | **M1** | **Coinbase Advanced Trade** | None for public endpoints | `GET /api/v3/brokerage/market/products/{id}/candles`, max **350** bars per request (more is a 400), newest first, both ends of the range included, the forming bar too (verified live 2026-12-06). History reaches back to the listing (BTC-USD daily from 2015-07-20). Errors are JSON bodies with `error` and `message`; an unknown product is a 400. No limit is documented for public calls, so the connector sends at most 10 a second, the Exchange API's public limit; the 350-bar requests of one history load go out together within it. | WS `advanced-trade-ws.coinbase.com`, no auth for public channels; subscribe within 5 s; 8 connections and 8 unauthenticated messages a second per IP. The `candles` channel is **5-minute only** and updates about every 10 s, too seldom to close a bar with its last trades, so live 1m bars are **built from `market_trades`**. Trades come newest first, several at one time, so they are ordered by trade ID. `heartbeats` every second give the server time; `sequence_num` counts the connection's messages, and a gap ends the stream so the core backfills. | Granularities: 1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 1D, all native. Derived: 3m from 1m; 12h from 6h; 1W and 1M from 1D. A minute without trades has no candle. Live, a minute is sent only if the stream saw it from its start, and closes when a heartbeat passes its end plus 2 s, or a later trade arrives. Checked live, built bars have REST's volume, but REST's high and low are sometimes inside the traded range and its open sometimes the previous close, so a built bar can differ slightly from the bar a backfill later loads. `HistoryDepth` 0. Market Data Terms restrict redistribution and display to third parties. Personal use within a self-hosted install is the intended mode (ADR-0006). The terms document predates the Advanced Trade rename, and its page refused automated reads on 2026-12-06, so it is flagged for re-review. |
 | **M2** | **Alpaca** (US stocks and ETFs) | User's API key and secret, in the source's encrypted credentials | `GET data.alpaca.markets/v2/stocks/bars`, up to 10,000 points per request, `page_token` paging, both ends of the range included; the connector asks for `adjustment=raw` and `feed=iex` unless the source sets `sip` (the free plan cannot query the latest 15 min of SIP). 200 requests a minute on the free plan, 10,000 on Algo Trader Plus; a 429 carries `X-RateLimit-Reset` (Unix seconds) rather than `Retry-After`, and the connector pauses the host until then. 401 is a wrong key and 403 a plan that does not cover the request, both refused for good. Re-verified 2026-12-25. | WS `stream.data.alpaca.markets/v2/{iex,sip}`: authenticate within 10 s; channels `bars` (each minute, closed, right after it ends, extended hours included), `updatedBars` (a minute again after late trades, sent as a correction) and `dailyBars` (the day so far, after each minute). The free plan streams 30 symbols on 1 connection: error 405 and 406. No heartbeat, and silence outside trading hours, so the connector pings every 10 s. | Assets from `GET /v2/assets?status=active&asset_class=us_equity` on `paper-api.alpaca.markets` for paper keys or `api.alpaca.markets` for live ones; tradable ones off OTC are listed, all as equities, since Alpaca does not mark ETFs. Native: 1m, 5m, 15m, 30m, 1D. Derived: 1h from 30m; 3m from 1m; 2h to 12h from 30m (UTC-aligned, §2.5 of the domain model); 1W and 1M from 1D. Daily bars, which Alpaca labels at New York midnight, are labelled by trading date; a streamed day closes a minute after its session. Extended hours, the feed and the key's account are source settings. The free plan is IEX only, one exchange's trades, so the UI shows "IEX only" beside the freshness. The `corrections` channel is for trades only, so bars need none. Terms: Alpaca's [Terms and Conditions](https://s3.amazonaws.com/files.alpaca.markets/disclosures/library/TermsAndConditions.pdf), not yet reviewed for redistribution. |
-| **M2** | **CSV / ZIP import** | — | User files: the documented Wickframe CSV, Binance bulk ZIP layout, Kraken OHLCVT CSV | — | Covers FX and deep history with no terms-of-use exposure. |
+| **M2** | **CSV / ZIP import** | — | User files: the documented Wickframe CSV, Binance bulk ZIP layout, Kraken OHLCVT CSV (§6.1) | — | Covers FX and deep history with no terms-of-use exposure. |
 | M3 | OANDA (FX) | User's token | Max 5000 candles per request; daily alignment configurable (default 17:00 New York) | **Chunked HTTP stream** (NDJSON), not WebSocket; heartbeats every 5 s | |
 | M3 | Bybit v5, OKX v5 | None | Bybit 1000 bars per request; OKX 300 bars per request, with `history-candles` for older data; OKX `1D` aligns to UTC+8 unless `1Dutc` is used | WS with client-sent pings | Geo restrictions apply to some users. |
 | Later | Interactive Brokers (Web API) | User's session via a local gateway | Strict pacing rules | `smd` WS topic | Requires a funded account and market-data subscriptions. |
@@ -227,14 +227,36 @@ When a chart requests `(instrument, tf, from, to)`:
 5. **Return** the merged result.
 
 Depth limits: a source's history depth (`Limits.HistoryDepth`, for example Kraken's 720 bars) is reported
-to the UI as `historyComplete`. Once CSV import exists (M2, FR-DATA-10), the chart
-shows "No more history from this source — import CSV for older data" there; until
-then it shows nothing and stops asking. The depth counts bars of the timeframe a
+to the UI as `historyComplete`. There the chart says "No more history from this
+source" and links to the import screen (§6.1), and stops asking. The depth counts bars of the timeframe a
 series is built from, so Kraken keeps 720 1m bars but 240 3m ones. History
 loads ask for nothing older than the oldest bar the source keeps, and so never
 record an older period as covered. `historyComplete` means the server knows no
 older bars exist: the source's depth is reached, or the source has none. A
 short or empty page is not the end; its `nextTo` says where to go on.
+
+### 6.1 Imported candles
+
+Admins import candles from files (FR-DATA-10), in the layouts of the
+[import guide](../guide/importing.md): one file into one timeframe of one
+instrument. The importer checks every row first (order, alignment to the
+timeframe, closed bars, §5.1's invariants) and writes nothing from a file with
+bad rows unless told to skip them. An import into `csv:SYMBOL` makes the
+instrument if missing, 24x7 in UTC, its tick size the finest price step the
+file uses. `csv` is a reserved source slug with no connector, so history of
+those instruments is read from the store only.
+
+Precedence: imported bars are stored with `imported` set
+([storage §1.1](08-storage.md#11-market-data-module-marketdata)), and
+the candle upsert keeps that row against any source bar, whatever its `rev`. A
+later import replaces any bar at its times. An import records no coverage, so
+within a source's depth the source still loads and fills the holes between
+imported bars; beyond it, history serves the imported bars and the rest is the
+gap §7 marks. Nothing is joined or filled in: a hole in the file stays one.
+Derived timeframes are not built from imported bars.
+
+Imports run one at a time under the supervisor; uploaded files wait, checked,
+up to an hour to be started.
 
 ## 7. Gap detection and backfill
 
