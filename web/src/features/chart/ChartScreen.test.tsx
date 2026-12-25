@@ -208,9 +208,9 @@ test("source attribution names the instrument's source and links its terms", asy
       <SourceAttribution instrument="stocks:AAPL" />
     </>,
   );
-  const link = (await screen.findAllByRole('link', { name: 'Terms of use' }))[0]!;
-  expect(link.getAttribute('href')).toBe('https://www.binance.com/en/terms');
-  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  const [link] = await screen.findAllByRole('link', { name: 'Terms of use' });
+  expect(link?.getAttribute('href')).toBe('https://www.binance.com/en/terms');
+  expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
   expect(
     screen.getByText(/^Data from Binance · Connecting, retrying at 09:31:05 UTC · Delayed 15m ·/),
   ).toBeDefined();
