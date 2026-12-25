@@ -141,13 +141,16 @@ func (s *SourceService) create(ctx context.Context, in SourceInput) (Source, err
 	}
 	for n := 1; ; n++ {
 		src.Slug = in.Slug
-		if src.Slug == "" {
+		switch {
+		case src.Slug == "":
 			src.Slug = t.Info.ID
 			if n > 1 {
 				src.Slug += "-" + strconv.Itoa(n)
 			}
-		} else if !slugPattern.MatchString(src.Slug) {
+		case !slugPattern.MatchString(src.Slug):
 			return Source{}, fmt.Errorf("%w: slug %q must be a lowercase letter then up to 31 lowercase letters, digits or hyphens", ErrInvalidSource, src.Slug)
+		case src.Slug == ImportSource:
+			return Source{}, fmt.Errorf("%w: slug %q is kept for imported instruments", ErrInvalidSource, src.Slug)
 		}
 		err := s.repo.CreateSource(ctx, src)
 		if in.Slug == "" && (errors.Is(err, ErrSlugTaken) || errors.Is(err, ErrSlugConnector)) {
