@@ -45,16 +45,17 @@ func start(t *testing.T) (hub *bus.Hub[marketdata.CandleUpdate], url string, sto
 func serveGateway(t *testing.T, cfg Config) (url string, stop func()) {
 	t.Helper()
 	g := New(cfg)
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(t.Context()))
 	srv := httptest.NewUnstartedServer(g)
 	srv.Config.BaseContext = func(net.Listener) context.Context { return ctx }
 	srv.Start()
+	stop = func() { cancel(ErrShutdown) }
 	t.Cleanup(func() {
-		cancel()
+		stop()
 		srv.Close()
 		g.Wait()
 	})
-	return "ws" + strings.TrimPrefix(srv.URL, "http"), cancel
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), stop
 }
 
 // seriesUsers counts the users the gateway holds per series.
