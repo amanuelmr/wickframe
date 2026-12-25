@@ -131,6 +131,34 @@ func TestASummarySeedsEachPriceFromAStoredBarUntilALiveOneArrives(t *testing.T) 
 	}
 }
 
+func TestADayOpenIsAskedForAgainWhenTheDayChangedWhileItWasAskedFor(t *testing.T) {
+	cfg := summaryConfig()
+	cfg.Last = func(context.Context, marketdata.Instrument, int64) (marketdata.Candle, bool, error) {
+		return marketdata.Candle{TF: marketdata.TF5m, T: today, C: 50}, true, nil
+	}
+	stale, dayOpen := make(chan struct{}), cfg.DayOpen
+	cfg.DayOpen = func(ctx context.Context, in marketdata.Instrument, d int64) (float64, bool, error) {
+		if d != today {
+			select {
+			case <-stale:
+			case <-ctx.Done():
+			}
+		}
+		return dayOpen(ctx, in, d)
+	}
+	url, _ := serveGateway(t, cfg)
+	c := dial(t, url, Protocol)
+	write(t, c, summarySub("s1", "fake:DEMO"))
+	expect(t, c, `{"type":"subscribed","sub":"s1","seq":0}`)
+	expect(t, c, `{"type":"summary","sub":"s1","seq":1,"items":[{"instrument":"fake:DEMO","t":1767225600000,"c":50,"o":null,"seed":1767225900000}]}`)
+	// The seed's day is today in real time, whose open is still being asked for
+	// when this bar's day takes over.
+	cfg.Hub.PublishConflatable(demo, marketdata.CandleUpdate{T: today + 600_000, O: 51, H: 51, L: 51, C: 51})
+	expect(t, c, `{"type":"summary","sub":"s1","seq":2,"items":[{"instrument":"fake:DEMO","t":1767226200000,"c":51,"o":null}]}`)
+	close(stale)
+	expect(t, c, `{"type":"summary","sub":"s1","seq":3,"items":[{"instrument":"fake:DEMO","t":1767226200000,"c":51,"o":100}]}`)
+}
+
 func TestASummaryAsksForDayOpensOnlyOnceEveryPriceIsSeeded(t *testing.T) {
 	cfg := summaryConfig()
 	slow := make(chan struct{})

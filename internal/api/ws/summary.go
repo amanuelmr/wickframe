@@ -247,6 +247,7 @@ func (g *Gateway) summarise(ctx context.Context, sub string, rows []summaryRow, 
 			default:
 				s.fetching = false
 				if e.day != s.day {
+					fetchOpen(e.i) // the day changed while this one's open was asked for
 					continue
 				}
 				if e.open == nil {
