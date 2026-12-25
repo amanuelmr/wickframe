@@ -640,6 +640,11 @@ export interface AuditPage {
   nextPageToken?: string;
 }
 
+export interface BadRow {
+  line: number;
+  reason: string;
+}
+
 export interface Bar {
   c: number;
   h: number;
@@ -714,6 +719,52 @@ export interface BatchInputBody {
   layout: string;
   /** @maxItems 500 */
   upserts?: Drawing[];
+}
+
+/**
+ * checked until started; failed when the file has bad rows that are not skipped, or the store failed.
+ */
+export type CandleImportStatus = typeof CandleImportStatus[keyof typeof CandleImportStatus];
+
+
+export const CandleImportStatus = {
+  checked: 'checked',
+  queued: 'queued',
+  running: 'running',
+  done: 'done',
+  failed: 'failed',
+} as const;
+
+export interface ImportReport {
+  /** The first 100 bad lines. */
+  bad: BadRow[];
+  /** The lines with no good bar. */
+  badRows: number;
+  /** The first 10 good bars, for a preview. */
+  first: Bar[];
+  /** The open time of the first good bar, Unix ms. */
+  from?: number;
+  /** Bars written. */
+  imported: number;
+  /** The good bars. */
+  rows: number;
+  /** The open time of the last good bar, Unix ms. */
+  to?: number;
+}
+
+export interface CandleImport {
+  error?: string;
+  id: string;
+  instrument: string;
+  layout: string;
+  report: ImportReport;
+  skipBad: boolean;
+  /** checked until started; failed when the file has bad rows that are not skipped, or the store failed. */
+  status: CandleImportStatus;
+  tf: string;
+  updatedAt: string;
+  /** Bars written so far, of report.rows. */
+  written: number;
 }
 
 export interface Gap {
@@ -1591,6 +1642,11 @@ export interface SourceTest {
   symbol: string;
 }
 
+export interface StartImportInputBody {
+  /** Import the good rows of a file with bad ones. */
+  skipBad?: boolean;
+}
+
 export interface TokensOutputBody {
   /** Newest first. */
   items: Token[];
@@ -1686,6 +1742,51 @@ export type ListAuditParams = {
   pageSize?: number;
   /** From the previous page's nextPageToken. */
   pageToken?: string;
+};
+
+/**
+ * The file's layout.
+ */
+export type CheckCandleImportBodyLayout = typeof CheckCandleImportBodyLayout[keyof typeof CheckCandleImportBodyLayout];
+
+
+export const CheckCandleImportBodyLayout = {
+  wickframe: 'wickframe',
+  binance: 'binance',
+  kraken: 'kraken',
+} as const;
+
+/**
+ * The timeframe of the file's bars.
+ */
+export type CheckCandleImportBodyTf = typeof CheckCandleImportBodyTf[keyof typeof CheckCandleImportBodyTf];
+
+
+export const CheckCandleImportBodyTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+export type CheckCandleImportBody = {
+  /** A CSV, or a ZIP holding one. */
+  file: string;
+  /** The instrument key; one of the csv source is made if missing, such as csv:EURUSD. */
+  instrument: Blob | File | string;
+  /** The file's layout. */
+  layout: CheckCandleImportBodyLayout;
+  /** The timeframe of the file's bars. */
+  tf: CheckCandleImportBodyTf;
 };
 
 export type GetCandlesParams = {
@@ -2726,6 +2827,371 @@ export function useListAudit<TData = Awaited<ReturnType<typeof listAudit>>, TErr
 
 
 
+
+export const getCheckCandleImportUrl = () => {
+
+
+
+
+  return `/api/v1/candle-imports`
+}
+
+/**
+ * Keeps the file and reports its good and bad rows, with the first bars, importing nothing until started. Imports change instruments every user sees, so only admins import; in server mode a file is at most server.maxImportMB.
+ * @summary Upload a file of candles and check it
+ */
+export const checkCandleImport = async (checkCandleImportBody?: CheckCandleImportBody, options?: Parameters<typeof apiFetch>[1]): Promise<CandleImport> => {
+    const formData = checkCandleImportBody === undefined ? undefined : (() => {
+const formData = new FormData();
+if(checkCandleImportBody?.file !== undefined) {
+ formData.append(`file`, checkCandleImportBody.file);
+ }
+if(checkCandleImportBody?.instrument !== undefined) {
+ formData.append(`instrument`, checkCandleImportBody.instrument instanceof Blob ? checkCandleImportBody.instrument : new Blob([checkCandleImportBody.instrument], { type: 'text/plain' }));
+ }
+if(checkCandleImportBody?.layout !== undefined) {
+ formData.append(`layout`, checkCandleImportBody.layout instanceof Blob ? checkCandleImportBody.layout : new Blob([checkCandleImportBody.layout], { type: 'text/plain' }));
+ }
+if(checkCandleImportBody?.tf !== undefined) {
+ formData.append(`tf`, checkCandleImportBody.tf instanceof Blob ? checkCandleImportBody.tf : new Blob([checkCandleImportBody.tf], { type: 'text/plain' }));
+ }
+return formData;
+})();
+
+  const requestInit: { body?: unknown } & NonNullable<Parameters<typeof apiFetch>[1]> = {
+    ...options,
+    method: 'POST'
+
+
+  };
+  if (formData === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formData;
+  }
+  return apiFetch<CandleImport>(getCheckCandleImportUrl(),
+  requestInit
+);}
+
+
+
+
+
+export const getCheckCandleImportMutationKey = () => ['checkCandleImport'] as const;
+
+export const getCheckCandleImportMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkCandleImport>>, TError,CheckCandleImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkCandleImport>>, TError,CheckCandleImportMutationVariables, TContext> => {
+
+const mutationKey = getCheckCandleImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkCandleImport>>, CheckCandleImportMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  checkCandleImport(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckCandleImportMutationResult = NonNullable<Awaited<ReturnType<typeof checkCandleImport>>>
+    export type CheckCandleImportMutationBody = CheckCandleImportBody | undefined
+    export type CheckCandleImportMutationError = ErrorType<Problem>
+    export type CheckCandleImportMutationVariables = {data?: CheckCandleImportBody}
+
+    /**
+ * Keeps the file and reports its good and bad rows, with the first bars, importing nothing until started. Imports change instruments every user sees, so only admins import; in server mode a file is at most server.maxImportMB.
+ * @summary Upload a file of candles and check it
+ */
+export const useCheckCandleImport = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkCandleImport>>, TError,CheckCandleImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkCandleImport>>,
+        TError,
+        CheckCandleImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckCandleImportMutationOptions(options), queryClient);
+    }
+
+export const getDeleteCandleImportUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/candle-imports/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Drops a checked or finished import and its file; one queued or running is a 409.
+ * @summary Drop an import
+ */
+export const deleteCandleImport = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteCandleImportUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCandleImportMutationKey = () => ['deleteCandleImport'] as const;
+
+export const getDeleteCandleImportMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCandleImport>>, TError,DeleteCandleImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCandleImport>>, TError,DeleteCandleImportMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCandleImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCandleImport>>, DeleteCandleImportMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteCandleImport(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCandleImportMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCandleImport>>>
+
+    export type DeleteCandleImportMutationError = ErrorType<Problem>
+    export type DeleteCandleImportMutationVariables = {id: string}
+
+    /**
+ * Drops a checked or finished import and its file; one queued or running is a 409.
+ * @summary Drop an import
+ */
+export const useDeleteCandleImport = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCandleImport>>, TError,DeleteCandleImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCandleImport>>,
+        TError,
+        DeleteCandleImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCandleImportMutationOptions(options), queryClient);
+    }
+
+export const getGetCandleImportUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/candle-imports/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Its status and progress; kept for an hour after its last change.
+ * @summary An import
+ */
+export const getCandleImport = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<CandleImport> => {
+
+  return apiFetch<CandleImport>(getGetCandleImportUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCandleImportQueryKey = (id: string,) => {
+    return [
+    `/api/v1/candle-imports/${id}`
+    ] as const;
+    }
+
+
+export const getGetCandleImportQueryOptions = <TData = Awaited<ReturnType<typeof getCandleImport>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandleImport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCandleImportQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCandleImport>>> = ({ signal }) => getCandleImport(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCandleImport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCandleImportQueryResult = NonNullable<Awaited<ReturnType<typeof getCandleImport>>>
+export type GetCandleImportQueryError = ErrorType<Problem>
+
+
+/**
+ * Its status and progress; kept for an hour after its last change.
+ * @summary An import
+ */
+export function useGetCandleImport<TData = Awaited<ReturnType<typeof getCandleImport>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandleImport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCandleImport>>,
+          TError,
+          Awaited<ReturnType<typeof getCandleImport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Its status and progress; kept for an hour after its last change.
+ * @summary An import
+ */
+export function useGetCandleImport<TData = Awaited<ReturnType<typeof getCandleImport>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandleImport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCandleImport>>,
+          TError,
+          Awaited<ReturnType<typeof getCandleImport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Its status and progress; kept for an hour after its last change.
+ * @summary An import
+ */
+export function useGetCandleImport<TData = Awaited<ReturnType<typeof getCandleImport>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandleImport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Its status and progress; kept for an hour after its last change.
+ * @summary An import
+ */
+export function useGetCandleImport<TData = Awaited<ReturnType<typeof getCandleImport>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandleImport>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCandleImportQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartCandleImportUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/candle-imports/${encodeURIComponent(String(id))}:start`
+}
+
+/**
+ * Queues the import; imports run one at a time. A file with bad rows imports nothing unless skipBad is set.
+ * @summary Import a checked file
+ */
+export const startCandleImport = async (id: string,
+    startImportInputBody: StartImportInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<CandleImport> => {
+
+  return apiFetch<CandleImport>(getStartCandleImportUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(startImportInputBody)
+  }
+);}
+
+
+
+
+
+export const getStartCandleImportMutationKey = () => ['startCandleImport'] as const;
+
+export const getStartCandleImportMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startCandleImport>>, TError,StartCandleImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startCandleImport>>, TError,StartCandleImportMutationVariables, TContext> => {
+
+const mutationKey = getStartCandleImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startCandleImport>>, StartCandleImportMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  startCandleImport(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartCandleImportMutationResult = NonNullable<Awaited<ReturnType<typeof startCandleImport>>>
+    export type StartCandleImportMutationBody = StartImportInputBody
+    export type StartCandleImportMutationError = ErrorType<Problem>
+    export type StartCandleImportMutationVariables = {id: string;data: StartImportInputBody}
+
+    /**
+ * Queues the import; imports run one at a time. A file with bad rows imports nothing unless skipBad is set.
+ * @summary Import a checked file
+ */
+export const useStartCandleImport = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startCandleImport>>, TError,StartCandleImportMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startCandleImport>>,
+        TError,
+        StartCandleImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartCandleImportMutationOptions(options), queryClient);
+    }
 
 export const getGetCandlesUrl = (params: GetCandlesParams,) => {
   const normalizedParams = new URLSearchParams();

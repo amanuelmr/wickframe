@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -180,14 +181,18 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	notifiers := channel.Notifiers(newTransport(opts.Config, clk))
 	channels := notify.NewChannelService(store, keys, notifiers, clk, log)
 	dispatcher := notify.NewDispatcher(store, alertMessages{store, names.origins[0] + "/alerts"}, channels, notifiers, newNotifyMetrics(metrics), clk, log)
+	imports := marketdata.NewImportQueue(marketdata.NewImporter(store, store, clk), clk, log)
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
 		Alerts: alert.NewService(store, clk, engine.Changed), Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
+		Imports: imports, MaxImportBytes: -1,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
 	}
 	if opts.Mode == config.ModeServer {
+		mb, _ := strconv.ParseInt(opts.Server.MaxImportMB, 10, 64) // config validated it
+		services.MaxImportBytes = mb << 20
 		if services.Sessions, err = newSessions(sessionStore, opts.Auth, log); err != nil {
 			return err
 		}
@@ -216,6 +221,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "indicators", Run: indicators.Run},
 		{Name: "alerts", Run: engine.Run},
 		{Name: "notifications", Run: dispatcher.Run},
+		{Name: "candle imports", Run: imports.Run},
 		{Name: "source events", Run: (&sourceWatch{sources: service, events: channels, clk: clk, log: log, down: map[string]bool{}, upSince: map[string]time.Time{}}).Run},
 		{Name: "catalogue", Run: func(ctx context.Context) error {
 			return refreshCatalogues(ctx, store, sources, log)
