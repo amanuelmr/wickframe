@@ -28,3 +28,14 @@ func TestBothDialectsHaveTheSameMigrations(t *testing.T) {
 		t.Fatalf("migration files differ:\nsqlite:   %v\npostgres: %v", sqlite, postgres)
 	}
 }
+
+func TestNewestIsTheLastMigrationOfEachDialect(t *testing.T) {
+	sql, _ := fs.Glob(migrations.SQLite, "*.sql")
+	want := int64(len(sql) + len(migrations.SQLiteGo))
+	if got := migrations.Newest(migrations.SQLite, migrations.SQLiteGo); got != want {
+		t.Errorf("Newest(SQLite) = %d, want %d", got, want)
+	}
+	if got := migrations.Newest(migrations.Postgres, migrations.PostgresGo); got != want {
+		t.Errorf("Newest(Postgres) = %d, want %d", got, want)
+	}
+}
