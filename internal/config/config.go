@@ -45,7 +45,9 @@ type Server struct {
 	// ShutdownDelay is how long /readyz answers 503 on shutdown before the
 	// listener closes, so a load balancer stops sending requests first.
 	ShutdownDelay string `koanf:"shutdownDelay"`
-	Admin         struct {
+	// MaxImportMB caps a candle file uploaded in server mode, in MiB.
+	MaxImportMB string `koanf:"maxImportMB"`
+	Admin       struct {
 		Listen string `koanf:"listen"`
 	} `koanf:"admin"`
 }
@@ -120,6 +122,7 @@ var keys = []key{
 	{name: "server.publicURL", def: "", flag: "public-url", doc: "The URL browsers use, such as behind a reverse proxy; the only `Host` answered and `Origin` allowed."},
 	{name: "server.trustedProxies", def: []string{}, doc: "The CIDRs of reverse proxies, comma-separated, such as `172.16.0.0/12`: a request from one is from the client its `X-Forwarded-For` names, so each client has its own sign-in limit."},
 	{name: "server.shutdownDelay", def: "0s", doc: "Up to `15s`: on SIGTERM, `/readyz` answers 503 this long before the listener closes, so a load balancer stops first."},
+	{name: "server.maxImportMB", def: "1024", doc: "Server mode: the largest candle file an admin may upload to import, in MiB; personal mode takes any size."},
 	{name: "server.admin.listen", def: "", doc: "A second address, such as `127.0.0.1:7318`, that then serves `/metrics` instead of the main listener."},
 	{name: "dataDir", def: "", flag: "data-dir", doc: "The data directory; by default `$XDG_DATA_HOME/wickframe`, `~/Library/Application Support/Wickframe` or `%LocalAppData%\\Wickframe`."},
 	{name: "database.driver", def: "sqlite", doc: "`sqlite` or `postgres`."},
@@ -407,6 +410,9 @@ func (c Config) validate(o Origins) error {
 		if _, err := netip.ParsePrefix(p); err != nil {
 			errs = append(errs, bad("notify.allowPrivateHosts", p, "want a CIDR, such as 192.168.1.20/32"))
 		}
+	}
+	if n, err := strconv.ParseInt(c.Server.MaxImportMB, 10, 32); err != nil || n <= 0 {
+		errs = append(errs, bad("server.maxImportMB", c.Server.MaxImportMB, "want a whole number of MiB, such as 1024"))
 	}
 	if d, err := time.ParseDuration(c.Server.ShutdownDelay); err != nil || d < 0 || d > MaxShutdownDelay {
 		errs = append(errs, bad("server.shutdownDelay", c.Server.ShutdownDelay, "want a duration from 0s to "+MaxShutdownDelay.String()+", such as 5s"))

@@ -17,6 +17,7 @@ shows each value and where it came from, but never a secret's value.
 | `server.publicURL` | `WICKFRAME_SERVER_PUBLIC_URL` | `--public-url` |  | The URL browsers use, such as behind a reverse proxy; the only `Host` answered and `Origin` allowed. |
 | `server.trustedProxies` | `WICKFRAME_SERVER_TRUSTED_PROXIES` |  |  | The CIDRs of reverse proxies, comma-separated, such as `172.16.0.0/12`: a request from one is from the client its `X-Forwarded-For` names, so each client has its own sign-in limit. |
 | `server.shutdownDelay` | `WICKFRAME_SERVER_SHUTDOWN_DELAY` |  | `0s` | Up to `15s`: on SIGTERM, `/readyz` answers 503 this long before the listener closes, so a load balancer stops first. |
+| `server.maxImportMB` | `WICKFRAME_SERVER_MAX_IMPORT_MB` |  | `1024` | Server mode: the largest candle file an admin may upload to import, in MiB; personal mode takes any size. |
 | `server.admin.listen` | `WICKFRAME_SERVER_ADMIN_LISTEN` |  |  | A second address, such as `127.0.0.1:7318`, that then serves `/metrics` instead of the main listener. |
 | `dataDir` | `WICKFRAME_DATA_DIR` | `--data-dir` |  | The data directory; by default `$XDG_DATA_HOME/wickframe`, `~/Library/Application Support/Wickframe` or `%LocalAppData%\Wickframe`. |
 | `database.driver` | `WICKFRAME_DATABASE_DRIVER` |  | `sqlite` | `sqlite` or `postgres`. |

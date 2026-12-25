@@ -246,3 +246,14 @@ func TestTrustedProxiesAreCIDRs(t *testing.T) {
 		t.Errorf("a bare address = %v, want a CIDR error", err)
 	}
 }
+
+func TestMaxImportMBIsAPositiveWholeNumber(t *testing.T) {
+	if c, _, err := config.Load("", nil, nil); err != nil || c.Server.MaxImportMB != "1024" {
+		t.Errorf("default = %q, %v, want 1024", c.Server.MaxImportMB, err)
+	}
+	for _, v := range []string{"0", "1.5", "1GiB"} {
+		if _, _, err := config.Load("", []string{"WICKFRAME_SERVER_MAX_IMPORT_MB=" + v}, nil); err == nil || !strings.Contains(err.Error(), "server.maxImportMB") {
+			t.Errorf("%s: %v, want refused", v, err)
+		}
+	}
+}
