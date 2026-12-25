@@ -1744,49 +1744,15 @@ export type ListAuditParams = {
   pageToken?: string;
 };
 
-/**
- * The file's layout.
- */
-export type CheckCandleImportBodyLayout = typeof CheckCandleImportBodyLayout[keyof typeof CheckCandleImportBodyLayout];
-
-
-export const CheckCandleImportBodyLayout = {
-  wickframe: 'wickframe',
-  binance: 'binance',
-  kraken: 'kraken',
-} as const;
-
-/**
- * The timeframe of the file's bars.
- */
-export type CheckCandleImportBodyTf = typeof CheckCandleImportBodyTf[keyof typeof CheckCandleImportBodyTf];
-
-
-export const CheckCandleImportBodyTf = {
-  '1m': '1m',
-  '3m': '3m',
-  '5m': '5m',
-  '15m': '15m',
-  '30m': '30m',
-  '1h': '1h',
-  '2h': '2h',
-  '4h': '4h',
-  '6h': '6h',
-  '12h': '12h',
-  '1D': '1D',
-  '1W': '1W',
-  '1M': '1M',
-} as const;
-
 export type CheckCandleImportBody = {
   /** A CSV, or a ZIP holding one. */
   file: string;
   /** The instrument key; one of the csv source is made if missing, such as csv:EURUSD. */
   instrument: Blob | File | string;
-  /** The file's layout. */
-  layout: CheckCandleImportBodyLayout;
-  /** The timeframe of the file's bars. */
-  tf: CheckCandleImportBodyTf;
+  /** The file's layout: wickframe, binance or kraken. */
+  layout: Blob | File | string;
+  /** The timeframe of the file's bars: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1D, 1W or 1M. */
+  tf: Blob | File | string;
 };
 
 export type GetCandlesParams = {
