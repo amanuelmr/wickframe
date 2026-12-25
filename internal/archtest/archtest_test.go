@@ -72,7 +72,7 @@ func check(pkg, imp string) string {
 // domainModule returns the domain module that pkg belongs to, or "".
 // Connectors live under marketdata but are adapters.
 func domainModule(pkg string) string {
-	if within(pkg, "internal/marketdata/connector") {
+	if within(pkg, "internal/marketdata/connector") || within(pkg, "internal/notify/channel") {
 		return ""
 	}
 	for _, m := range domainModules {
@@ -135,6 +135,8 @@ func TestCheck(t *testing.T) {
 		{"internal/store/sqlite", m + "internal/store/postgres", false},
 		{"internal/api/httpapi", m + "internal/store/sqlite", false},
 		{"internal/marketdata/connector/binance", "net/http", true},
+		{"internal/notify", "net/http", false},
+		{"internal/notify/channel", "net/http", true},
 		{"internal/marketdata/connector/binance", m + "internal/marketdata", true},
 		{"internal/app", m + "internal/store/sqlite", true},
 		{"internal/app", m + "internal/marketdata/connector/fake", true},
