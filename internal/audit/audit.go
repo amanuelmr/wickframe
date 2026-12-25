@@ -31,6 +31,7 @@ const (
 	ChannelCreate  Action = "channel_create"
 	ChannelUpdate  Action = "channel_update"
 	ChannelDelete  Action = "channel_delete"
+	CandleImport   Action = "candle_import"
 )
 
 // Outcome is whether it succeeded.
