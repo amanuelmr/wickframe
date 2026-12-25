@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Wickframe webhook event, version 1",
+  "description": "The body of a webhook delivery. Receivers branch on type, and must accept fields and types they do not know.",
+  "oneOf": [{ "$ref": "#/$defs/alertFired" }, { "$ref": "#/$defs/sourceEvent" }],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "description": "The delivery's webhook-id header: the same on every retry, so a receiver drops one it has seen."
+    },
+    "alertFired": {
+      "type": "object",
+      "required": ["type", "version", "id", "alert", "instrument", "timeframe", "price", "values", "barTime", "firedAt", "late", "message"],
+      "properties": {
+        "type": { "const": "alert.fired" },
+        "version": { "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "alert": {
+          "type": "object",
+          "required": ["id", "name"],
+          "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string" } }
+        },
+        "instrument": { "type": "string", "description": "The instrument key, such as binance:BTCUSDT." },
+        "timeframe": { "type": "string", "description": "Such as 1m, 4h or 1D." },
+        "price": { "type": ["number", "null"], "description": "The last price at the firing, or null when there is none." },
+        "values": { "type": "object", "additionalProperties": { "type": "number" }, "description": "The condition's operands at the firing." },
+        "barTime": { "type": "string", "format": "date-time", "description": "The open time of the bar it fired on." },
+        "firedAt": { "type": "string", "format": "date-time" },
+        "late": { "type": "boolean", "description": "It fired on a bar loaded after a reconnect." },
+        "message": { "type": "string", "description": "The alert's message, from its template." },
+        "url": { "type": "string", "format": "uri", "description": "The alert in Wickframe, when the server knows its address." }
+      }
+    },
+    "sourceEvent": {
+      "type": "object",
+      "required": ["type", "version", "id", "occurredAt", "source"],
+      "properties": {
+        "type": { "enum": ["source.down", "source.up"] },
+        "version": { "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "occurredAt": { "type": "string", "format": "date-time", "description": "When Wickframe saw the change; it samples every 15 seconds." },
+        "source": {
+          "type": "object",
+          "required": ["slug", "name", "connector", "state"],
+          "properties": {
+            "slug": { "type": "string", "description": "The part of an instrument key before the colon." },
+            "name": { "type": "string" },
+            "connector": { "type": "string", "description": "The connector type, such as binance." },
+            "state": { "enum": ["connected", "connecting", "error"], "description": "connecting with an error when its streams keep failing." },
+            "error": { "type": "string", "description": "Why it is down; absent for source.up." }
+          }
+        }
+      }
+    }
+  }
+}

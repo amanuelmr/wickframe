@@ -180,3 +180,38 @@ domain, resolvable URLs can be introduced in a new API major version.
   honoured.
 * Access logs include method, route template (not the raw path, to bound
   cardinality), status, duration, bytes, principal ID and request ID.
+
+## 10. Outbound events (webhooks)
+
+Wickframe posts events to webhook channels (FR-API-04). Every delivery goes
+through the alerts outbox: the same retries, attempts history, Standard Webhooks
+signature and SSRF-safe client ([07-alerts §3, §6, §7](07-alerts.md#3-transactional-outbox)),
+and it is listed in `GET /notification-deliveries` with its `type`.
+
+| Type | Sent to | When |
+|---|---|---|
+| `alert.fired` | the channels the alert names, of its owner | the alert fires |
+| `source.down` | every enabled webhook whose `events` setting names it | an enabled source fails, or its streams keep failing (`connecting` with an error) |
+| `source.up` | likewise | a source that was down is `connected` again |
+
+* **alert.fired is not a subscription.** An alert already names its channels,
+  so a webhook among them gets the event; a second, event-level subscription
+  would deliver it twice or need deduplication between the two.
+* **Source events are the install's.** A webhook subscribes with its `events`
+  setting, such as `source.down,source.up`. Only an admin may set or change it
+  (403 otherwise), as sources are shared; personal mode's owner is an admin. A
+  member's existing subscription keeps working, since source state is not
+  secret.
+* Source states are sampled every 15 seconds, so a stream that reconnects in
+  between sends nothing; a source failing at startup sends `source.down`. A
+  source disabled or deleted while down sends nothing more.
+* Other events were left out: gap detection and backfill are already in the
+  source status and the chart, and the audit log is read through `GET /audit`.
+  New types are additive (§8).
+
+The body is JSON with `type`, `version` (1) and `id` (the `webhook-id`, the same
+on every retry); its schema is
+[`docs/public/schemas/webhook-event-v1.json`](/schemas/webhook-event-v1.json). A source event also
+has `occurredAt` and `source` (`slug`, `name`, `connector`, `state`, and `error`
+when down). A change to a type's fields that is not additive bumps its
+`version`.
