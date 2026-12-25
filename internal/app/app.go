@@ -216,7 +216,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "indicators", Run: indicators.Run},
 		{Name: "alerts", Run: engine.Run},
 		{Name: "notifications", Run: dispatcher.Run},
-		{Name: "source events", Run: (&sourceWatch{sources: service, events: channels, log: log, down: map[string]bool{}}).Run},
+		{Name: "source events", Run: (&sourceWatch{sources: service, events: channels, clk: clk, log: log, down: map[string]bool{}, upSince: map[string]time.Time{}}).Run},
 		{Name: "catalogue", Run: func(ctx context.Context) error {
 			return refreshCatalogues(ctx, store, sources, log)
 		}},

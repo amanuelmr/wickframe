@@ -192,7 +192,7 @@ and it is listed in `GET /notification-deliveries` with its `type`.
 |---|---|---|
 | `alert.fired` | the channels the alert names, of its owner | the alert fires |
 | `source.down` | every enabled webhook whose `events` setting names it | an enabled source fails, or its streams keep failing (`connecting` with an error) |
-| `source.up` | likewise | a source that was down is `connected` again |
+| `source.up` | likewise | a source that was down has stayed `connected` for a minute |
 
 * **alert.fired is not a subscription.** An alert already names its channels,
   so a webhook among them gets the event; a second, event-level subscription
@@ -204,7 +204,9 @@ and it is listed in `GET /notification-deliveries` with its `type`.
   secret.
 * Source states are sampled every 15 seconds, so a stream that reconnects in
   between sends nothing; a source failing at startup sends `source.down`. A
-  source disabled or deleted while down sends nothing more.
+  source disabled or deleted while down sends nothing more. An outage sends one
+  `source.down`, and `source.up` waits for a minute connected without a break,
+  so a flapping source sends one pair per outage, not one per sample.
 * Other events were left out: gap detection and backfill are already in the
   source status and the chart, and the audit log is read through `GET /audit`.
   New types are additive (§8).

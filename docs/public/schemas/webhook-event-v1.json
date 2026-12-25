@@ -38,7 +38,7 @@
         "type": { "enum": ["source.down", "source.up"] },
         "version": { "const": 1 },
         "id": { "$ref": "#/$defs/id" },
-        "occurredAt": { "type": "string", "format": "date-time", "description": "When Wickframe saw the change; it samples every 15 seconds." },
+        "occurredAt": { "type": "string", "format": "date-time", "description": "When Wickframe saw the change; it samples every 15 seconds, and sends source.up after a minute connected." },
         "source": {
           "type": "object",
           "required": ["slug", "name", "connector", "state"],
