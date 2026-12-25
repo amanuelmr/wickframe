@@ -1084,8 +1084,9 @@ export const DeliveryStatus = {
 } as const;
 
 export interface Delivery {
-  alert: string;
-  alertName: string;
+  /** Absent for the app's own events. */
+  alert?: string;
+  alertName?: string;
   attempts: number;
   channel: string;
   /** Absent when the channel was deleted. */
@@ -1100,6 +1101,8 @@ export interface Delivery {
   /** When a pending delivery is tried next. */
   nextAt?: string;
   status: DeliveryStatus;
+  /** alert.fired, or the app's own event: source.down or source.up. */
+  type: string;
   updatedAt: string;
 }
 
