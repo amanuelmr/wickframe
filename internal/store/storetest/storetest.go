@@ -110,6 +110,26 @@ func TestCandles(t *testing.T, newRepo func(t *testing.T) marketdata.CandleRepos
 		check(t, read(t, repo, all), []marketdata.Candle{again})
 	})
 
+	t.Run("a source never replaces an imported candle and an import replaces any", func(t *testing.T) {
+		repo := newRepo(t)
+		corrected := bar(0)
+		corrected.Rev = 5
+		imported := bar(1)
+		imported.C, imported.Imported = 77, true
+		upsert(t, repo, corrected, imported)
+		fromSource := bar(1)
+		fromSource.C, fromSource.Rev = 88, 9
+		upsert(t, repo, fromSource)
+		check(t, read(t, repo, all), []marketdata.Candle{corrected, imported})
+
+		over := bar(0)
+		over.C, over.Imported = 66, true
+		reimport := imported
+		reimport.C = 55
+		upsert(t, repo, over, reimport)
+		check(t, read(t, repo, all), []marketdata.Candle{over, reimport})
+	})
+
 	t.Run("reports the newest open time of a series", func(t *testing.T) {
 		repo := newRepo(t)
 		last := func() int64 {

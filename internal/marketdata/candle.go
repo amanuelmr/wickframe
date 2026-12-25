@@ -36,6 +36,9 @@ type Candle struct {
 	N            *int32   // trade count, if the source provides it
 	Rev          int16
 	Derived      bool
+	// Imported is a candle from a user's file, which a source's never
+	// replaces; an import replaces any candle.
+	Imported bool
 }
 
 // CandleRange selects the newest Limit candles of one instrument and timeframe

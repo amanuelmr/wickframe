@@ -83,6 +83,7 @@ type Candle struct {
 	N            sql.NullInt64
 	Rev          int64
 	Derived      int64
+	Imported     int64
 }
 
 type CandleCoverage struct {

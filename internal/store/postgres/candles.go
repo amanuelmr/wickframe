@@ -34,6 +34,7 @@ func (s *Store) UpsertCandles(ctx context.Context, candles []marketdata.Candle) 
 				N:            c.N,
 				Rev:          c.Rev,
 				Derived:      c.Derived,
+				Imported:     c.Imported,
 			})
 			if err != nil {
 				return fmt.Errorf("upsert candle %d/%d/%d: %w", c.InstrumentID, c.TF, c.T, err)
@@ -74,6 +75,7 @@ func (s *Store) Candles(ctx context.Context, r marketdata.CandleRange) ([]market
 			N:            row.N,
 			Rev:          row.Rev,
 			Derived:      row.Derived,
+			Imported:     row.Imported,
 		}
 	}
 	slices.Reverse(out) // read newest first, so the limit keeps the newest
