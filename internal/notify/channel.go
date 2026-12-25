@@ -58,7 +58,8 @@ func SecretsBinding(channel id.ID) secret.Binding {
 type DeliveryView struct {
 	ID          id.ID
 	Event       id.ID
-	Alert       id.ID
+	Type        string // alert.fired, or the type of the app's own event
+	Alert       id.ID  // zero for the app's own event
 	AlertName   string
 	Channel     id.ID
 	ChannelName string // "" for a channel since deleted
@@ -94,6 +95,10 @@ type Repository interface {
 	// RetryDelivery makes an owner's failed delivery due at now, or returns
 	// ErrNotFound.
 	RetryDelivery(ctx context.Context, owner, delivery id.ID, now int64) error
+	// EnabledChannels returns the enabled channels of a kind, of every owner.
+	EnabledChannels(ctx context.Context, kind Kind) ([]Channel, error)
+	// AddSystemEvent stores one of the app's own events with its deliveries.
+	AddSystemEvent(ctx context.Context, ev Event, deliveries []Delivery) error
 }
 
 // ChannelInput is a channel to create, or the changes to one.

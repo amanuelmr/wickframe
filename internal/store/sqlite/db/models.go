@@ -189,6 +189,7 @@ type NotificationChannel struct {
 type NotificationOutbox struct {
 	ID             []byte
 	EventID        []byte
+	SystemEventID  []byte
 	ChannelID      []byte
 	IdempotencyKey string
 	Status         string
@@ -216,6 +217,13 @@ type Session struct {
 type SourceSlug struct {
 	Slug      string
 	Connector string
+}
+
+type SystemEvent struct {
+	ID        []byte
+	Type      string
+	Data      string
+	CreatedAt int64
 }
 
 type User struct {
