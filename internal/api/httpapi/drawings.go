@@ -30,8 +30,8 @@ type drawingStyle struct {
 
 type drawing struct {
 	ID        string       `json:"id" format:"uuid"`
-	Tool      string       `json:"tool" enum:"trend_line,ray,horizontal_line,vertical_line,rectangle,fib_retracement,text"`
-	Anchors   []anchor     `json:"anchors" minItems:"1" maxItems:"2" doc:"Two for a trend line, ray, rectangle or retracement; one otherwise."`
+	Tool      string       `json:"tool" enum:"trend_line,ray,horizontal_line,vertical_line,rectangle,fib_retracement,text,parallel_channel,fib_extension,position,price_range,date_range"`
+	Anchors   []anchor     `json:"anchors" minItems:"1" maxItems:"3" doc:"Three for a parallel channel, Fibonacci extension or position (entry, target, stop); one for a horizontal or vertical line or text; two otherwise."`
 	Style     drawingStyle `json:"style"`
 	Text      string       `json:"text,omitempty" maxLength:"500" doc:"A text label's text, shown as plain text."`
 	V         int32        `json:"v" doc:"Version of the anchors and style schema."`

@@ -40,10 +40,22 @@ const (
 	Rectangle      Tool = "rectangle"
 	FibRetracement Tool = "fib_retracement"
 	Text           Tool = "text"
+	// ParallelChannel is a line through the first two anchors and its parallel
+	// through the third.
+	ParallelChannel Tool = "parallel_channel"
+	// FibExtension projects the move from the first anchor to the second from
+	// the third.
+	FibExtension Tool = "fib_extension"
+	// Position is a trade: entry, target and stop. It is long when the target
+	// is above the entry.
+	Position   Tool = "position"
+	PriceRange Tool = "price_range"
+	DateRange  Tool = "date_range"
 )
 
 var anchorCounts = map[Tool]int{
 	TrendLine: 2, Ray: 2, HorizontalLine: 1, VerticalLine: 1, Rectangle: 2, FibRetracement: 2, Text: 1,
+	ParallelChannel: 3, FibExtension: 3, Position: 3, PriceRange: 2, DateRange: 2,
 }
 
 // Limits from the API contract.
@@ -67,7 +79,8 @@ type Anchor struct {
 	P float64 `json:"p"`
 }
 
-// Style is how a drawing is drawn. Levels are a Fibonacci retracement's.
+// Style is how a drawing is drawn. Levels are a Fibonacci retracement's or
+// extension's.
 type Style struct {
 	Color  string    `json:"color"`
 	Width  int       `json:"width"`

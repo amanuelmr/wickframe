@@ -495,12 +495,17 @@ export const ArchivedDrawingTool = {
   rectangle: 'rectangle',
   fib_retracement: 'fib_retracement',
   text: 'text',
+  parallel_channel: 'parallel_channel',
+  fib_extension: 'fib_extension',
+  position: 'position',
+  price_range: 'price_range',
+  date_range: 'date_range',
 } as const;
 
 export interface ArchivedDrawing {
   /**
      * @minItems 1
-     * @maxItems 2
+     * @maxItems 3
      */
   anchors: Anchor[];
   hidden: boolean;
@@ -678,13 +683,18 @@ export const DrawingTool = {
   rectangle: 'rectangle',
   fib_retracement: 'fib_retracement',
   text: 'text',
+  parallel_channel: 'parallel_channel',
+  fib_extension: 'fib_extension',
+  position: 'position',
+  price_range: 'price_range',
+  date_range: 'date_range',
 } as const;
 
 export interface Drawing {
   /**
-     * Two for a trend line, ray, rectangle or retracement; one otherwise.
+     * Three for a parallel channel, Fibonacci extension or position (entry, target, stop); one for a horizontal or vertical line or text; two otherwise.
      * @minItems 1
-     * @maxItems 2
+     * @maxItems 3
      */
   anchors: Anchor[];
   hidden: boolean;

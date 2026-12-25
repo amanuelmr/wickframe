@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -148,6 +149,29 @@ func TestDrawingsRejectAnInvalidDrawing(t *testing.T) {
 	unknown := `{"layout":"019b3a00-0000-7000-8000-0000000000ff","instrument":"binance:BTCUSDT","upserts":[` + trendLine(0) + `]}`
 	if code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", unknown); code != http.StatusNotFound {
 		t.Errorf("unknown layout = %d, want 404", code)
+	}
+}
+
+func TestDrawingsTakeEachToolWithItsAnchors(t *testing.T) {
+	store := newStore(t)
+	h := handler(store, store, nil)
+	lay := firstLayout(t, h)
+	anchor := `{"t":1767225600000,"p":100}`
+	made := 0
+	for tool, n := range map[string]int{"parallel_channel": 3, "fib_extension": 3, "position": 3, "price_range": 2, "date_range": 2} {
+		for _, k := range []int{n, n - 1} {
+			upsert := strings.Replace(trendLine(0), `"trend_line"`, `"`+tool+`"`, 1)
+			made++
+			upsert = strings.Replace(upsert, lineID, fmt.Sprintf("019b4a6e-0000-7000-8000-%012d", made), 1)
+			upsert = strings.Replace(upsert, `[{"t":1767225600000,"p":100},{"t":1767229200000,"p":105.5}]`, "["+strings.Repeat(anchor+",", k-1)+anchor+"]", 1)
+			want := http.StatusOK
+			if k != n {
+				want = http.StatusUnprocessableEntity
+			}
+			if code, _ := send(t, h, http.MethodPost, "/api/v1/drawings:batchUpdate", `{"layout":"`+lay+`","instrument":"binance:BTCUSDT","upserts":[`+upsert+`]}`); code != want {
+				t.Errorf("%s with %d anchors = %d, want %d", tool, k, code, want)
+			}
+		}
 	}
 }
 
