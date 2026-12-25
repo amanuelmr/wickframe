@@ -128,11 +128,13 @@ Firing writes, in one transaction:
    channel, key `event_id:app`, for the notification in the app itself, which
    the dispatcher marks delivered.
 
-The **dispatcher** polls every second for due outbox rows and claims up to 100
+The **dispatcher** has 8 send slots. It polls every second for due outbox rows
+and claims as many as it has free slots, at once again while every slot fills
 (PostgreSQL: `SELECT … FOR UPDATE SKIP LOCKED`; SQLite: one `UPDATE …
 RETURNING` in the single writer). Claiming counts the attempt and leases the row
 for 2 min, longer than an attempt's 15 s timeout, so a row is claimed again only
-if its dispatcher died. Up to 8 deliveries are sent at once. Each attempt is
+if its dispatcher died. A slow receiver holds one slot for at most its timeout
+and never delays the next claim. Each attempt is
 stored in `notification_attempts` (result, HTTP status, duration and a truncated
 error) with the row's new status, in one transaction. This decouples alert
 evaluation from slow or failing external services.

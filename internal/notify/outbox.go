@@ -96,11 +96,10 @@ type Metrics interface {
 // Dispatcher tuning.
 const (
 	pollEvery = time.Second
-	batch     = 100
 	// lease outlasts an attempt's 15 s timeout, so a claimed delivery is tried
 	// again only after its dispatcher died.
 	lease   = 2 * time.Minute
-	workers = 8 // deliveries sent at once, so one slow receiver holds back few
+	workers = 8 // deliveries sent at once
 	// maxAttempts is the attempt after which a delivery fails for good.
 	maxAttempts   = 9
 	maxRetryAfter = 6 * time.Hour
@@ -125,6 +124,8 @@ type Dispatcher struct {
 	metrics   Metrics
 	clock     clock.Clock
 	log       *slog.Logger
+	slots     chan struct{} // one per delivery being sent
+	sending   sync.WaitGroup
 }
 
 // NewDispatcher returns a Dispatcher.
@@ -133,16 +134,28 @@ func NewDispatcher(outbox Outbox, messages Messages, configs Configs, notifiers 
 	for _, n := range notifiers {
 		byKind[n.Kind()] = n
 	}
-	return &Dispatcher{outbox: outbox, messages: messages, configs: configs, notifiers: byKind, metrics: metrics, clock: clk, log: log}
+	return &Dispatcher{outbox: outbox, messages: messages, configs: configs, notifiers: byKind, metrics: metrics, clock: clk, log: log, slots: make(chan struct{}, workers)}
 }
 
-// Run dispatches until ctx is done.
+// Run dispatches until ctx is done, then waits for the sends under way.
 func (d *Dispatcher) Run(ctx context.Context) error {
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
+	defer d.sending.Wait()
 	for {
-		if err := d.Dispatch(ctx); err != nil && ctx.Err() == nil {
+		full, err := d.dispatch(ctx)
+		if err != nil && ctx.Err() == nil {
 			d.log.WarnContext(ctx, "dispatch notifications", logx.KeyErr, err)
+		}
+		if full {
+			// More may be due: claim again as soon as a send ends.
+			select {
+			case <-ctx.Done():
+				return nil
+			case d.slots <- struct{}{}:
+				<-d.slots
+			}
+			continue
 		}
 		select {
 		case <-ctx.Done():
@@ -152,42 +165,31 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 	}
 }
 
-// Dispatch sends what is due now.
-func (d *Dispatcher) Dispatch(ctx context.Context) error {
-	now := d.clock.Now()
-	due, err := d.outbox.Claim(ctx, now.UnixMilli(), now.Add(lease).UnixMilli(), batch)
-	if err != nil {
-		return fmt.Errorf("claim deliveries: %w", err)
+// dispatch claims as many due deliveries as there are free slots and starts
+// sending them, so a slow receiver holds one slot and never the next claim. It
+// reports whether every slot is taken.
+func (d *Dispatcher) dispatch(ctx context.Context) (bool, error) {
+	free := cap(d.slots) - len(d.slots)
+	if free == 0 {
+		return true, nil
 	}
-	var (
-		wg    sync.WaitGroup
-		mu    sync.Mutex
-		first error
-	)
-	sem := make(chan struct{}, workers)
+	now := d.clock.Now()
+	due, err := d.outbox.Claim(ctx, now.UnixMilli(), now.Add(lease).UnixMilli(), free)
+	if err != nil {
+		return false, fmt.Errorf("claim deliveries: %w", err)
+	}
 	for _, del := range due {
-		sem <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-sem }()
-			if err := d.outbox.Finish(ctx, d.attempt(ctx, del)); err != nil {
-				mu.Lock()
-				first = cmpErr(first, fmt.Errorf("finish delivery %s: %w", del.ID, err))
-				mu.Unlock()
+		d.slots <- struct{}{}
+		d.sending.Go(func() {
+			defer func() { <-d.slots }()
+			if err := d.outbox.Finish(ctx, d.attempt(ctx, del)); err != nil && ctx.Err() == nil {
+				d.log.WarnContext(ctx, "finish a notification delivery", "delivery", del.ID, logx.KeyErr, err)
 			}
 		})
 	}
-	wg.Wait()
-	return first
+	return len(due) == free, nil
 }
 
-func cmpErr(a, b error) error {
-	if a != nil {
-		return a
-	}
-	return b
-}
-
-// attempt sends one delivery and says what it leaves.
 func (d *Dispatcher) attempt(ctx context.Context, del Delivery) Finish {
 	start := d.clock.Now()
 	f := Finish{Attempt: Attempt{ID: id.New(start), Delivery: del.ID, At: start.UnixMilli()}, Channel: del.Channel}

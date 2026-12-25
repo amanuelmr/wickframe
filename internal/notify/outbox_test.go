@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
@@ -116,9 +117,10 @@ func run(t *testing.T, d *Dispatcher, clk *clock.Fake, at ...time.Duration) {
 	t.Helper()
 	for _, a := range at {
 		clk.Advance(t0.Add(a).Sub(clk.Now()))
-		if err := d.Dispatch(t.Context()); err != nil {
+		if _, err := d.dispatch(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		d.sending.Wait()
 	}
 }
 
@@ -197,4 +199,58 @@ func TestTheAppsOwnDeliveryAndADeletedChannelsAreFinishedAtOnce(t *testing.T) {
 		t.Errorf("app %s, deleted channel %s, %d sends; want delivered, failed and none sent",
 			out.rows[app.ID].status, out.rows[deleted.ID].status, len(n.keys))
 	}
+}
+
+// hanging holds the send of one key until release is closed.
+type hanging struct {
+	scripted
+	key     string
+	release chan struct{}
+}
+
+func (h *hanging) Send(ctx context.Context, cfg Config, m Message) SendResult {
+	if cfg.Key == h.key {
+		<-h.release
+	}
+	return h.scripted.Send(ctx, cfg, m)
+}
+
+func TestAHangingReceiverHoldsBackNeitherItsBatchNorTheNextClaim(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		del := func(key string) Delivery {
+			return Delivery{ID: id.New(t0), Event: id.New(t0), Channel: id.New(t0), Key: key}
+		}
+		slow, fast, later := del("slow"), del("fast"), del("later")
+		out := outbox(slow, fast)
+		n := &hanging{scripted: scripted{results: []SendResult{{Status: 200}}}, key: "slow", release: make(chan struct{})}
+		d := newDispatcher(out, n, clock.NewFake(t0))
+		status := func(d Delivery) Status {
+			out.mu.Lock()
+			defer out.mu.Unlock()
+			return out.rows[d.ID].status
+		}
+
+		if _, err := d.dispatch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if status(fast) != Delivered || status(slow) != Pending {
+			t.Fatalf("while one send hangs: fast %s, slow %s; want fast delivered", status(fast), status(slow))
+		}
+		out.mu.Lock()
+		out.rows[later.ID] = &row{d: later, status: Pending, next: t0.UnixMilli()}
+		out.mu.Unlock()
+		if _, err := d.dispatch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if status(later) != Delivered {
+			t.Fatalf("a delivery due while one send hangs is %s, want delivered", status(later))
+		}
+		close(n.release)
+		d.sending.Wait()
+		if status(slow) != Delivered {
+			t.Errorf("the slow delivery is %s once released, want delivered", status(slow))
+		}
+	})
 }
