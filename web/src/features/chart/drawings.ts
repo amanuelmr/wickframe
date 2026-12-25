@@ -4,6 +4,7 @@ import type { Drawing, Tool, View } from '../../chart/drawings/drawing';
 import { type Change, DrawingLayer, type Steps } from '../../chart/drawings/layer';
 import { drawLayer } from '../../chart/drawings/render';
 import type { CandleChart } from '../../chart/engine/candle-chart';
+import { barsBetween } from '../../chart/model/bars';
 
 /** What the toolbar shows. */
 export interface DrawingState {
@@ -41,6 +42,7 @@ export function attachDrawings(
       return measurer.measureText(text).width;
     },
     formatPrice: opts.formatPrice,
+    barsBetween: (from, to) => barsBetween(chart.bars(), from, to, opts.steps().barMs),
   };
   let shown = '';
   const redraw = () => {

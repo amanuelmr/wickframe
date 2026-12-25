@@ -4,13 +4,18 @@ import {
   type Anchor,
   anchorCount,
   type Drawing,
+  fibExtensionLevels,
   fibLevels,
   type Hit,
   hitTest,
+  placed,
   type Style,
   type Tool,
   type View,
 } from './drawing';
+
+/** How many anchors a tool is placed with, where fewer than it keeps. */
+const placedWith: Partial<Record<Tool, number>> = { position: 2 };
 
 /** A drawing made, changed or deleted, to be saved. */
 export type Change = { kind: 'put'; drawing: Drawing } | { kind: 'delete'; id: string };
@@ -82,7 +87,8 @@ export class DrawingLayer {
       if (!at) return true;
       const { tool, anchors } = this.placing;
       anchors.push(at);
-      if (anchors.length === anchorCount[tool]) this.create(tool, anchors);
+      if (anchors.length === (placedWith[tool] ?? anchorCount[tool]))
+        this.create(tool, placed(tool, anchors));
       this.redraw();
       return true;
     }
@@ -187,8 +193,13 @@ export class DrawingLayer {
   }
 
   private create(tool: Tool, anchors: Anchor[]): void {
-    const style: Style =
-      tool === 'fib_retracement' ? { ...this.style, levels: [...fibLevels] } : { ...this.style };
+    const levels =
+      tool === 'fib_retracement'
+        ? fibLevels
+        : tool === 'fib_extension'
+          ? fibExtensionLevels
+          : undefined;
+    const style: Style = levels ? { ...this.style, levels: [...levels] } : { ...this.style };
     const d: Drawing = {
       id: this.newId(),
       tool,

@@ -6,6 +6,7 @@ import {
   handles,
   labelHeight,
   labelPad,
+  placed,
   type Shape,
   shapes,
   type View,
@@ -19,6 +20,8 @@ export interface Palette {
   warning: string;
   background: string;
   font: string;
+  up: string;
+  down: string;
 }
 
 export const handleRadius = 5;
@@ -44,7 +47,10 @@ export function drawLayer(
   }
   const p = layer.placing;
   if (p && p.anchors.length > 0) {
-    const anchors = [...p.anchors, p.next ?? (p.anchors.at(-1) as Drawing['anchors'][number])];
+    const anchors = placed(p.tool, [
+      ...p.anchors,
+      p.next ?? (p.anchors.at(-1) as Drawing['anchors'][number]),
+    ]);
     drawOne(
       ctx,
       view,
@@ -68,7 +74,12 @@ function drawOne(
   ctx.fillStyle = colour;
   ctx.lineWidth = d.style.width;
   ctx.setLineDash(d.style.dash ? [6, 4] : []);
-  for (const s of shapes(view, d)) drawShape(ctx, s);
+  for (const s of shapes(view, d)) {
+    const c = s.kind !== 'line' && s.tone ? palette[s.tone] : colour;
+    ctx.strokeStyle = c;
+    ctx.fillStyle = c;
+    drawShape(ctx, s);
+  }
   if (!selected) return;
   ctx.setLineDash([]);
   ctx.lineWidth = 1.5;
