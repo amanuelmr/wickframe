@@ -44,6 +44,21 @@ const alert = {
   },
 };
 
+const delivery = {
+  id: 'd1',
+  alert: 'a1',
+  alertName: 'RSI over 70',
+  event: 'e1',
+  channel: 'c1',
+  channelName: 'Phone',
+  kind: 'ntfy',
+  status: 'failed',
+  attempts: 1,
+  lastError: 'the receiver answered 404',
+  createdAt: '1970-01-01T00:03:00Z',
+  updatedAt: '1970-01-01T00:03:01Z',
+};
+
 beforeEach(() => {
   requests = [];
   vi.stubGlobal(
@@ -52,6 +67,18 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body && JSON.parse(String(init.body)) });
       if (url.startsWith('/api/v1/indicators')) return json({ indicators: [rsi] });
+      if (url.startsWith('/api/v1/notification-channels'))
+        return json({ items: [{ id: 'c1', name: 'Phone', kind: 'ntfy', secrets: [] }] });
+      if (url.startsWith('/api/v1/notification-deliveries/d1:retry'))
+        return new Response(null, { status: 204 });
+      if (url.startsWith('/api/v1/notification-deliveries/d1'))
+        return json({
+          ...delivery,
+          history: [
+            { at: '1970-01-01T00:03:01Z', durationMs: 12, result: 'failed', httpStatus: 404 },
+          ],
+        });
+      if (url.startsWith('/api/v1/notification-deliveries')) return json({ items: [delivery] });
       if (url.includes('/events'))
         return json({
           items: [
@@ -149,4 +176,38 @@ test('the list reads each condition, pauses an alert and shows its late firings'
   const row = (await screen.findByText('1970-01-01 00:02 UTC')).closest('tr') as HTMLElement;
   expect(within(row).getByText('71.5')).toBeTruthy();
   expect(within(row).getByText('Late')).toBeTruthy();
+});
+
+test('an alert names the channels it also notifies, with its message', async () => {
+  const onDone = vi.fn();
+  wrap(<AlertForm symbol="fake:DEMO" tf="1m" indicators={[]} onDone={onDone} />);
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Phone/ }));
+  fireEvent.change(screen.getByLabelText(/^Message/), { target: { value: '{{.Alert.Name}}' } });
+  fireEvent.change(screen.getByLabelText('Value'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(requests.find((r) => r.method === 'POST')?.body).toMatchObject({
+    channels: ['c1'],
+    message: '{{.Alert.Name}}',
+  });
+});
+
+test("an alert's history lists its failed delivery, with its attempts, to retry", async () => {
+  wrap(<AlertsScreen />);
+  fireEvent.click(await screen.findByRole('button', { name: 'History of RSI over 70' }));
+  const row = (await screen.findByText('the receiver answered 404')).closest('tr') as HTMLElement;
+  expect(within(row).getByText('Failed')).toBeTruthy();
+  fireEvent.click(within(row).getByRole('button', { name: 'Attempts to Phone' }));
+  expect(await screen.findByText(/failed for good, HTTP 404/)).toBeTruthy();
+  fireEvent.click(within(row).getByRole('button', { name: 'Retry to Phone' }));
+  await waitFor(() =>
+    expect(
+      requests.some(
+        (r) => r.method === 'POST' && r.url === '/api/v1/notification-deliveries/d1:retry',
+      ),
+    ).toBe(true),
+  );
+  expect(requests.some((r) => r.url.startsWith('/api/v1/notification-deliveries?alert=a1'))).toBe(
+    true,
+  );
 });

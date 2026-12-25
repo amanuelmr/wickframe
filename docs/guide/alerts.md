@@ -44,7 +44,10 @@ and never loses one that was stored.
 ## Notifications
 
 Firings show in each alert's history. To be told elsewhere, add a channel on
-the **Channels** tab of the alerts page, then pick it on the alert:
+the **Notifications** page (linked from the header), where **Send test** tries
+it at once, then tick it under **Also notify** when you make the alert. Each
+alert's history lists its notifications, with every attempt and **Retry** for
+one that failed:
 
 | Channel | What it needs |
 |---|---|

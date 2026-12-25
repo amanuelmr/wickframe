@@ -5,6 +5,7 @@ import type {
   AlertConditionOp,
   AlertOperand,
   AlertSettingsPolicy,
+  ChannelKindKind,
   Descriptor,
 } from '../../api/generated/wickframe';
 import { indicatorLabel } from '../indicators/spec';
@@ -52,3 +53,11 @@ export function conditionLabel(c: AlertCondition, catalogue: Descriptor[] = []):
       return `${a} ${op} ${c.b && operandLabel(c.b, catalogue)}`;
   }
 }
+
+export const kindLabels: Record<ChannelKindKind, string> = {
+  webhook: 'Webhook',
+  email: 'Email',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  ntfy: 'ntfy',
+};
