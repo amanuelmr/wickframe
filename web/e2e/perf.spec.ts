@@ -30,6 +30,60 @@ async function addIndicators(page: Page, ids: string[]) {
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 }
 
+/**
+ * Adds one drawing of each of eight tools to the layout shown, each from the oldest of the
+ * bars the chart loads to the newest, so all are on screen wherever it is panned.
+ */
+async function addDrawings(page: Page, loaded: number) {
+  const layout = new URL(page.url()).pathname.split('/').at(-1);
+  type Bar = { t: number; h: number; l: number };
+  const barsTo = async (to?: number): Promise<Bar[]> =>
+    (
+      await (
+        await page.request.get('/api/v1/candles', {
+          params: { instrument: 'fake:DEMO', tf: '1m', limit: 100, ...(to && { to }) },
+        })
+      ).json()
+    ).bars;
+  const newest = await barsTo();
+  const last = newest.at(-1) as Bar;
+  const oldest = await barsTo(last.t - (loaded - 100) * 60_000);
+  const at = (bars: Bar[], i: number, high: boolean) => {
+    const b = bars[i] as Bar;
+    return { t: b.t, p: high ? b.h : b.l };
+  };
+  const old = (i: number, high = false) => at(oldest, i, high);
+  const now = (i: number, high = false) => at(newest, i, high);
+  const tools: [string, { t: number; p: number }[]][] = [
+    ['trend_line', [old(0), now(99, true)]],
+    ['rectangle', [old(10, true), now(90)]],
+    ['fib_retracement', [old(20), now(80, true)]],
+    ['parallel_channel', [old(30), now(70, true), now(70)]],
+    ['fib_extension', [old(40), now(60, true), now(50)]],
+    ['position', [old(50), now(40, true), { ...now(40), p: 2 * old(50).p - now(40, true).p }]],
+    ['price_range', [old(60), now(30, true)]],
+    ['date_range', [old(70, true), now(20)]],
+  ];
+  const res = await page.request.post('/api/v1/drawings:batchUpdate', {
+    data: {
+      layout,
+      instrument: 'fake:DEMO',
+      upserts: tools.map(([tool, anchors], z) => ({
+        id: crypto.randomUUID(),
+        tool,
+        anchors,
+        style: { color: 'ink', width: 2, dash: false },
+        v: 1,
+        z,
+        locked: false,
+        hidden: false,
+        version: 0,
+      })),
+    },
+  });
+  expect(res.status()).toBe(200);
+}
+
 test.describe('NFR-PERF-01', () => {
   test.use({ bars: 5000 });
   const runs = 10;
@@ -62,9 +116,12 @@ test.describe('NFR-PERF-02', () => {
   const loadedBars = 19_999;
 
   for (const rate of throttles) {
-    test(`pan and zoom with 20,000 bars and 5 indicators, CPU ${rate}x`, async ({ page }) => {
+    test(`pan and zoom with 20,000 bars, 5 indicators and 8 drawings, CPU ${rate}x`, async ({
+      page,
+    }) => {
       test.setTimeout(180_000);
       await addIndicators(page, ['sma', 'ema', 'bbands', 'rsi', 'macd']);
+      await addDrawings(page, loadedBars);
       const p = await openPage(page, rate);
       let loaded = 0;
       let inFlight = 0;
