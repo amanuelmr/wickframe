@@ -8,7 +8,8 @@ export interface OlderPage {
 
 const retryPause = 5_000;
 
-export type ScrollBackState = 'idle' | 'loading' | 'capped';
+/** start: the view is at the oldest bar, and the server has none older. */
+export type ScrollBackState = 'idle' | 'loading' | 'capped' | 'start';
 
 export interface ScrollBackOptions<P extends OlderPage> {
   /** Loads at most limit bars up to to, inclusive. */
@@ -63,7 +64,11 @@ export class ScrollBack<P extends OlderPage> {
 
   /** Loads the next older page if the view is near the oldest bar; call it when the view changes. */
   check(): void {
-    if (this.paused || this.loading || this.complete || this.next === undefined) return;
+    if (this.paused || this.loading) return;
+    if (this.complete || this.next === undefined) {
+      this.opts.onState(this.opts.nearStart() ? 'start' : 'idle');
+      return;
+    }
     if (Date.now() < this.retryAt) return;
     const room = this.opts.maxBars - this.opts.count();
     if (room <= 0) {

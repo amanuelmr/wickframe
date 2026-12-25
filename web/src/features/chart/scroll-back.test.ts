@@ -54,9 +54,12 @@ describe('ScrollBack', () => {
 
     expect(r.asked.map((a) => a.to)).toEqual([989, 984, 500]);
     expect(r.shown.map((b) => b.t)).toEqual([...bars(491, 500), ...bars(985, 999)].map((b) => b.t));
-    // Complete: nothing more is asked for, and nothing is shown.
+    // Complete: nothing more is asked for, and the start of history is shown while near it.
     scroll.check();
     expect(r.asked).toHaveLength(3);
+    expect(r.states.at(-1)).toBe('start');
+    r.near = false;
+    scroll.check();
     expect(r.states.at(-1)).toBe('idle');
   });
 

@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Bar, IndicatorLines, IndicatorPoint } from '../../chart/engine/candle-chart';
 import { LiveChart } from './LiveChart';
@@ -23,6 +24,10 @@ const chart = vi.hoisted(() => ({
 
 // The chart engine draws on a canvas, which jsdom lacks, so this one keeps what it
 // would draw with the same merges.
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>,
+}));
+
 vi.mock('../../chart/engine/candle-chart', async () => {
   const { prependOlder, replaceFrom } = await import('../../chart/model/bars');
   return {
@@ -427,6 +432,10 @@ describe('a reload', () => {
       time(3001) - 1,
       time(1001) - 1,
     ]);
+    // At the oldest bar the source has, the chart offers an import for older ones.
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'No more history from this source · import a file for older bars',
+    );
   });
 
   test('of an empty page keeps the bars shown', async () => {
