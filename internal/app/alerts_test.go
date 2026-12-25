@@ -172,7 +172,7 @@ func TestAnOutagesBarsAreBackfilledAndFireLateInOrder_QS3(t *testing.T) {
 		if got := fired(above); !slices.Equal(got, []string{"00:02 late", "00:03"}) {
 			t.Errorf("closing above 100 fired on %q, want 00:02 late, then 00:03 live", got)
 		}
-		if due, err := store.Due(t.Context(), clk.Now().UnixMilli(), 10); err != nil || len(due) != 3 {
+		if due, err := store.Claim(t.Context(), clk.Now().UnixMilli(), clk.Now().UnixMilli(), 10); err != nil || len(due) != 3 {
 			t.Errorf("outbox = %d rows, %v; want one for each of the 3 firings", len(due), err)
 		}
 	})

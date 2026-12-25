@@ -156,6 +156,11 @@ export interface AlertCondition {
 }
 
 export interface AlertBody {
+  /**
+     * Your notification channels' IDs to notify, besides the app.
+     * @maxItems 10
+     */
+  channels?: string[];
   condition: AlertCondition;
   createdAt: string;
   /** When the alert stops; never when absent. */
@@ -163,6 +168,11 @@ export interface AlertBody {
   id: string;
   /** Instrument key, such as binance:BTCUSDT. */
   instrument: string;
+  /**
+     * The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent.
+     * @maxLength 2000
+     */
+  message?: string;
   /**
      * @minLength 1
      * @maxLength 80
@@ -254,11 +264,21 @@ export const AlertSettingsTf = {
 } as const;
 
 export interface AlertSettings {
+  /**
+     * Your notification channels' IDs to notify, besides the app.
+     * @maxItems 10
+     */
+  channels?: string[];
   condition: AlertCondition;
   /** When the alert stops; never when absent. */
   expiresAt?: string;
   /** Instrument key, such as binance:BTCUSDT. */
   instrument: string;
+  /**
+     * The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent.
+     * @maxLength 2000
+     */
+  message?: string;
   /**
      * @minLength 1
      * @maxLength 80
@@ -323,6 +343,11 @@ export const ArchivedAlertTf = {
 } as const;
 
 export interface ArchivedAlert {
+  /**
+     * Your notification channels' IDs to notify, besides the app.
+     * @maxItems 10
+     */
+  channels?: string[];
   condition: AlertCondition;
   /** false when it was paused, or a once alert that had fired; it imports so. */
   enabled: boolean;
@@ -330,6 +355,11 @@ export interface ArchivedAlert {
   expiresAt?: string;
   /** Instrument key, such as binance:BTCUSDT. */
   instrument: string;
+  /**
+     * The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent.
+     * @maxLength 2000
+     */
+  message?: string;
   /**
      * @minLength 1
      * @maxLength 80
@@ -537,6 +567,23 @@ export interface Archive {
   watchlists: ArchivedWatchlist[];
 }
 
+export type AttemptResult = typeof AttemptResult[keyof typeof AttemptResult];
+
+
+export const AttemptResult = {
+  ok: 'ok',
+  retry: 'retry',
+  failed: 'failed',
+} as const;
+
+export interface Attempt {
+  at: string;
+  durationMs: number;
+  error?: string;
+  httpStatus?: number;
+  result: AttemptResult;
+}
+
 export type AuditEntryAction = typeof AuditEntryAction[keyof typeof AuditEntryAction];
 
 
@@ -553,6 +600,9 @@ export const AuditEntryAction = {
   source_create: 'source_create',
   source_update: 'source_update',
   source_delete: 'source_delete',
+  channel_create: 'channel_create',
+  channel_update: 'channel_update',
+  channel_delete: 'channel_delete',
 } as const;
 
 /**
@@ -578,7 +628,7 @@ export interface AuditEntry {
   id: string;
   ip: string;
   outcome: AuditEntryOutcome;
-  /** What it was done to, such as user:<id>, token:<id> or source:<id>. */
+  /** What it was done to, such as user:<id>, token:<id>, source:<id> or channel:<id>. */
   target: string;
   userAgent: string;
 }
@@ -786,6 +836,72 @@ export interface Catalogue {
   indicators: Descriptor[];
 }
 
+export type ChannelKindProperty = typeof ChannelKindProperty[keyof typeof ChannelKindProperty];
+
+
+export const ChannelKindProperty = {
+  webhook: 'webhook',
+  email: 'email',
+  telegram: 'telegram',
+  discord: 'discord',
+  ntfy: 'ntfy',
+} as const;
+
+/**
+ * The settings that are not secret.
+ */
+export type ChannelSettings = {[key: string]: string};
+
+export interface Channel {
+  createdAt: string;
+  enabled: boolean;
+  id: string;
+  kind: ChannelKindProperty;
+  name: string;
+  /** Why the last delivery failed for good, such as a 404 from the receiver, until one succeeds. */
+  problem?: string;
+  /** The names of the secret settings that are set; their values are never returned. */
+  secrets: string[];
+  /** The settings that are not secret. */
+  settings: ChannelSettings;
+  /** A webhook's signing secret, returned only by the request that made it. */
+  signingSecret?: string;
+  updatedAt: string;
+  /** The stored version, also sent as the ETag. */
+  version: number;
+}
+
+export type ChannelKindKind = typeof ChannelKindKind[keyof typeof ChannelKindKind];
+
+
+export const ChannelKindKind = {
+  webhook: 'webhook',
+  email: 'email',
+  telegram: 'telegram',
+  discord: 'discord',
+  ntfy: 'ntfy',
+} as const;
+
+export interface ChannelSetting {
+  id: string;
+  required: boolean;
+  /** Set in secrets, write-only. */
+  secret: boolean;
+  title: string;
+}
+
+export interface ChannelKind {
+  kind: ChannelKindKind;
+  settings: ChannelSetting[];
+}
+
+export interface ChannelTest {
+  error?: string;
+  ok: boolean;
+  /** The receiver's HTTP status, when it answered. */
+  status?: number;
+}
+
 /**
  * JSON Schema of the settings, the secret ones marked writeOnly: a source sets those in credentials.
  */
@@ -801,6 +917,38 @@ export interface ConnectorType {
   settings: ConnectorTypeSettings;
   /** The source's terms of use. */
   termsURL: string;
+}
+
+export type CreateChannelInputBodyKind = typeof CreateChannelInputBodyKind[keyof typeof CreateChannelInputBodyKind];
+
+
+export const CreateChannelInputBodyKind = {
+  webhook: 'webhook',
+  email: 'email',
+  telegram: 'telegram',
+  discord: 'discord',
+  ntfy: 'ntfy',
+} as const;
+
+/**
+ * The secret settings, write-only. A webhook without a signingSecret gets one, returned once.
+ */
+export type CreateChannelInputBodySecrets = {[key: string]: string};
+
+export type CreateChannelInputBodySettings = {[key: string]: string};
+
+export interface CreateChannelInputBody {
+  /** True when absent. */
+  enabled?: boolean;
+  kind: CreateChannelInputBodyKind;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /** The secret settings, write-only. A webhook without a signingSecret gets one, returned once. */
+  secrets?: CreateChannelInputBodySecrets;
+  settings?: CreateChannelInputBodySettings;
 }
 
 export interface CreateLayoutInputBody {
@@ -924,6 +1072,42 @@ export interface Credentials {
      * @maxLength 64
      */
   username: string;
+}
+
+export type DeliveryStatus = typeof DeliveryStatus[keyof typeof DeliveryStatus];
+
+
+export const DeliveryStatus = {
+  pending: 'pending',
+  delivered: 'delivered',
+  failed: 'failed',
+} as const;
+
+export interface Delivery {
+  alert: string;
+  alertName: string;
+  attempts: number;
+  channel: string;
+  /** Absent when the channel was deleted. */
+  channelName?: string;
+  createdAt: string;
+  event: string;
+  /** Every attempt, oldest first; only on a single delivery. */
+  history?: Attempt[];
+  id: string;
+  kind?: string;
+  lastError?: string;
+  /** When a pending delivery is tried next. */
+  nextAt?: string;
+  status: DeliveryStatus;
+  updatedAt: string;
+}
+
+export interface DeliveryPage {
+  /** Newest first. */
+  items: Delivery[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
 }
 
 /**
@@ -1101,6 +1285,16 @@ export interface LayoutPage {
   nextPageToken?: string;
 }
 
+export interface ListChannelKindsResponse {
+  /** By kind. */
+  items: ChannelKind[];
+}
+
+export interface ListChannelsResponse {
+  /** Oldest first. */
+  items: Channel[];
+}
+
 export interface ListConnectorsResponse {
   /** By ID. */
   items: ConnectorType[];
@@ -1117,6 +1311,29 @@ export interface PasswordInputBody {
      * @maxLength 128
      */
   password: string;
+}
+
+/**
+ * The secret settings to set, write-only: one left out keeps its value, and one set to "" is removed.
+ */
+export type PatchChannelInputBodySecrets = {[key: string]: string};
+
+/**
+ * Replaces the settings as a whole.
+ */
+export type PatchChannelInputBodySettings = {[key: string]: string};
+
+export interface PatchChannelInputBody {
+  enabled?: boolean;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name?: string;
+  /** The secret settings to set, write-only: one left out keeps its value, and one set to "" is removed. */
+  secrets?: PatchChannelInputBodySecrets;
+  /** Replaces the settings as a whole. */
+  settings?: PatchChannelInputBodySettings;
 }
 
 export interface PatchLayoutInputBody {
@@ -1595,6 +1812,27 @@ export type ListLayoutsParams = {
   /** The nextPageToken of the previous page. */
   pageToken?: string;
 };
+
+export type ListDeliveriesParams = {
+  /** Only deliveries in this status; all when absent. */
+  status?: ListDeliveriesStatus;
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: number;
+  /** From the previous page's nextPageToken. */
+  pageToken?: string;
+};
+
+export type ListDeliveriesStatus = typeof ListDeliveriesStatus[keyof typeof ListDeliveriesStatus];
+
+
+export const ListDeliveriesStatus = {
+  pending: 'pending',
+  delivered: 'delivered',
+  failed: 'failed',
+} as const;
 
 export type DeleteSourceParams = {
   /** Deletes the source even if watchlists or layouts use it; they then show its instruments as not configured. */
@@ -4018,6 +4256,917 @@ export const useUpdateLayout = <TError = ErrorType<Problem | LayoutConflict>,
         TContext
       > => {
       return useMutation(getUpdateLayoutMutationOptions(options), queryClient);
+    }
+
+export const getListChannelKindsUrl = () => {
+
+
+
+
+  return `/api/v1/notification-channel-kinds`
+}
+
+/**
+ * The kinds of notification channel, with their settings.
+ * @summary Channel kinds
+ */
+export const listChannelKinds = async ( options?: Parameters<typeof apiFetch>[1]): Promise<ListChannelKindsResponse> => {
+
+  return apiFetch<ListChannelKindsResponse>(getListChannelKindsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListChannelKindsQueryKey = () => {
+    return [
+    `/api/v1/notification-channel-kinds`
+    ] as const;
+    }
+
+
+export const getListChannelKindsQueryOptions = <TData = Awaited<ReturnType<typeof listChannelKinds>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannelKinds>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListChannelKindsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listChannelKinds>>> = ({ signal }) => listChannelKinds({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listChannelKinds>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListChannelKindsQueryResult = NonNullable<Awaited<ReturnType<typeof listChannelKinds>>>
+export type ListChannelKindsQueryError = ErrorType<Problem>
+
+
+/**
+ * The kinds of notification channel, with their settings.
+ * @summary Channel kinds
+ */
+export function useListChannelKinds<TData = Awaited<ReturnType<typeof listChannelKinds>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannelKinds>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChannelKinds>>,
+          TError,
+          Awaited<ReturnType<typeof listChannelKinds>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The kinds of notification channel, with their settings.
+ * @summary Channel kinds
+ */
+export function useListChannelKinds<TData = Awaited<ReturnType<typeof listChannelKinds>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannelKinds>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChannelKinds>>,
+          TError,
+          Awaited<ReturnType<typeof listChannelKinds>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The kinds of notification channel, with their settings.
+ * @summary Channel kinds
+ */
+export function useListChannelKinds<TData = Awaited<ReturnType<typeof listChannelKinds>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannelKinds>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The kinds of notification channel, with their settings.
+ * @summary Channel kinds
+ */
+export function useListChannelKinds<TData = Awaited<ReturnType<typeof listChannelKinds>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannelKinds>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListChannelKindsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListChannelsUrl = () => {
+
+
+
+
+  return `/api/v1/notification-channels`
+}
+
+/**
+ * @summary List your notification channels
+ */
+export const listChannels = async ( options?: Parameters<typeof apiFetch>[1]): Promise<ListChannelsResponse> => {
+
+  return apiFetch<ListChannelsResponse>(getListChannelsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListChannelsQueryKey = () => {
+    return [
+    `/api/v1/notification-channels`
+    ] as const;
+    }
+
+
+export const getListChannelsQueryOptions = <TData = Awaited<ReturnType<typeof listChannels>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannels>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListChannelsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listChannels>>> = ({ signal }) => listChannels({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listChannels>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListChannelsQueryResult = NonNullable<Awaited<ReturnType<typeof listChannels>>>
+export type ListChannelsQueryError = ErrorType<Problem>
+
+
+/** @summary List your notification channels */
+export function useListChannels<TData = Awaited<ReturnType<typeof listChannels>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannels>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChannels>>,
+          TError,
+          Awaited<ReturnType<typeof listChannels>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your notification channels */
+export function useListChannels<TData = Awaited<ReturnType<typeof listChannels>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannels>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChannels>>,
+          TError,
+          Awaited<ReturnType<typeof listChannels>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your notification channels */
+export function useListChannels<TData = Awaited<ReturnType<typeof listChannels>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannels>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your notification channels */
+export function useListChannels<TData = Awaited<ReturnType<typeof listChannels>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChannels>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListChannelsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateChannelUrl = () => {
+
+
+
+
+  return `/api/v1/notification-channels`
+}
+
+/**
+ * @summary Add a notification channel
+ */
+export const createChannel = async (createChannelInputBody: CreateChannelInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Channel> => {
+
+  return apiFetch<Channel>(getCreateChannelUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createChannelInputBody)
+  }
+);}
+
+
+
+
+
+export const getCreateChannelMutationKey = () => ['createChannel'] as const;
+
+export const getCreateChannelMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChannel>>, TError,CreateChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createChannel>>, TError,CreateChannelMutationVariables, TContext> => {
+
+const mutationKey = getCreateChannelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createChannel>>, CreateChannelMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createChannel(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateChannelMutationResult = NonNullable<Awaited<ReturnType<typeof createChannel>>>
+    export type CreateChannelMutationBody = CreateChannelInputBody
+    export type CreateChannelMutationError = ErrorType<Problem>
+    export type CreateChannelMutationVariables = {data: CreateChannelInputBody}
+
+    /** @summary Add a notification channel */
+export const useCreateChannel = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChannel>>, TError,CreateChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createChannel>>,
+        TError,
+        CreateChannelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateChannelMutationOptions(options), queryClient);
+    }
+
+export const getDeleteChannelUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/notification-channels/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Its alerts no longer notify it; its deliveries keep their history.
+ * @summary Delete a notification channel
+ */
+export const deleteChannel = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteChannelUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteChannelMutationKey = () => ['deleteChannel'] as const;
+
+export const getDeleteChannelMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteChannel>>, TError,DeleteChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteChannel>>, TError,DeleteChannelMutationVariables, TContext> => {
+
+const mutationKey = getDeleteChannelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteChannel>>, DeleteChannelMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteChannel(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteChannelMutationResult = NonNullable<Awaited<ReturnType<typeof deleteChannel>>>
+
+    export type DeleteChannelMutationError = ErrorType<Problem>
+    export type DeleteChannelMutationVariables = {id: string}
+
+    /**
+ * Its alerts no longer notify it; its deliveries keep their history.
+ * @summary Delete a notification channel
+ */
+export const useDeleteChannel = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteChannel>>, TError,DeleteChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteChannel>>,
+        TError,
+        DeleteChannelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteChannelMutationOptions(options), queryClient);
+    }
+
+export const getGetChannelUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/notification-channels/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary A notification channel
+ */
+export const getChannel = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<Channel> => {
+
+  return apiFetch<Channel>(getGetChannelUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetChannelQueryKey = (id: string,) => {
+    return [
+    `/api/v1/notification-channels/${id}`
+    ] as const;
+    }
+
+
+export const getGetChannelQueryOptions = <TData = Awaited<ReturnType<typeof getChannel>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChannel>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetChannelQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getChannel>>> = ({ signal }) => getChannel(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getChannel>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetChannelQueryResult = NonNullable<Awaited<ReturnType<typeof getChannel>>>
+export type GetChannelQueryError = ErrorType<Problem>
+
+
+/** @summary A notification channel */
+export function useGetChannel<TData = Awaited<ReturnType<typeof getChannel>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChannel>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getChannel>>,
+          TError,
+          Awaited<ReturnType<typeof getChannel>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A notification channel */
+export function useGetChannel<TData = Awaited<ReturnType<typeof getChannel>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChannel>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getChannel>>,
+          TError,
+          Awaited<ReturnType<typeof getChannel>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A notification channel */
+export function useGetChannel<TData = Awaited<ReturnType<typeof getChannel>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChannel>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A notification channel */
+export function useGetChannel<TData = Awaited<ReturnType<typeof getChannel>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChannel>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetChannelQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateChannelUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/notification-channels/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary Change a notification channel
+ */
+export const updateChannel = async (id: string,
+    patchChannelInputBody: PatchChannelInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Channel> => {
+
+  return apiFetch<Channel>(getUpdateChannelUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/merge-patch+json' }, options?.headers),
+    body: JSON.stringify(patchChannelInputBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateChannelMutationKey = () => ['updateChannel'] as const;
+
+export const getUpdateChannelMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChannel>>, TError,UpdateChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateChannel>>, TError,UpdateChannelMutationVariables, TContext> => {
+
+const mutationKey = getUpdateChannelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateChannel>>, UpdateChannelMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateChannel(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateChannelMutationResult = NonNullable<Awaited<ReturnType<typeof updateChannel>>>
+    export type UpdateChannelMutationBody = PatchChannelInputBody
+    export type UpdateChannelMutationError = ErrorType<Problem>
+    export type UpdateChannelMutationVariables = {id: string;data: PatchChannelInputBody}
+
+    /** @summary Change a notification channel */
+export const useUpdateChannel = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChannel>>, TError,UpdateChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateChannel>>,
+        TError,
+        UpdateChannelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateChannelMutationOptions(options), queryClient);
+    }
+
+export const getTestChannelUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/notification-channels/${encodeURIComponent(String(id))}:test`
+}
+
+/**
+ * Sends a test message now, once, and says how the receiver answered.
+ * @summary Send a test notification
+ */
+export const testChannel = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ChannelTest> => {
+
+  return apiFetch<ChannelTest>(getTestChannelUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getTestChannelMutationKey = () => ['testChannel'] as const;
+
+export const getTestChannelMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testChannel>>, TError,TestChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof testChannel>>, TError,TestChannelMutationVariables, TContext> => {
+
+const mutationKey = getTestChannelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof testChannel>>, TestChannelMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  testChannel(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TestChannelMutationResult = NonNullable<Awaited<ReturnType<typeof testChannel>>>
+
+    export type TestChannelMutationError = ErrorType<Problem>
+    export type TestChannelMutationVariables = {id: string}
+
+    /**
+ * Sends a test message now, once, and says how the receiver answered.
+ * @summary Send a test notification
+ */
+export const useTestChannel = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testChannel>>, TError,TestChannelMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof testChannel>>,
+        TError,
+        TestChannelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTestChannelMutationOptions(options), queryClient);
+    }
+
+export const getListDeliveriesUrl = (params?: ListDeliveriesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/notification-deliveries?${stringifiedParams}` : `/api/v1/notification-deliveries`
+}
+
+/**
+ * Deliveries of your alerts' firings to your channels, newest first.
+ * @summary Your notifications' deliveries
+ */
+export const listDeliveries = async (params?: ListDeliveriesParams, options?: Parameters<typeof apiFetch>[1]): Promise<DeliveryPage> => {
+
+  return apiFetch<DeliveryPage>(getListDeliveriesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDeliveriesQueryKey = (params?: ListDeliveriesParams,) => {
+    return [
+    `/api/v1/notification-deliveries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDeliveriesQueryOptions = <TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<Problem>>(params?: ListDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDeliveriesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDeliveries>>> = ({ signal }) => listDeliveries(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDeliveriesQueryResult = NonNullable<Awaited<ReturnType<typeof listDeliveries>>>
+export type ListDeliveriesQueryError = ErrorType<Problem>
+
+
+/**
+ * Deliveries of your alerts' firings to your channels, newest first.
+ * @summary Your notifications' deliveries
+ */
+export function useListDeliveries<TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<Problem>>(
+ params: undefined |  ListDeliveriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDeliveries>>,
+          TError,
+          Awaited<ReturnType<typeof listDeliveries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Deliveries of your alerts' firings to your channels, newest first.
+ * @summary Your notifications' deliveries
+ */
+export function useListDeliveries<TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<Problem>>(
+ params?: ListDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDeliveries>>,
+          TError,
+          Awaited<ReturnType<typeof listDeliveries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Deliveries of your alerts' firings to your channels, newest first.
+ * @summary Your notifications' deliveries
+ */
+export function useListDeliveries<TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<Problem>>(
+ params?: ListDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Deliveries of your alerts' firings to your channels, newest first.
+ * @summary Your notifications' deliveries
+ */
+export function useListDeliveries<TData = Awaited<ReturnType<typeof listDeliveries>>, TError = ErrorType<Problem>>(
+ params?: ListDeliveriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDeliveries>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDeliveriesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDeliveryUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/notification-deliveries/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary A delivery with its attempts
+ */
+export const getDelivery = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<Delivery> => {
+
+  return apiFetch<Delivery>(getGetDeliveryUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDeliveryQueryKey = (id: string,) => {
+    return [
+    `/api/v1/notification-deliveries/${id}`
+    ] as const;
+    }
+
+
+export const getGetDeliveryQueryOptions = <TData = Awaited<ReturnType<typeof getDelivery>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDelivery>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDeliveryQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDelivery>>> = ({ signal }) => getDelivery(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDelivery>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDeliveryQueryResult = NonNullable<Awaited<ReturnType<typeof getDelivery>>>
+export type GetDeliveryQueryError = ErrorType<Problem>
+
+
+/** @summary A delivery with its attempts */
+export function useGetDelivery<TData = Awaited<ReturnType<typeof getDelivery>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDelivery>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDelivery>>,
+          TError,
+          Awaited<ReturnType<typeof getDelivery>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A delivery with its attempts */
+export function useGetDelivery<TData = Awaited<ReturnType<typeof getDelivery>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDelivery>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDelivery>>,
+          TError,
+          Awaited<ReturnType<typeof getDelivery>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A delivery with its attempts */
+export function useGetDelivery<TData = Awaited<ReturnType<typeof getDelivery>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDelivery>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A delivery with its attempts */
+export function useGetDelivery<TData = Awaited<ReturnType<typeof getDelivery>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDelivery>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDeliveryQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRetryDeliveryUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/notification-deliveries/${encodeURIComponent(String(id))}:retry`
+}
+
+/**
+ * Sends it again with the same webhook-id, so a receiver that had it can drop it. Only a failed delivery can be retried.
+ * @summary Retry a failed delivery now
+ */
+export const retryDelivery = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRetryDeliveryUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryDeliveryMutationKey = () => ['retryDelivery'] as const;
+
+export const getRetryDeliveryMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryDelivery>>, TError,RetryDeliveryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryDelivery>>, TError,RetryDeliveryMutationVariables, TContext> => {
+
+const mutationKey = getRetryDeliveryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryDelivery>>, RetryDeliveryMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  retryDelivery(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof retryDelivery>>>
+
+    export type RetryDeliveryMutationError = ErrorType<Problem>
+    export type RetryDeliveryMutationVariables = {id: string}
+
+    /**
+ * Sends it again with the same webhook-id, so a receiver that had it can drop it. Only a failed delivery can be retried.
+ * @summary Retry a failed delivery now
+ */
+export const useRetryDelivery = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryDelivery>>, TError,RetryDeliveryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retryDelivery>>,
+        TError,
+        RetryDeliveryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetryDeliveryMutationOptions(options), queryClient);
     }
 
 export const getSignOutUrl = () => {

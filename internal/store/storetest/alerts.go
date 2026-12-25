@@ -24,7 +24,7 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 		n++
 		return alert.Alert{
 			ID: id.New(time.UnixMilli(T0 + n)), Name: name, Instrument: "fake:DEMO", TF: marketdata.TF1h, Policy: alert.EveryTime,
-			Rearm: time.Minute, ExpiresAt: T0 + 86_400_000, Enabled: true, Version: 1, CreatedAt: T0, UpdatedAt: T0,
+			Rearm: time.Minute, ExpiresAt: T0 + 86_400_000, Enabled: true, Version: 1, CreatedAt: T0, UpdatedAt: T0, Message: "{{.Alert.Name}} fired",
 			Condition: alert.Condition{
 				Op: alert.CrossesAbove,
 				A:  alert.Operand{Kind: alert.Indicator, Indicator: "rsi", Params: map[string]any{"length": float64(14)}, Output: "rsi"},
@@ -140,6 +140,22 @@ func TestAlerts(t *testing.T, newRepo func(t *testing.T) alert.Repository) {
 		}
 		if o, _ := repo.OwnedAlert(t.Context(), b.ID); o.State.LastClosedT != T0 {
 			t.Errorf("state after a failed commit = %d, want it unchanged at %d", o.State.LastClosedT, T0)
+		}
+	})
+
+	t.Run("finds an event with its alert", func(t *testing.T) {
+		repo := newRepo(t)
+		a := create(t, repo, owner, newAlert("a"))
+		ev := alert.Event{ID: id.New(time.UnixMilli(T0 + 300)), Alert: a.ID, BarT: T0, FiredAt: T0 + 1, Values: state.PrevTick, Late: true}
+		if err := repo.Commit(t.Context(), alert.Commit{Events: []alert.Event{ev}, At: T0, Generations: at0(a)}); err != nil {
+			t.Fatal(err)
+		}
+		o, got, err := repo.Event(t.Context(), ev.ID)
+		if err != nil || o.Owner != owner || o.ID != a.ID || o.Name != "a" || o.Message != a.Message || !cmp.Equal(got, ev, nan) {
+			t.Errorf("Event = %+v, %+v, %v; want the event and its alert", o, got, err)
+		}
+		if _, _, err := repo.Event(t.Context(), id.New(time.UnixMilli(T0+301))); !errors.Is(err, alert.ErrNotFound) {
+			t.Errorf("an unknown event = %v, want ErrNotFound", err)
 		}
 	})
 

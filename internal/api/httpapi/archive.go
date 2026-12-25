@@ -190,7 +190,9 @@ func registerArchive(api huma.API, s Services) {
 			return nil, huma.Error500InternalServerError("")
 		}
 		for i, al := range alerts {
-			al.Enabled = in.Body.Alerts[i].Enabled
+			// Channels are not archived, as they hold secrets, so the IDs are
+			// of channels this account may not have.
+			al.Enabled, al.Channels = in.Body.Alerts[i].Enabled, nil
 			if _, err := s.Alerts.Import(ctx, owner(ctx), al); err != nil {
 				s.Log.ErrorContext(ctx, "import alert", logx.KeyErr, err)
 				return nil, huma.Error500InternalServerError("")

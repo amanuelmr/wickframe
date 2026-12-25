@@ -43,6 +43,15 @@ func (q *Queries) DeleteAlert(ctx context.Context, arg DeleteAlertParams) (int64
 	return result.RowsAffected()
 }
 
+const deleteAlertChannels = `-- name: DeleteAlertChannels :exec
+DELETE FROM alert_channels WHERE alert_id = ?1
+`
+
+func (q *Queries) DeleteAlertChannels(ctx context.Context, alertID []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteAlertChannels, alertID)
+	return err
+}
+
 const deleteAlertState = `-- name: DeleteAlertState :exec
 DELETE FROM alert_state WHERE alert_id = ?1
 `
@@ -68,7 +77,7 @@ func (q *Queries) DisableAlert(ctx context.Context, arg DisableAlertParams) erro
 }
 
 const getAlert = `-- name: GetAlert :one
-SELECT id, name, instrument_key, tf, condition, policy, rearm_ms, expires_at, enabled, version, created_at, updated_at
+SELECT id, name, instrument_key, tf, condition, policy, rearm_ms, expires_at, enabled, version, created_at, updated_at, message
 FROM alerts WHERE id = ?1 AND owner_id = ?2
 `
 
@@ -90,6 +99,7 @@ type GetAlertRow struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	Message       string
 }
 
 func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (GetAlertRow, error) {
@@ -108,13 +118,73 @@ func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (GetAlertRow
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Message,
+	)
+	return i, err
+}
+
+const getAlertEvent = `-- name: GetAlertEvent :one
+SELECT e.id, e.alert_id, e.bar_t, e.fired_at, e.vals, e.late,
+    a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
+    a.created_at, a.updated_at, a.generation, a.message
+FROM alert_events e JOIN alerts a ON a.id = e.alert_id
+WHERE e.id = ?1
+`
+
+type GetAlertEventRow struct {
+	ID            []byte
+	AlertID       []byte
+	BarT          int64
+	FiredAt       int64
+	Vals          string
+	Late          int64
+	OwnerID       []byte
+	Name          string
+	InstrumentKey string
+	Tf            int64
+	Condition     string
+	Policy        string
+	RearmMs       int64
+	ExpiresAt     int64
+	Enabled       int64
+	Version       int64
+	CreatedAt     int64
+	UpdatedAt     int64
+	Generation    int64
+	Message       string
+}
+
+func (q *Queries) GetAlertEvent(ctx context.Context, id []byte) (GetAlertEventRow, error) {
+	row := q.db.QueryRowContext(ctx, getAlertEvent, id)
+	var i GetAlertEventRow
+	err := row.Scan(
+		&i.ID,
+		&i.AlertID,
+		&i.BarT,
+		&i.FiredAt,
+		&i.Vals,
+		&i.Late,
+		&i.OwnerID,
+		&i.Name,
+		&i.InstrumentKey,
+		&i.Tf,
+		&i.Condition,
+		&i.Policy,
+		&i.RearmMs,
+		&i.ExpiresAt,
+		&i.Enabled,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Generation,
+		&i.Message,
 	)
 	return i, err
 }
 
 const getOwnedAlert = `-- name: GetOwnedAlert :one
 SELECT a.id, a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
-    a.created_at, a.updated_at, s.state, a.generation
+    a.created_at, a.updated_at, s.state, a.generation, a.message
 FROM alerts a LEFT JOIN alert_state s ON s.alert_id = a.id
 WHERE a.id = ?1
 `
@@ -135,6 +205,7 @@ type GetOwnedAlertRow struct {
 	UpdatedAt     int64
 	State         sql.NullString
 	Generation    int64
+	Message       string
 }
 
 func (q *Queries) GetOwnedAlert(ctx context.Context, id []byte) (GetOwnedAlertRow, error) {
@@ -156,14 +227,15 @@ func (q *Queries) GetOwnedAlert(ctx context.Context, id []byte) (GetOwnedAlertRo
 		&i.UpdatedAt,
 		&i.State,
 		&i.Generation,
+		&i.Message,
 	)
 	return i, err
 }
 
 const insertAlert = `-- name: InsertAlert :exec
-INSERT INTO alerts (id, owner_id, name, instrument_key, tf, condition, policy, rearm_ms, expires_at, enabled, version, created_at, updated_at)
+INSERT INTO alerts (id, owner_id, name, instrument_key, tf, condition, policy, rearm_ms, expires_at, enabled, version, created_at, updated_at, message)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
-    ?8, ?9, ?10, ?11, ?12, ?13)
+    ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 `
 
 type InsertAlertParams struct {
@@ -180,6 +252,7 @@ type InsertAlertParams struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	Message       string
 }
 
 func (q *Queries) InsertAlert(ctx context.Context, arg InsertAlertParams) error {
@@ -197,8 +270,28 @@ func (q *Queries) InsertAlert(ctx context.Context, arg InsertAlertParams) error 
 		arg.Version,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.Message,
 	)
 	return err
+}
+
+const insertAlertChannel = `-- name: InsertAlertChannel :execrows
+INSERT INTO alert_channels (alert_id, channel_id)
+SELECT ?1, id FROM notification_channels WHERE id = ?2 AND owner_id = ?3
+`
+
+type InsertAlertChannelParams struct {
+	AlertID   []byte
+	ChannelID []byte
+	OwnerID   []byte
+}
+
+func (q *Queries) InsertAlertChannel(ctx context.Context, arg InsertAlertChannelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertAlertChannel, arg.AlertID, arg.ChannelID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertAlertEvent = `-- name: InsertAlertEvent :exec
@@ -227,6 +320,30 @@ func (q *Queries) InsertAlertEvent(ctx context.Context, arg InsertAlertEventPara
 	return err
 }
 
+const insertChannelOutbox = `-- name: InsertChannelOutbox :exec
+INSERT INTO notification_outbox (id, event_id, channel_id, idempotency_key, status, attempts, next_attempt_at, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, 'pending', 0, ?5, ?5, ?5)
+`
+
+type InsertChannelOutboxParams struct {
+	ID             []byte
+	EventID        []byte
+	ChannelID      []byte
+	IdempotencyKey string
+	At             int64
+}
+
+func (q *Queries) InsertChannelOutbox(ctx context.Context, arg InsertChannelOutboxParams) error {
+	_, err := q.db.ExecContext(ctx, insertChannelOutbox,
+		arg.ID,
+		arg.EventID,
+		arg.ChannelID,
+		arg.IdempotencyKey,
+		arg.At,
+	)
+	return err
+}
+
 const insertOutbox = `-- name: InsertOutbox :exec
 INSERT INTO notification_outbox (id, event_id, channel_id, idempotency_key, status, attempts, next_attempt_at, created_at, updated_at)
 VALUES (?1, ?2, NULL, ?3, 'pending', 0, ?4, ?4, ?4)
@@ -247,6 +364,33 @@ func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) erro
 		arg.At,
 	)
 	return err
+}
+
+const listAlertChannels = `-- name: ListAlertChannels :many
+SELECT channel_id FROM alert_channels WHERE alert_id = ?1 ORDER BY channel_id
+`
+
+func (q *Queries) ListAlertChannels(ctx context.Context, alertID []byte) ([][]byte, error) {
+	rows, err := q.db.QueryContext(ctx, listAlertChannels, alertID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var channel_id []byte
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAlertEvents = `-- name: ListAlertEvents :many
@@ -294,7 +438,7 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 
 const listAlerts = `-- name: ListAlerts :many
 
-SELECT id, name, instrument_key, tf, condition, policy, rearm_ms, expires_at, enabled, version, created_at, updated_at
+SELECT id, name, instrument_key, tf, condition, policy, rearm_ms, expires_at, enabled, version, created_at, updated_at, message
 FROM alerts WHERE owner_id = ?1 AND id < ?2
 ORDER BY id DESC
 LIMIT ?3
@@ -319,6 +463,7 @@ type ListAlertsRow struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	Message       string
 }
 
 // SPDX-License-Identifier: AGPL-3.0-only
@@ -344,7 +489,36 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Message,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnabledAlertChannels = `-- name: ListEnabledAlertChannels :many
+SELECT ac.alert_id, ac.channel_id FROM alert_channels ac JOIN alerts a ON a.id = ac.alert_id
+WHERE a.enabled = 1 ORDER BY ac.alert_id, ac.channel_id
+`
+
+func (q *Queries) ListEnabledAlertChannels(ctx context.Context) ([]AlertChannel, error) {
+	rows, err := q.db.QueryContext(ctx, listEnabledAlertChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertChannel
+	for rows.Next() {
+		var i AlertChannel
+		if err := rows.Scan(&i.AlertID, &i.ChannelID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -360,7 +534,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 
 const listEnabledAlerts = `-- name: ListEnabledAlerts :many
 SELECT a.id, a.owner_id, a.name, a.instrument_key, a.tf, a.condition, a.policy, a.rearm_ms, a.expires_at, a.enabled, a.version,
-    a.created_at, a.updated_at, s.state, a.generation
+    a.created_at, a.updated_at, s.state, a.generation, a.message
 FROM alerts a LEFT JOIN alert_state s ON s.alert_id = a.id
 WHERE a.enabled = 1
 `
@@ -381,6 +555,7 @@ type ListEnabledAlertsRow struct {
 	UpdatedAt     int64
 	State         sql.NullString
 	Generation    int64
+	Message       string
 }
 
 func (q *Queries) ListEnabledAlerts(ctx context.Context) ([]ListEnabledAlertsRow, error) {
@@ -408,7 +583,64 @@ func (q *Queries) ListEnabledAlerts(ctx context.Context) ([]ListEnabledAlertsRow
 			&i.UpdatedAt,
 			&i.State,
 			&i.Generation,
+			&i.Message,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotifiedChannels = `-- name: ListNotifiedChannels :many
+SELECT ac.channel_id FROM alert_channels ac JOIN notification_channels c ON c.id = ac.channel_id
+WHERE ac.alert_id = ?1 AND c.enabled = 1 ORDER BY ac.channel_id
+`
+
+func (q *Queries) ListNotifiedChannels(ctx context.Context, alertID []byte) ([][]byte, error) {
+	rows, err := q.db.QueryContext(ctx, listNotifiedChannels, alertID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var channel_id []byte
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnerAlertChannels = `-- name: ListOwnerAlertChannels :many
+SELECT ac.alert_id, ac.channel_id FROM alert_channels ac JOIN alerts a ON a.id = ac.alert_id
+WHERE a.owner_id = ?1 ORDER BY ac.alert_id, ac.channel_id
+`
+
+func (q *Queries) ListOwnerAlertChannels(ctx context.Context, ownerID []byte) ([]AlertChannel, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnerAlertChannels, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertChannel
+	for rows.Next() {
+		var i AlertChannel
+		if err := rows.Scan(&i.AlertID, &i.ChannelID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -437,8 +669,8 @@ const updateAlert = `-- name: UpdateAlert :execrows
 UPDATE alerts
 SET name = ?1, instrument_key = ?2, tf = ?3, condition = ?4,
     policy = ?5, rearm_ms = ?6, expires_at = ?7, enabled = ?8,
-    version = ?9, updated_at = ?10, generation = generation + ?11
-WHERE id = ?12 AND owner_id = ?13 AND version = ?14
+    version = ?9, updated_at = ?10, message = ?11, generation = generation + ?12
+WHERE id = ?13 AND owner_id = ?14 AND version = ?15
 `
 
 type UpdateAlertParams struct {
@@ -452,6 +684,7 @@ type UpdateAlertParams struct {
 	Enabled       int64
 	Version       int64
 	UpdatedAt     int64
+	Message       string
 	Reset         int64
 	ID            []byte
 	OwnerID       []byte
@@ -470,6 +703,7 @@ func (q *Queries) UpdateAlert(ctx context.Context, arg UpdateAlertParams) (int64
 		arg.Enabled,
 		arg.Version,
 		arg.UpdatedAt,
+		arg.Message,
 		arg.Reset,
 		arg.ID,
 		arg.OwnerID,

@@ -29,6 +29,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/notify"
+	"github.com/amanuelmr/wickframe/internal/notify/channel"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/platform/password"
@@ -176,9 +177,12 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err != nil {
 		return err
 	}
+	notifiers := channel.Notifiers(newTransport(opts.Config, clk))
+	channels := notify.NewChannelService(store, keys, notifiers, clk, log)
+	dispatcher := notify.NewDispatcher(store, alertMessages{store, names.origins[0] + "/alerts"}, channels, notifiers, newNotifyMetrics(metrics), clk, log)
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
-		Alerts: alert.NewService(store, clk, engine.Changed), Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
+		Alerts: alert.NewService(store, clk, engine.Changed), Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
@@ -211,7 +215,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "sources", Run: sources.Run},
 		{Name: "indicators", Run: indicators.Run},
 		{Name: "alerts", Run: engine.Run},
-		{Name: "notifications", Run: notify.NewDispatcher(store, notify.AppSender{}, clk, log).Run},
+		{Name: "notifications", Run: dispatcher.Run},
 		{Name: "catalogue", Run: func(ctx context.Context) error {
 			return refreshCatalogues(ctx, store, sources, log)
 		}},
@@ -277,7 +281,7 @@ type store interface {
 	identity.Repository
 	audit.Repository
 	alert.Repository
-	notify.Outbox
+	notify.Repository
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error
 	SchemaVersions(ctx context.Context) (current, newest int64, err error)

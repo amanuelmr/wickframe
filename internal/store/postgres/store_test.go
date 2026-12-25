@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -133,6 +134,9 @@ func TestContract(t *testing.T) {
 	t.Run("outbox", func(t *testing.T) {
 		storetest.TestOutbox(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
 	})
+	t.Run("channels", func(t *testing.T) {
+		storetest.TestChannels(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
+	})
 	t.Run("audit", func(t *testing.T) {
 		storetest.TestAudit(t, func(t *testing.T) audit.Repository { return newStore(t) })
 	})
@@ -217,6 +221,64 @@ func TestContract(t *testing.T) {
 		}
 		if es, err := s.Events(t.Context(), owner, a.ID, id.ID{}, 10); err != nil || len(es) != 0 {
 			t.Errorf("events = %d, %v; want none, as the alert was paused first", len(es), err)
+		}
+	})
+	t.Run("concurrent claims never share a delivery", func(t *testing.T) {
+		s, err := postgres.Open(t.Context(), newDatabase(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		if err := s.Migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		owner := id.New(time.UnixMilli(storetest.T0))
+		a := alert.Alert{
+			ID: id.New(time.UnixMilli(storetest.T0 + 1)), Name: "a", Instrument: "fake:DEMO", TF: marketdata.TF1m, Policy: alert.EveryTime,
+			Rearm: time.Minute, Enabled: true, Version: 1, CreatedAt: storetest.T0, UpdatedAt: storetest.T0,
+			Condition: alert.Condition{Op: alert.GreaterThan, A: alert.Operand{Kind: alert.Price}, B: &alert.Operand{Kind: alert.Value, Value: 1}},
+		}
+		if err := s.CreateAlert(t.Context(), owner, a); err != nil {
+			t.Fatal(err)
+		}
+		const n = 200
+		events := make([]alert.Event, n)
+		for i := range events {
+			events[i] = alert.Event{ID: id.New(time.UnixMilli(storetest.T0 + 2 + int64(i))), Alert: a.ID, BarT: storetest.T0 + int64(i), FiredAt: storetest.T0}
+		}
+		if err := s.Commit(t.Context(), alert.Commit{Events: events, At: storetest.T0, Generations: map[id.ID]int32{a.ID: 0}}); err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		seen := map[id.ID]int{}
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				for {
+					ds, err := s.Claim(context.Background(), storetest.T0, storetest.T0+1000, 7)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					if len(ds) == 0 {
+						return
+					}
+					mu.Lock()
+					for _, d := range ds {
+						seen[d.ID]++
+					}
+					mu.Unlock()
+				}
+			})
+		}
+		wg.Wait()
+		for d, k := range seen {
+			if k != 1 {
+				t.Errorf("delivery %s claimed %d times", d, k)
+			}
+		}
+		if len(seen) != n {
+			t.Errorf("claimed %d deliveries, want %d", len(seen), n)
 		}
 	})
 	t.Run("schema", func(t *testing.T) {

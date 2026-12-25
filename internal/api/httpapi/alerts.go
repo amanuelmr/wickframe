@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"time"
@@ -46,6 +47,8 @@ type AlertSettings struct {
 	Policy       string         `json:"policy" enum:"once,once_per_bar,once_per_bar_close,every_time" doc:"once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false."`
 	RearmSeconds int            `json:"rearmSeconds,omitempty" doc:"every_time only: at least 10."`
 	ExpiresAt    *time.Time     `json:"expiresAt,omitempty" doc:"When the alert stops; never when absent."`
+	Channels     []string       `json:"channels,omitempty" maxItems:"10" doc:"Your notification channels' IDs to notify, besides the app."`
+	Message      string         `json:"message,omitempty" maxLength:"2000" doc:"The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent."`
 }
 
 type alertBody struct {
@@ -157,6 +160,14 @@ func fromSettings(ctx context.Context, s Services, in AlertSettings) (alert.Aler
 	if in.ExpiresAt != nil {
 		a.ExpiresAt = in.ExpiresAt.UnixMilli()
 	}
+	a.Message = in.Message
+	for i, c := range in.Channels {
+		cid, err := id.Parse(c)
+		if err != nil {
+			return alert.Alert{}, invalidField(fmt.Sprintf("body.channels[%d]", i), "is not a channel ID", c)
+		}
+		a.Channels = append(a.Channels, cid)
+	}
 	return a, nil
 }
 
@@ -176,6 +187,10 @@ func toSettings(a alert.Alert) AlertSettings {
 	if a.ExpiresAt != 0 {
 		at := time.UnixMilli(a.ExpiresAt).UTC()
 		out.ExpiresAt = &at
+	}
+	out.Message = a.Message
+	for _, c := range a.Channels {
+		out.Channels = append(out.Channels, c.String())
 	}
 	return out
 }

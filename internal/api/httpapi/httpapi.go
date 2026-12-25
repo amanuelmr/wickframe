@@ -21,6 +21,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -35,6 +36,7 @@ type Services struct {
 	Sources     *marketdata.SourceService
 	Workspace   *workspace.Service
 	Alerts      *alert.Service
+	Channels    *notify.ChannelService
 	Identity    *identity.Service
 	Audit       *audit.Service
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
@@ -62,6 +64,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerAudit(api, s)
 	registerArchive(api, s)
 	registerAlerts(api, s)
+	registerChannels(api, s)
 	registerCandles(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)
