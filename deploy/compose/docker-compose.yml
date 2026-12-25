@@ -4,6 +4,7 @@
 # http://127.0.0.1:7317/setup on this host and enter the setup token from
 # `docker compose logs wickframe`.
 name: wickframe
+include: [observability.yml]
 services:
   wickframe:
     image: ${WICKFRAME_IMAGE:-ghcr.io/amanuelmr/wickframe:latest} # pin a digest in production
