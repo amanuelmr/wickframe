@@ -65,6 +65,9 @@ func (m *perfMetrics) Fired(alert.Policy, bool) {
 }
 
 func TestAlertEvaluationLatency_NFRPERF05(t *testing.T) {
+	if race.Enabled {
+		t.Skip("under the race detector the timing means nothing and the run outlasts Windows' test timeout; the perf job runs it")
+	}
 	const (
 		series = 20
 		alerts = 10_000
@@ -133,7 +136,7 @@ func TestAlertEvaluationLatency_NFRPERF05(t *testing.T) {
 	if m.fired == 0 {
 		t.Error("no alert fired, so no firing was timed")
 	}
-	if p95 > budget && !race.Enabled {
+	if p95 > budget {
 		t.Errorf("p95 %v, want at most %v", p95, budget)
 	}
 }
