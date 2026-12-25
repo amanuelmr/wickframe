@@ -258,7 +258,7 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		c.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, nil, "Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site")
 	})
 
-	t.Run("one user cannot reach another's layouts, drawings or watchlists", func(t *testing.T) {
+	t.Run("one user cannot reach another's layouts, drawings, watchlists, alerts or channels", func(t *testing.T) {
 		s := startServer(t, settings(t))
 		admin := s.setUp(t)
 		addAnn(admin)
@@ -282,6 +282,12 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			ID string `json:"id"`
 		}
 		admin.must(http.StatusCreated, http.MethodPost, "/api/v1/alerts", demoAlert, &al)
+		var ch struct {
+			ID string `json:"id"`
+		}
+		admin.must(http.StatusCreated, http.MethodPost, "/api/v1/notification-channels", map[string]any{
+			"kind": "ntfy", "name": "phone", "settings": map[string]string{"server": "https://ntfy.invalid", "topic": "t"}, "secrets": map[string]string{"token": "tk_admin"},
+		}, &ch)
 		const did = "019b4a6e-0000-7000-8000-0000000000d1"
 		admin.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", map[string]any{
 			"layout": lid, "instrument": "fake:DEMO",
@@ -310,6 +316,10 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 			{http.MethodPost, "/api/v1/alerts/" + al.ID + ":resume", nil},
 			{http.MethodGet, "/api/v1/alerts/" + al.ID + "/events", nil},
 			{http.MethodDelete, "/api/v1/alerts/" + al.ID, nil},
+			{http.MethodGet, "/api/v1/notification-channels/" + ch.ID, nil},
+			{http.MethodPatch, "/api/v1/notification-channels/" + ch.ID, map[string]string{"name": "mine"}},
+			{http.MethodPost, "/api/v1/notification-channels/" + ch.ID + ":test", nil},
+			{http.MethodDelete, "/api/v1/notification-channels/" + ch.ID, nil},
 		} {
 			if code, body := ann.do(r.method, r.path, r.body, "If-Match", `"1"`); code != http.StatusNotFound {
 				t.Errorf("ann: %s %s = %d %s, want 404", r.method, r.path, code, body)
@@ -326,6 +336,15 @@ func runAuthSuite(t *testing.T, settings func(t *testing.T) map[string]any) {
 		ann.must(http.StatusOK, http.MethodGet, "/api/v1/alerts", nil, &annAlerts)
 		if len(annAlerts.Items) != 0 {
 			t.Errorf("ann's alerts = %+v, want none", annAlerts.Items)
+		}
+		withChannel := maps.Clone(demoAlert)
+		withChannel["channels"] = []string{ch.ID}
+		if code, body := ann.do(http.MethodPost, "/api/v1/alerts", withChannel); code != http.StatusUnprocessableEntity || !strings.Contains(body, "body.channels") {
+			t.Errorf("ann: an alert with admin's channel = %d %s, want 422 at body.channels", code, body)
+		}
+		ann.must(http.StatusOK, http.MethodGet, "/api/v1/notification-channels", nil, &annAlerts)
+		if len(annAlerts.Items) != 0 {
+			t.Errorf("ann's channels = %+v, want none", annAlerts.Items)
 		}
 		ann.must(http.StatusOK, http.MethodGet, "/api/v1/layouts", nil, &annLayouts)
 		if len(annLayouts.Items) != 1 || annLayouts.Items[0].ID == lid {

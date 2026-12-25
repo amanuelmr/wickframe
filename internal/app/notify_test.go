@@ -18,17 +18,22 @@ import (
 	"github.com/amanuelmr/wickframe/internal/notify/webhooksig"
 )
 
-// An alert notifies its webhook, signed, and the delivery is listed with its
-// attempt; the channel's secret is never returned after it was made.
+// An alert notifies its webhook, signed, retrying with the same webhook-id
+// when the receiver asks, and the delivery is listed with its attempts; the
+// channel's secret is never returned after it was made, nor logged.
 func TestAFiringIsDeliveredToItsWebhookSigned(t *testing.T) {
 	var mu sync.Mutex
 	var hooks []*http.Request
 	var bodies [][]byte
-	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
+		defer mu.Unlock()
 		hooks, bodies = append(hooks, r), append(bodies, b)
-		mu.Unlock()
+		if len(hooks) == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 	}))
 	defer receiver.Close()
 
@@ -40,7 +45,8 @@ func TestAFiringIsDeliveredToItsWebhookSigned(t *testing.T) {
 	done := make(chan error, 1)
 	// The receiver is on loopback, which channels reach only when allowed.
 	opts := options(t, t.TempDir(), map[string]any{"notify.allowPrivateHosts": []string{"127.0.0.1/32"}})
-	go func() { done <- Run(ctx, ln, opts, slog.New(slog.DiscardHandler)) }()
+	var logs syncBuffer
+	go func() { done <- Run(ctx, ln, opts, slog.New(slog.NewTextHandler(&logs, nil))) }()
 	defer func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -84,23 +90,28 @@ func TestAFiringIsDeliveredToItsWebhookSigned(t *testing.T) {
 		t.Fatalf("POST /api/v1/alerts = %d", code)
 	}
 	// The fake market ticks once a second; the dispatcher polls once a second.
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(25 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		mu.Lock()
 		n := len(hooks)
 		mu.Unlock()
-		if n > 0 {
+		if n >= 2 {
 			break
 		}
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(hooks) != 1 {
-		t.Fatalf("the receiver got %d deliveries, want 1", len(hooks))
+	if len(hooks) != 2 {
+		t.Fatalf("the receiver got %d requests, want a refused one and its retry", len(hooks))
 	}
-	h := hooks[0].Header
 	key, _ := webhooksig.DecodeSecret(ch.SigningSecret)
-	if err := webhooksig.Verify(key, h.Get("webhook-id"), h.Get("webhook-timestamp"), h.Get("webhook-signature"), bodies[0], time.Now(), webhooksig.DefaultTolerance); err != nil {
-		t.Errorf("signature: %v", err)
+	for i, r := range hooks {
+		h := r.Header
+		if err := webhooksig.Verify(key, h.Get("webhook-id"), h.Get("webhook-timestamp"), h.Get("webhook-signature"), bodies[i], time.Now(), webhooksig.DefaultTolerance); err != nil {
+			t.Errorf("request %d signature: %v", i, err)
+		}
+	}
+	if a, b := hooks[0].Header.Get("webhook-id"), hooks[1].Header.Get("webhook-id"); a == "" || a != b {
+		t.Errorf("webhook-id %q then %q, want the same idempotency key on the retry", a, b)
 	}
 	var ev struct {
 		Type  string `json:"type"`
@@ -142,7 +153,10 @@ func TestAFiringIsDeliveredToItsWebhookSigned(t *testing.T) {
 		} `json:"history"`
 	}
 	call(http.MethodGet, "/api/v1/notification-deliveries/"+page.Items[0].ID, "", &d)
-	if len(d.History) != 1 || d.History[0].Result != "ok" || d.History[0].HTTPStatus != 200 {
-		t.Errorf("attempts = %+v, want one ok with 200", d.History)
+	if len(d.History) != 2 || d.History[0].Result != "retry" || d.History[0].HTTPStatus != 503 || d.History[1].Result != "ok" || d.History[1].HTTPStatus != 200 {
+		t.Errorf("attempts = %+v, want a retry on 503, then ok with 200", d.History)
+	}
+	if l := logs.String(); !strings.Contains(l, "deliver a notification") || strings.Contains(l, strings.TrimPrefix(ch.SigningSecret, "whsec_")) {
+		t.Errorf("logs hold no failed attempt, or the signing secret:\n%s", l)
 	}
 }
