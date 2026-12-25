@@ -10,9 +10,9 @@ test('make a webhook channel, test it and have an alert notify it', async ({ pag
   await page.getByLabel('URL', { exact: true }).fill('http://127.0.0.1:9/hook');
   await page.getByLabel(/^Allow plain http/).fill('true');
   await page.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByLabel('Signing secret')).toHaveValue(/^whsec_/);
+  await expect(page.getByLabel('Signing secret', { exact: true })).toHaveValue(/^whsec_/);
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByLabel('Signing secret')).toHaveCount(0);
+  await expect(page.getByLabel('Signing secret', { exact: true })).toHaveCount(0);
   const row = page.getByRole('row').filter({ hasText: 'Bot' });
   await expect(row).toContainText('signingSecret');
 
