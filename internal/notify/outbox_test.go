@@ -22,6 +22,7 @@ type memOutbox struct {
 	rows     map[id.ID]*row
 	attempts []Attempt
 	problems map[id.ID]string
+	events   map[id.ID]Event
 }
 
 type row struct {
@@ -56,6 +57,12 @@ func (m *memOutbox) Finish(_ context.Context, f Finish) error {
 	return nil
 }
 
+func (m *memOutbox) SystemEvent(_ context.Context, event id.ID) (Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.events[event], nil
+}
+
 type fixedMessages struct{}
 
 func (fixedMessages) Message(context.Context, id.ID) (Message, error) {
@@ -80,15 +87,17 @@ type scripted struct {
 	mu      sync.Mutex
 	results []SendResult
 	keys    []string
+	msgs    []Message
 }
 
 func (s *scripted) Kind() Kind            { return Webhook }
 func (s *scripted) Settings() []Setting   { return nil }
 func (s *scripted) Validate(Config) error { return nil }
-func (s *scripted) Send(_ context.Context, cfg Config, _ Message) SendResult {
+func (s *scripted) Send(_ context.Context, cfg Config, msg Message) SendResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.keys = append(s.keys, cfg.Key)
+	s.msgs = append(s.msgs, msg)
 	r := s.results[0]
 	if len(s.results) > 1 {
 		s.results = s.results[1:]
@@ -105,7 +114,7 @@ func newDispatcher(out *memOutbox, n Notifier, clk clock.Clock) *Dispatcher {
 }
 
 func outbox(ds ...Delivery) *memOutbox {
-	m := &memOutbox{rows: map[id.ID]*row{}, problems: map[id.ID]string{}}
+	m := &memOutbox{rows: map[id.ID]*row{}, problems: map[id.ID]string{}, events: map[id.ID]Event{}}
 	for _, d := range ds {
 		m.rows[d.ID] = &row{d: d, status: Pending, next: t0.UnixMilli()}
 	}
@@ -123,6 +132,33 @@ func run(t *testing.T, d *Dispatcher, clk *clock.Fake, at ...time.Duration) {
 		d.sending.Wait()
 	}
 }
+
+func TestTheAppsOwnEventGoesOnlyToWebhooks(t *testing.T) {
+	ev := Event{ID: id.New(t0), Type: SourceDown, At: t0.UnixMilli(), Source: SourceState{Slug: "binance", State: "error"}}
+	for kind, want := range map[Kind]Status{Webhook: Delivered, Email: Failed} {
+		del := Delivery{ID: id.New(t0), SystemEvent: ev.ID, Channel: id.New(t0), Key: "e:c"}
+		out := outbox(del)
+		out.events[ev.ID] = ev
+		n := &scripted{results: []SendResult{{}}}
+		clk := clock.NewFake(t0)
+		d := NewDispatcher(out, fixedMessages{}, oneConfig{kind}, []Notifier{n, kindOf{n, Email}}, noMetrics{}, clk, slog.New(slog.DiscardHandler))
+		run(t, d, clk, 0)
+		if got := out.rows[del.ID].status; got != want {
+			t.Errorf("%s: %s, want %s", kind, got, want)
+		}
+		if kind == Webhook && (len(n.msgs) != 1 || n.msgs[0].Event == nil || n.msgs[0].Event.Source.Slug != "binance") {
+			t.Errorf("webhook sent %+v, want the event", n.msgs)
+		}
+	}
+}
+
+// kindOf is a notifier of another kind.
+type kindOf struct {
+	Notifier
+	kind Kind
+}
+
+func (k kindOf) Kind() Kind { return k.kind }
 
 func TestAFailingReceiverIsRetriedOnTheScheduleThenTheDeliveryFails(t *testing.T) {
 	channel := id.New(t0)

@@ -197,6 +197,7 @@ type NotificationOutbox struct {
 	LastError      *string
 	CreatedAt      int64
 	UpdatedAt      int64
+	SystemEventID  pgtype.UUID
 }
 
 type PasswordCredential struct {
@@ -216,6 +217,13 @@ type Session struct {
 type SourceSlug struct {
 	Slug      string
 	Connector string
+}
+
+type SystemEvent struct {
+	ID        pgtype.UUID
+	Type      string
+	Data      []byte
+	CreatedAt int64
 }
 
 type User struct {

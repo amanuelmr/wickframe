@@ -19,7 +19,7 @@ WITH due AS (
 )
 UPDATE notification_outbox o SET attempts = o.attempts + 1, next_attempt_at = $1, updated_at = $2
 FROM due WHERE o.id = due.id
-RETURNING o.id, o.event_id, o.channel_id, o.idempotency_key, o.attempts, o.next_attempt_at
+RETURNING o.id, o.event_id, o.system_event_id, o.channel_id, o.idempotency_key, o.attempts, o.next_attempt_at
 `
 
 type ClaimOutboxParams struct {
@@ -31,6 +31,7 @@ type ClaimOutboxParams struct {
 type ClaimOutboxRow struct {
 	ID             pgtype.UUID
 	EventID        pgtype.UUID
+	SystemEventID  pgtype.UUID
 	ChannelID      pgtype.UUID
 	IdempotencyKey string
 	Attempts       int32
@@ -49,6 +50,7 @@ func (q *Queries) ClaimOutbox(ctx context.Context, arg ClaimOutboxParams) ([]Cla
 		if err := rows.Scan(
 			&i.ID,
 			&i.EventID,
+			&i.SystemEventID,
 			&i.ChannelID,
 			&i.IdempotencyKey,
 			&i.Attempts,
@@ -92,13 +94,15 @@ func (q *Queries) FinishOutbox(ctx context.Context, arg FinishOutboxParams) erro
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT o.id, o.event_id, e.alert_id, a.name AS alert_name, o.channel_id, COALESCE(c.name, '') AS channel_name, COALESCE(c.kind, '') AS kind,
+SELECT o.id, COALESCE(o.event_id, o.system_event_id) AS event_id, COALESCE(se.type, 'alert.fired') AS event_type, e.alert_id,
+    COALESCE(a.name, '') AS alert_name, o.channel_id, COALESCE(c.name, '') AS channel_name, COALESCE(c.kind, '') AS kind,
     o.status, o.attempts, o.next_attempt_at, COALESCE(o.last_error, '') AS last_error, o.created_at, o.updated_at
 FROM notification_outbox o
-JOIN alert_events e ON e.id = o.event_id
-JOIN alerts a ON a.id = e.alert_id
+LEFT JOIN alert_events e ON e.id = o.event_id
+LEFT JOIN alerts a ON a.id = e.alert_id
+LEFT JOIN system_events se ON se.id = o.system_event_id
 LEFT JOIN notification_channels c ON c.id = o.channel_id
-WHERE o.id = $1 AND a.owner_id = $2 AND o.channel_id IS NOT NULL
+WHERE o.id = $1 AND COALESCE(a.owner_id, c.owner_id) = $2 AND o.channel_id IS NOT NULL
 `
 
 type GetDeliveryParams struct {
@@ -109,6 +113,7 @@ type GetDeliveryParams struct {
 type GetDeliveryRow struct {
 	ID            pgtype.UUID
 	EventID       pgtype.UUID
+	EventType     string
 	AlertID       pgtype.UUID
 	AlertName     string
 	ChannelID     pgtype.UUID
@@ -128,6 +133,7 @@ func (q *Queries) GetDelivery(ctx context.Context, arg GetDeliveryParams) (GetDe
 	err := row.Scan(
 		&i.ID,
 		&i.EventID,
+		&i.EventType,
 		&i.AlertID,
 		&i.AlertName,
 		&i.ChannelID,
@@ -205,13 +211,15 @@ func (q *Queries) ListAttempts(ctx context.Context, outboxID pgtype.UUID) ([]Not
 }
 
 const listDeliveries = `-- name: ListDeliveries :many
-SELECT o.id, o.event_id, e.alert_id, a.name AS alert_name, o.channel_id, COALESCE(c.name, '') AS channel_name, COALESCE(c.kind, '') AS kind,
+SELECT o.id, COALESCE(o.event_id, o.system_event_id) AS event_id, COALESCE(se.type, 'alert.fired') AS event_type, e.alert_id,
+    COALESCE(a.name, '') AS alert_name, o.channel_id, COALESCE(c.name, '') AS channel_name, COALESCE(c.kind, '') AS kind,
     o.status, o.attempts, o.next_attempt_at, COALESCE(o.last_error, '') AS last_error, o.created_at, o.updated_at
 FROM notification_outbox o
-JOIN alert_events e ON e.id = o.event_id
-JOIN alerts a ON a.id = e.alert_id
+LEFT JOIN alert_events e ON e.id = o.event_id
+LEFT JOIN alerts a ON a.id = e.alert_id
+LEFT JOIN system_events se ON se.id = o.system_event_id
 LEFT JOIN notification_channels c ON c.id = o.channel_id
-WHERE a.owner_id = $1 AND o.channel_id IS NOT NULL AND o.id < $2
+WHERE COALESCE(a.owner_id, c.owner_id) = $1 AND o.channel_id IS NOT NULL AND o.id < $2
     AND ($3::text = '' OR o.status = $3)
     AND ($4::uuid IS NULL OR e.alert_id = $4)
 ORDER BY o.id DESC
@@ -229,6 +237,7 @@ type ListDeliveriesParams struct {
 type ListDeliveriesRow struct {
 	ID            pgtype.UUID
 	EventID       pgtype.UUID
+	EventType     string
 	AlertID       pgtype.UUID
 	AlertName     string
 	ChannelID     pgtype.UUID
@@ -260,6 +269,7 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.EventID,
+			&i.EventType,
 			&i.AlertID,
 			&i.AlertName,
 			&i.ChannelID,
@@ -285,7 +295,8 @@ func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) 
 const retryDelivery = `-- name: RetryDelivery :execrows
 UPDATE notification_outbox SET status = 'pending', next_attempt_at = $1, updated_at = $1
 WHERE notification_outbox.id = $2 AND status = 'failed' AND channel_id IS NOT NULL
-    AND event_id IN (SELECT e.id FROM alert_events e JOIN alerts a ON a.id = e.alert_id WHERE a.owner_id = $3)
+    AND (event_id IN (SELECT e.id FROM alert_events e JOIN alerts a ON a.id = e.alert_id WHERE a.owner_id = $3)
+        OR system_event_id IS NOT NULL AND channel_id IN (SELECT c.id FROM notification_channels c WHERE c.owner_id = $3))
 `
 
 type RetryDeliveryParams struct {

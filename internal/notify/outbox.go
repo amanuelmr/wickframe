@@ -18,13 +18,15 @@ import (
 )
 
 // Delivery is one outbox row: an alert event to notify a channel of, or the
-// app itself when Channel is zero.
+// app itself when Channel is zero; or the app's own event, SystemEvent, to
+// send to a webhook channel.
 type Delivery struct {
-	ID       id.ID
-	Event    id.ID
-	Channel  id.ID
-	Key      string // the idempotency key, stable across attempts
-	Attempts int32  // with the one claimed
+	ID          id.ID
+	Event       id.ID
+	SystemEvent id.ID
+	Channel     id.ID
+	Key         string // the idempotency key, stable across attempts
+	Attempts    int32  // with the one claimed
 }
 
 // Status is where a delivery is.
@@ -76,6 +78,8 @@ type Outbox interface {
 	Claim(ctx context.Context, now, until int64, limit int) ([]Delivery, error)
 	// Finish records an attempt and what it leaves of the delivery.
 	Finish(ctx context.Context, f Finish) error
+	// SystemEvent returns one of the app's own events.
+	SystemEvent(ctx context.Context, event id.ID) (Event, error)
 }
 
 // Messages returns the message of an alert event.
@@ -242,8 +246,17 @@ func (d *Dispatcher) send(ctx context.Context, del Delivery) (Kind, SendResult) 
 	if n == nil {
 		return kind, SendResult{Err: fmt.Errorf("no %s channels in this build", kind), Permanent: true}
 	}
-	msg, err := d.messages.Message(ctx, del.Event)
-	if err != nil {
+	var msg Message
+	if del.SystemEvent != (id.ID{}) {
+		if kind != Webhook {
+			return kind, SendResult{Err: errors.New("only webhook channels take the app's events"), Permanent: true}
+		}
+		ev, err := d.outbox.SystemEvent(ctx, del.SystemEvent)
+		if err != nil {
+			return kind, SendResult{Err: fmt.Errorf("load the event: %w", err)}
+		}
+		msg.Event = &ev
+	} else if msg, err = d.messages.Message(ctx, del.Event); err != nil {
 		return kind, SendResult{Err: fmt.Errorf("load the alert event: %w", err)}
 	}
 	cfg.Key = del.Key

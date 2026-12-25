@@ -70,6 +70,8 @@ type Message struct {
 	Late       bool
 	URL        string
 	Template   string `json:"-"`
+	// Event, when set, is the app's own event to send instead of a firing.
+	Event *Event `json:"-"`
 	// Fields the webhook event carries.
 	AlertID string    `json:"-"`
 	EventID string    `json:"-"`

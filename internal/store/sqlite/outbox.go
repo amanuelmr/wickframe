@@ -24,9 +24,70 @@ func (s *Store) Claim(ctx context.Context, now, until int64, limit int) ([]notif
 	}
 	out := make([]notify.Delivery, len(rows))
 	for i, r := range rows {
-		out[i] = notify.Delivery{ID: id.ID(r.ID), Event: id.ID(r.EventID), Key: r.IdempotencyKey, Attempts: int32(r.Attempts)} //nolint:gosec // a count of attempts
+		out[i] = notify.Delivery{ID: id.ID(r.ID), Key: r.IdempotencyKey, Attempts: int32(r.Attempts)} //nolint:gosec // a count of attempts
+		if r.EventID != nil {
+			out[i].Event = id.ID(r.EventID)
+		}
+		if r.SystemEventID != nil {
+			out[i].SystemEvent = id.ID(r.SystemEventID)
+		}
 		if r.ChannelID != nil {
 			out[i].Channel = id.ID(r.ChannelID)
+		}
+	}
+	return out, nil
+}
+
+// SystemEvent implements notify.Outbox.
+func (s *Store) SystemEvent(ctx context.Context, event id.ID) (notify.Event, error) {
+	r, err := s.r.GetSystemEvent(ctx, event[:])
+	if errors.Is(err, sql.ErrNoRows) {
+		return notify.Event{}, notify.ErrNotFound
+	}
+	if err != nil {
+		return notify.Event{}, fmt.Errorf("event %s: %w", event, err)
+	}
+	ev := notify.Event{ID: id.ID(r.ID), Type: r.Type, At: r.CreatedAt}
+	if err := json.Unmarshal([]byte(r.Data), &ev.Source); err != nil {
+		return notify.Event{}, fmt.Errorf("event %s: %w", event, err)
+	}
+	return ev, nil
+}
+
+// AddSystemEvent implements notify.Repository.
+func (s *Store) AddSystemEvent(ctx context.Context, ev notify.Event, deliveries []notify.Delivery) error {
+	data, err := json.Marshal(ev.Source)
+	if err != nil {
+		return fmt.Errorf("add event: %w", err)
+	}
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		if err := q.InsertSystemEvent(ctx, db.InsertSystemEventParams{ID: ev.ID[:], Type: ev.Type, Data: string(data), CreatedAt: ev.At}); err != nil {
+			return err
+		}
+		for _, d := range deliveries {
+			err := q.InsertSystemOutbox(ctx, db.InsertSystemOutboxParams{ID: d.ID[:], SystemEventID: ev.ID[:], ChannelID: d.Channel[:], IdempotencyKey: d.Key, At: ev.At})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("add event %s: %w", ev.ID, err)
+	}
+	return nil
+}
+
+// EnabledChannels implements notify.Repository.
+func (s *Store) EnabledChannels(ctx context.Context, kind notify.Kind) ([]notify.Channel, error) {
+	rows, err := s.r.ListEnabledChannels(ctx, string(kind))
+	if err != nil {
+		return nil, fmt.Errorf("enabled channels: %w", err)
+	}
+	out := make([]notify.Channel, len(rows))
+	for i, r := range rows {
+		if out[i], err = toChannel(r, nil); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -107,7 +168,7 @@ func (s *Store) RetryDelivery(ctx context.Context, owner, d id.ID, now int64) er
 
 func toDelivery(r db.GetDeliveryRow) notify.DeliveryView {
 	return notify.DeliveryView{
-		ID: id.ID(r.ID), Event: id.ID(r.EventID), Alert: id.ID(r.AlertID), AlertName: r.AlertName, Channel: id.ID(r.ChannelID),
+		ID: id.ID(r.ID), Event: id.ID(r.EventID), Type: r.EventType, Alert: optionalID(r.AlertID), AlertName: r.AlertName, Channel: id.ID(r.ChannelID),
 		ChannelName: r.ChannelName, Kind: notify.Kind(r.Kind), Status: notify.Status(r.Status), Attempts: int32(r.Attempts), //nolint:gosec // a count of attempts
 		NextAt: r.NextAttemptAt, LastError: r.LastError, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -204,6 +265,14 @@ func toChannel(r db.NotificationChannel, err error) (notify.Channel, error) {
 		return notify.Channel{}, fmt.Errorf("channel %s settings: %w", c.ID, err)
 	}
 	return c, nil
+}
+
+// optionalID is the zero ID for NULL.
+func optionalID(b []byte) id.ID {
+	if b == nil {
+		return id.ID{}
+	}
+	return id.ID(b)
 }
 
 // alertFilter is NULL, matching every alert, for the zero ID.

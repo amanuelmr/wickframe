@@ -71,6 +71,9 @@ func TestContract(t *testing.T) {
 	t.Run("outbox", func(t *testing.T) {
 		storetest.TestOutbox(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
 	})
+	t.Run("system events", func(t *testing.T) {
+		storetest.TestSystemEvents(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
+	})
 	t.Run("channels", func(t *testing.T) {
 		storetest.TestChannels(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
 	})
