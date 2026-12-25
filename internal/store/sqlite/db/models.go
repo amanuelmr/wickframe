@@ -23,6 +23,12 @@ type Alert struct {
 	Generation    int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	Message       string
+}
+
+type AlertChannel struct {
+	AlertID   []byte
+	ChannelID []byte
 }
 
 type AlertEvent struct {
@@ -154,6 +160,30 @@ type Layout struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+type NotificationAttempt struct {
+	ID         []byte
+	OutboxID   []byte
+	At         int64
+	DurationMs int64
+	Result     string
+	HttpStatus sql.NullInt64
+	Error      sql.NullString
+}
+
+type NotificationChannel struct {
+	ID        []byte
+	OwnerID   []byte
+	Kind      string
+	Name      string
+	Settings  string
+	Secrets   string
+	Enabled   int64
+	Problem   string
+	Version   int64
+	CreatedAt int64
+	UpdatedAt int64
 }
 
 type NotificationOutbox struct {

@@ -11,41 +11,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const dueOutbox = `-- name: DueOutbox :many
-
-SELECT id, event_id, idempotency_key, attempts FROM notification_outbox
-WHERE status = 'pending' AND next_attempt_at <= $1
-ORDER BY next_attempt_at, id
-LIMIT $2
+const claimOutbox = `-- name: ClaimOutbox :many
+WITH due AS (
+    SELECT id FROM notification_outbox WHERE status = 'pending' AND next_attempt_at <= $2
+    ORDER BY next_attempt_at, id LIMIT $3
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE notification_outbox o SET attempts = o.attempts + 1, next_attempt_at = $1, updated_at = $2
+FROM due WHERE o.id = due.id
+RETURNING o.id, o.event_id, o.channel_id, o.idempotency_key, o.attempts, o.next_attempt_at
 `
 
-type DueOutboxParams struct {
+type ClaimOutboxParams struct {
+	Until    int64
 	Now      int64
 	PageSize int32
 }
 
-type DueOutboxRow struct {
+type ClaimOutboxRow struct {
 	ID             pgtype.UUID
 	EventID        pgtype.UUID
+	ChannelID      pgtype.UUID
 	IdempotencyKey string
 	Attempts       int32
+	NextAttemptAt  int64
 }
 
-// SPDX-License-Identifier: AGPL-3.0-only
-func (q *Queries) DueOutbox(ctx context.Context, arg DueOutboxParams) ([]DueOutboxRow, error) {
-	rows, err := q.db.Query(ctx, dueOutbox, arg.Now, arg.PageSize)
+func (q *Queries) ClaimOutbox(ctx context.Context, arg ClaimOutboxParams) ([]ClaimOutboxRow, error) {
+	rows, err := q.db.Query(ctx, claimOutbox, arg.Until, arg.Now, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []DueOutboxRow
+	var items []ClaimOutboxRow
 	for rows.Next() {
-		var i DueOutboxRow
+		var i ClaimOutboxRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.EventID,
+			&i.ChannelID,
 			&i.IdempotencyKey,
 			&i.Attempts,
+			&i.NextAttemptAt,
 		); err != nil {
 			return nil, err
 		}
@@ -57,17 +64,251 @@ func (q *Queries) DueOutbox(ctx context.Context, arg DueOutboxParams) ([]DueOutb
 	return items, nil
 }
 
-const markOutboxDelivered = `-- name: MarkOutboxDelivered :exec
-UPDATE notification_outbox SET status = 'delivered', attempts = attempts + 1, last_error = NULL, updated_at = $1
-WHERE id = $2
+const finishOutbox = `-- name: FinishOutbox :exec
+
+UPDATE notification_outbox
+SET status = $1, next_attempt_at = $2, last_error = $3, updated_at = $4
+WHERE id = $5
 `
 
-type MarkOutboxDeliveredParams struct {
-	At int64
-	ID pgtype.UUID
+type FinishOutboxParams struct {
+	Status        string
+	NextAttemptAt int64
+	LastError     *string
+	At            int64
+	ID            pgtype.UUID
 }
 
-func (q *Queries) MarkOutboxDelivered(ctx context.Context, arg MarkOutboxDeliveredParams) error {
-	_, err := q.db.Exec(ctx, markOutboxDelivered, arg.At, arg.ID)
+// SPDX-License-Identifier: AGPL-3.0-only
+func (q *Queries) FinishOutbox(ctx context.Context, arg FinishOutboxParams) error {
+	_, err := q.db.Exec(ctx, finishOutbox,
+		arg.Status,
+		arg.NextAttemptAt,
+		arg.LastError,
+		arg.At,
+		arg.ID,
+	)
+	return err
+}
+
+const getDelivery = `-- name: GetDelivery :one
+SELECT o.id, o.event_id, e.alert_id, a.name AS alert_name, o.channel_id, COALESCE(c.name, '') AS channel_name, COALESCE(c.kind, '') AS kind,
+    o.status, o.attempts, o.next_attempt_at, COALESCE(o.last_error, '') AS last_error, o.created_at, o.updated_at
+FROM notification_outbox o
+JOIN alert_events e ON e.id = o.event_id
+JOIN alerts a ON a.id = e.alert_id
+LEFT JOIN notification_channels c ON c.id = o.channel_id
+WHERE o.id = $1 AND a.owner_id = $2 AND o.channel_id IS NOT NULL
+`
+
+type GetDeliveryParams struct {
+	ID      pgtype.UUID
+	OwnerID pgtype.UUID
+}
+
+type GetDeliveryRow struct {
+	ID            pgtype.UUID
+	EventID       pgtype.UUID
+	AlertID       pgtype.UUID
+	AlertName     string
+	ChannelID     pgtype.UUID
+	ChannelName   string
+	Kind          string
+	Status        string
+	Attempts      int32
+	NextAttemptAt int64
+	LastError     string
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+func (q *Queries) GetDelivery(ctx context.Context, arg GetDeliveryParams) (GetDeliveryRow, error) {
+	row := q.db.QueryRow(ctx, getDelivery, arg.ID, arg.OwnerID)
+	var i GetDeliveryRow
+	err := row.Scan(
+		&i.ID,
+		&i.EventID,
+		&i.AlertID,
+		&i.AlertName,
+		&i.ChannelID,
+		&i.ChannelName,
+		&i.Kind,
+		&i.Status,
+		&i.Attempts,
+		&i.NextAttemptAt,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertAttempt = `-- name: InsertAttempt :exec
+INSERT INTO notification_attempts (id, outbox_id, at, duration_ms, result, http_status, error)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertAttemptParams struct {
+	ID         pgtype.UUID
+	OutboxID   pgtype.UUID
+	At         int64
+	DurationMs int32
+	Result     string
+	HttpStatus *int32
+	Error      *string
+}
+
+func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) error {
+	_, err := q.db.Exec(ctx, insertAttempt,
+		arg.ID,
+		arg.OutboxID,
+		arg.At,
+		arg.DurationMs,
+		arg.Result,
+		arg.HttpStatus,
+		arg.Error,
+	)
+	return err
+}
+
+const listAttempts = `-- name: ListAttempts :many
+SELECT id, outbox_id, at, duration_ms, result, http_status, error FROM notification_attempts
+WHERE outbox_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListAttempts(ctx context.Context, outboxID pgtype.UUID) ([]NotificationAttempt, error) {
+	rows, err := q.db.Query(ctx, listAttempts, outboxID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotificationAttempt
+	for rows.Next() {
+		var i NotificationAttempt
+		if err := rows.Scan(
+			&i.ID,
+			&i.OutboxID,
+			&i.At,
+			&i.DurationMs,
+			&i.Result,
+			&i.HttpStatus,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeliveries = `-- name: ListDeliveries :many
+SELECT o.id, o.event_id, e.alert_id, a.name AS alert_name, o.channel_id, COALESCE(c.name, '') AS channel_name, COALESCE(c.kind, '') AS kind,
+    o.status, o.attempts, o.next_attempt_at, COALESCE(o.last_error, '') AS last_error, o.created_at, o.updated_at
+FROM notification_outbox o
+JOIN alert_events e ON e.id = o.event_id
+JOIN alerts a ON a.id = e.alert_id
+LEFT JOIN notification_channels c ON c.id = o.channel_id
+WHERE a.owner_id = $1 AND o.channel_id IS NOT NULL AND o.id < $2
+    AND ($3::text = '' OR o.status = $3)
+ORDER BY o.id DESC
+LIMIT $4
+`
+
+type ListDeliveriesParams struct {
+	OwnerID  pgtype.UUID
+	Before   pgtype.UUID
+	Status   string
+	PageSize int32
+}
+
+type ListDeliveriesRow struct {
+	ID            pgtype.UUID
+	EventID       pgtype.UUID
+	AlertID       pgtype.UUID
+	AlertName     string
+	ChannelID     pgtype.UUID
+	ChannelName   string
+	Kind          string
+	Status        string
+	Attempts      int32
+	NextAttemptAt int64
+	LastError     string
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+func (q *Queries) ListDeliveries(ctx context.Context, arg ListDeliveriesParams) ([]ListDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, listDeliveries,
+		arg.OwnerID,
+		arg.Before,
+		arg.Status,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeliveriesRow
+	for rows.Next() {
+		var i ListDeliveriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventID,
+			&i.AlertID,
+			&i.AlertName,
+			&i.ChannelID,
+			&i.ChannelName,
+			&i.Kind,
+			&i.Status,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const retryDelivery = `-- name: RetryDelivery :execrows
+UPDATE notification_outbox SET status = 'pending', next_attempt_at = $1, updated_at = $1
+WHERE notification_outbox.id = $2 AND status = 'failed' AND channel_id IS NOT NULL
+    AND event_id IN (SELECT e.id FROM alert_events e JOIN alerts a ON a.id = e.alert_id WHERE a.owner_id = $3)
+`
+
+type RetryDeliveryParams struct {
+	Now     int64
+	ID      pgtype.UUID
+	OwnerID pgtype.UUID
+}
+
+func (q *Queries) RetryDelivery(ctx context.Context, arg RetryDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryDelivery, arg.Now, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setChannelProblem = `-- name: SetChannelProblem :exec
+UPDATE notification_channels SET problem = $1 WHERE id = $2
+`
+
+type SetChannelProblemParams struct {
+	Problem string
+	ID      pgtype.UUID
+}
+
+func (q *Queries) SetChannelProblem(ctx context.Context, arg SetChannelProblemParams) error {
+	_, err := q.db.Exec(ctx, setChannelProblem, arg.Problem, arg.ID)
 	return err
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -130,5 +131,46 @@ func TestClient_AllowListAndLimits(t *testing.T) {
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/ok", nil)
 	if _, err := Do(httpsOnly, req, 1024); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("https-only: err=%v", err)
+	}
+}
+
+// Server mode allows only public addresses and the allow-list; personal mode
+// adds private LAN ranges; metadata is blocked in every mode.
+func TestPolicyModeMatrix(t *testing.T) {
+	t.Parallel()
+	addrs := map[string]string{"public": "8.8.8.8", "lan": "192.168.1.5", "loopback": "127.0.0.1", "link-local": "169.254.1.1", "metadata": "169.254.169.254"}
+	allowed := map[Mode]map[bool][]string{
+		ModeServer:   {false: {"public"}, true: {"public", "lan", "loopback", "link-local"}},
+		ModePersonal: {false: {"public", "lan"}, true: {"public", "lan", "loopback", "link-local"}},
+	}
+	for mode, byList := range allowed {
+		for listed, want := range byList {
+			p := Policy{Mode: mode}
+			if listed {
+				for _, a := range addrs {
+					p.Allow = append(p.Allow, netip.PrefixFrom(netip.MustParseAddr(a), 32))
+				}
+			}
+			for name, a := range addrs {
+				ok := p.Check(netip.MustParseAddr(a)) == nil
+				if ok != slices.Contains(want, name) {
+					t.Errorf("mode %d, allow-listed %v: %s allowed %v", mode, listed, name, ok)
+				}
+			}
+		}
+	}
+}
+
+func TestClient_ARedirectToAPrivateHostIsRefusedInServerMode(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://10.0.0.1/admin", http.StatusFound)
+	}))
+	defer srv.Close()
+	// The test server stands in for a public host.
+	p := Policy{Mode: ModeServer, Allow: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, strings.NewReader("{}"))
+	if _, err := Do(NewClient(p, ClientOptions{AllowHTTP: true}), req, 1024); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("redirect to 10.0.0.1 = %v, want ErrBlocked", err)
 	}
 }

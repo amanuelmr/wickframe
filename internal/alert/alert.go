@@ -3,9 +3,11 @@
 package alert
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
+	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
 
@@ -20,6 +23,8 @@ import (
 var (
 	ErrNotFound        = errors.New("not found")
 	ErrVersionMismatch = errors.New("version mismatch")
+	// ErrUnknownChannel is a channel that is not the owner's.
+	ErrUnknownChannel = errors.New("unknown channel")
 )
 
 // ValidationError reports one invalid input field, located as in the API
@@ -96,6 +101,9 @@ const MaxBars = 1000
 // MaxName is the longest alert name, in characters.
 const MaxName = 80
 
+// MaxChannels is the most channels an alert notifies.
+const MaxChannels = 10
+
 // Alert is a condition on an instrument's timeframe that fires under a
 // policy (03 §4).
 type Alert struct {
@@ -108,6 +116,8 @@ type Alert struct {
 	Rearm      time.Duration // every_time only
 	ExpiresAt  int64         // Unix ms UTC; 0 for never
 	Enabled    bool          // false when paused, or a once alert that fired
+	Channels   []id.ID       // the owner's channels to notify, besides the app
+	Message    string        // the notification's template, or "" for the default
 	Version    int32
 	CreatedAt  int64 // Unix ms UTC
 	UpdatedAt  int64
@@ -134,6 +144,13 @@ func validate(a *Alert, now time.Time) error {
 	}
 	if a.ExpiresAt != 0 && a.ExpiresAt <= now.UnixMilli() {
 		return &ValidationError{Field: "body.expiresAt", Message: "must be in the future"}
+	}
+	if err := notify.ParseTemplate(a.Message); err != nil {
+		return &ValidationError{Field: "body.message", Message: err.Error()}
+	}
+	slices.SortFunc(a.Channels, func(x, y id.ID) int { return bytes.Compare(x[:], y[:]) })
+	if a.Channels = slices.Compact(a.Channels); len(a.Channels) > MaxChannels {
+		return &ValidationError{Field: "body.channels", Message: fmt.Sprintf("at most %d", MaxChannels)}
 	}
 	return validCondition(&a.Condition)
 }

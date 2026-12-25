@@ -136,6 +136,17 @@ func (m *memRepo) Commit(_ context.Context, c alert.Commit) error {
 	return nil
 }
 
+func (m *memRepo) Event(_ context.Context, e id.ID) (alert.Owned, alert.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ev := range m.events {
+		if ev.ID == e {
+			return m.alerts[ev.Alert], ev, nil
+		}
+	}
+	return alert.Owned{}, alert.Event{}, alert.ErrNotFound
+}
+
 // fired returns the events stored, oldest first.
 func (m *memRepo) fired() []alert.Event {
 	m.mu.Lock()

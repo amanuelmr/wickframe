@@ -599,8 +599,8 @@ func TestEveryRouteEnforcesItsTokenScope(t *testing.T) {
 			if reads := op.Method == http.MethodGet; reads && need == identity.ScopeWrite || !reads && need == identity.ScopeRead {
 				t.Errorf("%s %s needs the %s scope", op.Method, path, need)
 			}
-			if alerts := strings.HasPrefix(path, "/api/v1/alerts"); alerts != (need == identity.ScopeAlerts) {
-				t.Errorf("%s %s needs the %s scope, want alerts exactly for the alerts operations", op.Method, path, need)
+			if alerts := strings.HasPrefix(path, "/api/v1/alerts") || strings.HasPrefix(path, "/api/v1/notification-"); alerts != (need == identity.ScopeAlerts) {
+				t.Errorf("%s %s needs the %s scope, want alerts exactly for the alerts and notification operations", op.Method, path, need)
 			}
 			if session, _ := op.Metadata["session"].(bool); session {
 				if code, body := all.do(op.Method, url, map[string]any{}); code != http.StatusForbidden {

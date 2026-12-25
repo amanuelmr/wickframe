@@ -36,14 +36,24 @@ func (s *Store) Alerts(ctx context.Context, owner, before id.ID, limit int) ([]a
 	if err != nil {
 		return nil, fmt.Errorf("alerts: %w", err)
 	}
+	chans, err := s.q.ListOwnerAlertChannels(ctx, uuid(owner))
+	if err != nil {
+		return nil, fmt.Errorf("alert channels: %w", err)
+	}
+	byAlert := map[id.ID][]id.ID{}
+	for _, c := range chans {
+		byAlert[c.AlertID.Bytes] = append(byAlert[c.AlertID.Bytes], c.ChannelID.Bytes)
+	}
 	out := make([]alert.Alert, len(rows))
 	for i, r := range rows {
 		if out[i], err = toAlert(db.Alert{
 			ID: r.ID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
 			RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			Message: r.Message,
 		}); err != nil {
 			return nil, err
 		}
+		out[i].Channels = byAlert[out[i].ID]
 	}
 	return out, nil
 }
@@ -54,10 +64,45 @@ func (s *Store) Alert(ctx context.Context, owner, a id.ID) (alert.Alert, error) 
 	if err != nil {
 		return alert.Alert{}, fmt.Errorf("alert %s: %w", a, noAlert(err))
 	}
-	return toAlert(db.Alert{
+	out, err := toAlert(db.Alert{
 		ID: r.ID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
 		RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Message: r.Message,
 	})
+	if err != nil {
+		return alert.Alert{}, err
+	}
+	out.Channels, err = s.alertChannels(ctx, out.ID)
+	return out, err
+}
+
+func (s *Store) alertChannels(ctx context.Context, a id.ID) ([]id.ID, error) {
+	rows, err := s.q.ListAlertChannels(ctx, uuid(a))
+	if err != nil {
+		return nil, fmt.Errorf("alert %s channels: %w", a, err)
+	}
+	var out []id.ID
+	for _, c := range rows {
+		out = append(out, c.Bytes)
+	}
+	return out, nil
+}
+
+// setChannels replaces an alert's channels with the owner's channels listed.
+func setChannels(ctx context.Context, q *db.Queries, owner id.ID, a alert.Alert) error {
+	if err := q.DeleteAlertChannels(ctx, uuid(a.ID)); err != nil {
+		return err
+	}
+	for _, c := range a.Channels {
+		n, err := q.InsertAlertChannel(ctx, db.InsertAlertChannelParams{AlertID: uuid(a.ID), ChannelID: uuid(c), OwnerID: uuid(owner)})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return alert.ErrUnknownChannel
+		}
+	}
+	return nil
 }
 
 // CreateAlert implements alert.Repository.
@@ -66,10 +111,16 @@ func (s *Store) CreateAlert(ctx context.Context, owner id.ID, a alert.Alert) err
 	if err != nil {
 		return fmt.Errorf("create alert: %w", err)
 	}
-	err = s.q.InsertAlert(ctx, db.InsertAlertParams{
-		ID: uuid(a.ID), OwnerID: uuid(owner), Name: a.Name, InstrumentKey: a.Instrument, Tf: int16(a.TF), Condition: cond,
-		Policy: string(a.Policy), RearmMs: a.Rearm.Milliseconds(), ExpiresAt: a.ExpiresAt, Enabled: a.Enabled,
-		Version: a.Version, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		err := q.InsertAlert(ctx, db.InsertAlertParams{
+			ID: uuid(a.ID), OwnerID: uuid(owner), Name: a.Name, InstrumentKey: a.Instrument, Tf: int16(a.TF), Condition: cond,
+			Policy: string(a.Policy), RearmMs: a.Rearm.Milliseconds(), ExpiresAt: a.ExpiresAt, Enabled: a.Enabled,
+			Version: a.Version, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, Message: a.Message,
+		})
+		if err != nil {
+			return err
+		}
+		return setChannels(ctx, q, owner, a)
 	})
 	if err != nil {
 		return fmt.Errorf("create alert %s: %w", a.ID, err)
@@ -87,7 +138,7 @@ func (s *Store) UpdateAlert(ctx context.Context, owner id.ID, a alert.Alert, exp
 		n, err := q.UpdateAlert(ctx, db.UpdateAlertParams{
 			Name: a.Name, InstrumentKey: a.Instrument, Tf: int16(a.TF), Condition: cond, Policy: string(a.Policy),
 			RearmMs: a.Rearm.Milliseconds(), ExpiresAt: a.ExpiresAt, Enabled: a.Enabled, Version: a.Version,
-			UpdatedAt: a.UpdatedAt, ID: uuid(a.ID), OwnerID: uuid(owner), Expected: expected, Reset: resetInt(reset),
+			UpdatedAt: a.UpdatedAt, ID: uuid(a.ID), OwnerID: uuid(owner), Expected: expected, Reset: resetInt(reset), Message: a.Message,
 		})
 		if err != nil {
 			return err
@@ -97,6 +148,9 @@ func (s *Store) UpdateAlert(ctx context.Context, owner id.ID, a alert.Alert, exp
 				return cmpErr(err, alert.ErrNotFound)
 			}
 			return alert.ErrVersionMismatch
+		}
+		if err := setChannels(ctx, q, owner, a); err != nil {
+			return err
 		}
 		if reset {
 			return q.DeleteAlertState(ctx, uuid(a.ID))
@@ -142,15 +196,24 @@ func (s *Store) Enabled(ctx context.Context) ([]alert.Owned, error) {
 	if err != nil {
 		return nil, fmt.Errorf("enabled alerts: %w", err)
 	}
+	chans, err := s.q.ListEnabledAlertChannels(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("enabled alert channels: %w", err)
+	}
+	byAlert := map[id.ID][]id.ID{}
+	for _, c := range chans {
+		byAlert[c.AlertID.Bytes] = append(byAlert[c.AlertID.Bytes], c.ChannelID.Bytes)
+	}
 	out := make([]alert.Owned, len(rows))
 	for i, r := range rows {
 		if out[i], err = toOwned(db.Alert{
 			ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
 			RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-			Generation: r.Generation,
+			Generation: r.Generation, Message: r.Message,
 		}, r.State); err != nil {
 			return nil, err
 		}
+		out[i].Channels = byAlert[out[i].ID]
 	}
 	return out, nil
 }
@@ -161,11 +224,40 @@ func (s *Store) OwnedAlert(ctx context.Context, a id.ID) (alert.Owned, error) {
 	if err != nil {
 		return alert.Owned{}, fmt.Errorf("alert %s: %w", a, noAlert(err))
 	}
-	return toOwned(db.Alert{
+	o, err := toOwned(db.Alert{
 		ID: r.ID, OwnerID: r.OwnerID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
 		RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Generation: r.Generation,
+		Generation: r.Generation, Message: r.Message,
 	}, r.State)
+	if err != nil {
+		return alert.Owned{}, err
+	}
+	o.Channels, err = s.alertChannels(ctx, a)
+	return o, err
+}
+
+// Event implements alert.Repository.
+func (s *Store) Event(ctx context.Context, e id.ID) (alert.Owned, alert.Event, error) {
+	r, err := s.q.GetAlertEvent(ctx, uuid(e))
+	if err != nil {
+		return alert.Owned{}, alert.Event{}, fmt.Errorf("alert event %s: %w", e, noAlert(err))
+	}
+	o, err := toOwned(db.Alert{
+		ID: r.AlertID, OwnerID: r.OwnerID, Name: r.Name, InstrumentKey: r.InstrumentKey, Tf: r.Tf, Condition: r.Condition, Policy: r.Policy,
+		RearmMs: r.RearmMs, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Generation: r.Generation, Message: r.Message,
+	}, nil)
+	if err != nil {
+		return alert.Owned{}, alert.Event{}, err
+	}
+	if o.Channels, err = s.alertChannels(ctx, o.ID); err != nil {
+		return alert.Owned{}, alert.Event{}, err
+	}
+	ev := alert.Event{ID: r.ID.Bytes, Alert: r.AlertID.Bytes, BarT: r.BarT, FiredAt: r.FiredAt, Late: r.Late}
+	if err := json.Unmarshal(r.Vals, &ev.Values); err != nil {
+		return alert.Owned{}, alert.Event{}, fmt.Errorf("alert event %s: %w", e, err)
+	}
+	return o, ev, nil
 }
 
 // Commit implements alert.Repository.
@@ -220,6 +312,19 @@ func (s *Store) Commit(ctx context.Context, c alert.Commit) error {
 			if err := q.InsertOutbox(ctx, db.InsertOutboxParams{ID: uuid(out), EventID: uuid(e.ID), IdempotencyKey: alert.AppKey(e.ID), At: c.At}); err != nil {
 				return err
 			}
+			chans, err := q.ListNotifiedChannels(ctx, uuid(e.Alert))
+			if err != nil {
+				return err
+			}
+			for _, ch := range chans {
+				out := id.New(time.UnixMilli(e.FiredAt))
+				err := q.InsertChannelOutbox(ctx, db.InsertChannelOutboxParams{
+					ID: uuid(out), EventID: uuid(e.ID), ChannelID: ch, IdempotencyKey: alert.ChannelKey(e.ID, ch.Bytes), At: c.At,
+				})
+				if err != nil {
+					return err
+				}
+			}
 		}
 		for _, a := range c.Disable {
 			if ok, err := check(a); err != nil || !ok {
@@ -240,7 +345,7 @@ func toAlert(r db.Alert) (alert.Alert, error) {
 	a := alert.Alert{
 		ID: r.ID.Bytes, Name: r.Name, Instrument: r.InstrumentKey, TF: marketdata.Timeframe(r.Tf), Policy: alert.Policy(r.Policy),
 		Rearm: time.Duration(r.RearmMs) * time.Millisecond, ExpiresAt: r.ExpiresAt, Enabled: r.Enabled,
-		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Message: r.Message,
 	}
 	if err := json.Unmarshal(r.Condition, &a.Condition); err != nil {
 		return alert.Alert{}, fmt.Errorf("alert %s condition: %w", a.ID, err)

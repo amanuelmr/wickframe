@@ -23,6 +23,12 @@ type Alert struct {
 	Generation    int32
 	CreatedAt     int64
 	UpdatedAt     int64
+	Message       string
+}
+
+type AlertChannel struct {
+	AlertID   pgtype.UUID
+	ChannelID pgtype.UUID
 }
 
 type AlertEvent struct {
@@ -154,6 +160,30 @@ type Layout struct {
 	Version       int32
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+type NotificationAttempt struct {
+	ID         pgtype.UUID
+	OutboxID   pgtype.UUID
+	At         int64
+	DurationMs int32
+	Result     string
+	HttpStatus *int32
+	Error      *string
+}
+
+type NotificationChannel struct {
+	ID        pgtype.UUID
+	OwnerID   pgtype.UUID
+	Kind      string
+	Name      string
+	Settings  []byte
+	Secrets   string
+	Enabled   bool
+	Problem   string
+	Version   int32
+	CreatedAt int64
+	UpdatedAt int64
 }
 
 type NotificationOutbox struct {

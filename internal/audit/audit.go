@@ -28,6 +28,9 @@ const (
 	SourceCreate   Action = "source_create"
 	SourceUpdate   Action = "source_update"
 	SourceDelete   Action = "source_delete"
+	ChannelCreate  Action = "channel_create"
+	ChannelUpdate  Action = "channel_update"
+	ChannelDelete  Action = "channel_delete"
 )
 
 // Outcome is whether it succeeded.

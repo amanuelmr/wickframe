@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -53,7 +54,8 @@ type Repository interface {
 	Alerts(ctx context.Context, owner, before id.ID, limit int) ([]Alert, error)
 	// Alert returns one, or ErrNotFound.
 	Alert(ctx context.Context, owner, alert id.ID) (Alert, error)
-	// CreateAlert stores a new alert.
+	// CreateAlert stores a new alert. A channel that is not the owner's is
+	// ErrUnknownChannel, here and in UpdateAlert.
 	CreateAlert(ctx context.Context, owner id.ID, a Alert) error
 	// UpdateAlert stores a if expected is its stored version, clearing its
 	// state when reset. It returns ErrNotFound or ErrVersionMismatch.
@@ -70,8 +72,11 @@ type Repository interface {
 	// OwnedAlert returns an alert with its owner and state, or ErrNotFound.
 	OwnedAlert(ctx context.Context, alert id.ID) (Owned, error)
 	// Commit writes c in one transaction: the states, each event with an
-	// outbox row, and the alerts disabled.
+	// outbox row for the app and each enabled channel of its alert, and the
+	// alerts disabled.
 	Commit(ctx context.Context, c Commit) error
+	// Event returns an event with its alert, or ErrNotFound.
+	Event(ctx context.Context, event id.ID) (Owned, Event, error)
 }
 
 // Service implements the alert use cases. Alerts are their owner's: another
@@ -124,7 +129,7 @@ func (s *Service) Import(ctx context.Context, owner id.ID, a Alert) (Alert, erro
 	}
 	a.ID, a.Version, a.CreatedAt, a.UpdatedAt = id.New(now), 1, now.UnixMilli(), now.UnixMilli()
 	if err := s.repo.CreateAlert(ctx, owner, a); err != nil {
-		return Alert{}, fmt.Errorf("create alert: %w", err)
+		return Alert{}, unknownChannel(fmt.Errorf("create alert: %w", err))
 	}
 	if a.Enabled {
 		s.changed(a.ID)
@@ -168,10 +173,17 @@ func (s *Service) SetEnabled(ctx context.Context, owner, alert id.ID, enabled bo
 func (s *Service) store(ctx context.Context, owner id.ID, a Alert, expected int32, reset bool) (Alert, error) {
 	a.Version, a.UpdatedAt = expected+1, s.clock.Now().UnixMilli()
 	if err := s.repo.UpdateAlert(ctx, owner, a, expected, reset); err != nil {
-		return Alert{}, fmt.Errorf("update alert: %w", err)
+		return Alert{}, unknownChannel(fmt.Errorf("update alert: %w", err))
 	}
 	s.changed(a.ID)
 	return a, nil
+}
+
+func unknownChannel(err error) error {
+	if errors.Is(err, ErrUnknownChannel) {
+		return &ValidationError{Field: "body.channels", Message: "has a channel that is not yours"}
+	}
+	return err
 }
 
 // Delete deletes one of an owner's alerts with its history.
@@ -206,3 +218,6 @@ func (a Alert) Expired(now time.Time) bool { return a.ExpiresAt != 0 && a.Expire
 // AppKey is the idempotency key of an event's notification in the app itself;
 // a channel's is event:channel (07-alerts §3).
 func AppKey(event id.ID) string { return event.String() + ":app" }
+
+// ChannelKey is the idempotency key of an event's delivery to a channel.
+func ChannelKey(event, channel id.ID) string { return event.String() + ":" + channel.String() }

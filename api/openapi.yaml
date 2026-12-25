@@ -3,6 +3,12 @@ components:
     AlertBody:
       additionalProperties: false
       properties:
+        channels:
+          description: Your notification channels' IDs to notify, besides the app.
+          items:
+            type: string
+          maxItems: 10
+          type: array
         condition:
           $ref: "#/components/schemas/AlertCondition"
         createdAt:
@@ -17,6 +23,10 @@ components:
           type: string
         instrument:
           description: Instrument key, such as binance:BTCUSDT.
+          type: string
+        message:
+          description: The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent.
+          maxLength: 2000
           type: string
         name:
           maxLength: 80
@@ -226,6 +236,12 @@ components:
     AlertSettings:
       additionalProperties: false
       properties:
+        channels:
+          description: Your notification channels' IDs to notify, besides the app.
+          items:
+            type: string
+          maxItems: 10
+          type: array
         condition:
           $ref: "#/components/schemas/AlertCondition"
         expiresAt:
@@ -234,6 +250,10 @@ components:
           type: string
         instrument:
           description: Instrument key, such as binance:BTCUSDT.
+          type: string
+        message:
+          description: The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent.
+          maxLength: 2000
           type: string
         name:
           maxLength: 80
@@ -334,6 +354,12 @@ components:
     ArchivedAlert:
       additionalProperties: false
       properties:
+        channels:
+          description: Your notification channels' IDs to notify, besides the app.
+          items:
+            type: string
+          maxItems: 10
+          type: array
         condition:
           $ref: "#/components/schemas/AlertCondition"
         enabled:
@@ -345,6 +371,10 @@ components:
           type: string
         instrument:
           description: Instrument key, such as binance:BTCUSDT.
+          type: string
+        message:
+          description: The notification's Go text/template, with .Alert.Name, .Instrument, .Timeframe, .Price, .Values, .Time, .Late and .URL, and the functions num, fixed and utc; a default when absent.
+          maxLength: 2000
           type: string
         name:
           maxLength: 80
@@ -471,6 +501,31 @@ components:
         - name
         - sections
       type: object
+    Attempt:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        durationMs:
+          format: int32
+          type: integer
+        error:
+          type: string
+        httpStatus:
+          format: int32
+          type: integer
+        result:
+          enum:
+            - ok
+            - retry
+            - failed
+          type: string
+      required:
+        - at
+        - durationMs
+        - result
+      type: object
     AuditEntry:
       additionalProperties: false
       properties:
@@ -488,6 +543,9 @@ components:
             - source_create
             - source_update
             - source_delete
+            - channel_create
+            - channel_update
+            - channel_delete
           type: string
         actor:
           description: The user who acted; absent for none, such as a failed sign-in or a command run on the host.
@@ -512,7 +570,7 @@ components:
             - failure
           type: string
         target:
-          description: What it was done to, such as user:<id>, token:<id> or source:<id>.
+          description: What it was done to, such as user:<id>, token:<id>, source:<id> or channel:<id>.
           type: string
         userAgent:
           type: string
@@ -635,6 +693,112 @@ components:
       required:
         - indicators
       type: object
+    Channel:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        enabled:
+          type: boolean
+        id:
+          format: uuid
+          type: string
+        kind:
+          enum:
+            - webhook
+            - email
+            - telegram
+            - discord
+            - ntfy
+          type: string
+        name:
+          type: string
+        problem:
+          description: Why the last delivery failed for good, such as a 404 from the receiver, until one succeeds.
+          type: string
+        secrets:
+          description: The names of the secret settings that are set; their values are never returned.
+          items:
+            type: string
+          type: array
+        settings:
+          additionalProperties:
+            type: string
+          description: The settings that are not secret.
+          type: object
+        signingSecret:
+          description: A webhook's signing secret, returned only by the request that made it.
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+        version:
+          description: The stored version, also sent as the ETag.
+          format: int32
+          type: integer
+      required:
+        - id
+        - kind
+        - name
+        - settings
+        - secrets
+        - enabled
+        - version
+        - createdAt
+        - updatedAt
+      type: object
+    ChannelKind:
+      additionalProperties: false
+      properties:
+        kind:
+          enum:
+            - webhook
+            - email
+            - telegram
+            - discord
+            - ntfy
+          type: string
+        settings:
+          items:
+            $ref: "#/components/schemas/ChannelSetting"
+          type: array
+      required:
+        - kind
+        - settings
+      type: object
+    ChannelSetting:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        required:
+          type: boolean
+        secret:
+          description: Set in secrets, write-only.
+          type: boolean
+        title:
+          type: string
+      required:
+        - id
+        - title
+        - secret
+        - required
+      type: object
+    ChannelTest:
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+        ok:
+          type: boolean
+        status:
+          description: The receiver's HTTP status, when it answered.
+          format: int64
+          type: integer
+      required:
+        - ok
+      type: object
     ConnectorType:
       additionalProperties: false
       properties:
@@ -659,6 +823,37 @@ components:
         - termsURL
         - freshness
         - settings
+      type: object
+    CreateChannelInputBody:
+      additionalProperties: false
+      properties:
+        enabled:
+          description: True when absent.
+          type: boolean
+        kind:
+          enum:
+            - webhook
+            - email
+            - telegram
+            - discord
+            - ntfy
+          type: string
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        secrets:
+          additionalProperties:
+            type: string
+          description: The secret settings, write-only. A webhook without a signingSecret gets one, returned once.
+          type: object
+        settings:
+          additionalProperties:
+            type: string
+          type: object
+      required:
+        - kind
+        - name
       type: object
     CreateLayoutInputBody:
       additionalProperties: false
@@ -818,6 +1013,79 @@ components:
       required:
         - id
         - version
+      type: object
+    Delivery:
+      additionalProperties: false
+      properties:
+        alert:
+          format: uuid
+          type: string
+        alertName:
+          type: string
+        attempts:
+          format: int32
+          type: integer
+        channel:
+          format: uuid
+          type: string
+        channelName:
+          description: Absent when the channel was deleted.
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        event:
+          format: uuid
+          type: string
+        history:
+          description: Every attempt, oldest first; only on a single delivery.
+          items:
+            $ref: "#/components/schemas/Attempt"
+          type: array
+        id:
+          format: uuid
+          type: string
+        kind:
+          type: string
+        lastError:
+          type: string
+        nextAt:
+          description: When a pending delivery is tried next.
+          format: date-time
+          type: string
+        status:
+          enum:
+            - pending
+            - delivered
+            - failed
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+      required:
+        - id
+        - event
+        - alert
+        - alertName
+        - channel
+        - status
+        - attempts
+        - createdAt
+        - updatedAt
+      type: object
+    DeliveryPage:
+      additionalProperties: false
+      properties:
+        items:
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/Delivery"
+          type: array
+        nextPageToken:
+          description: Absent on the last page.
+          type: string
+      required:
+        - items
       type: object
     Descriptor:
       additionalProperties: false
@@ -1288,6 +1556,28 @@ components:
       required:
         - items
       type: object
+    ListChannelKindsResponse:
+      additionalProperties: false
+      properties:
+        items:
+          description: By kind.
+          items:
+            $ref: "#/components/schemas/ChannelKind"
+          type: array
+      required:
+        - items
+      type: object
+    ListChannelsResponse:
+      additionalProperties: false
+      properties:
+        items:
+          description: Oldest first.
+          items:
+            $ref: "#/components/schemas/Channel"
+          type: array
+      required:
+        - items
+      type: object
     ListConnectorsResponse:
       additionalProperties: false
       properties:
@@ -1397,6 +1687,26 @@ components:
       required:
         - current
         - password
+      type: object
+    PatchChannelInputBody:
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        secrets:
+          additionalProperties:
+            type: string
+          description: "The secret settings to set, write-only: one left out keeps its value, and one set to \"\" is removed."
+          type: object
+        settings:
+          additionalProperties:
+            type: string
+          description: Replaces the settings as a whole.
+          type: object
       type: object
     PatchLayoutInputBody:
       additionalProperties: false
@@ -3168,6 +3478,392 @@ paths:
       summary: Change a layout
       tags:
         - Layouts
+  /api/v1/notification-channel-kinds:
+    get:
+      description: The kinds of notification channel, with their settings.
+      operationId: listChannelKinds
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChannelKindsResponse"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+      summary: Channel kinds
+      tags:
+        - Notifications
+  /api/v1/notification-channels:
+    get:
+      operationId: listChannels
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChannelsResponse"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+      summary: List your notification channels
+      tags:
+        - Notifications
+    post:
+      operationId: createChannel
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChannelInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Channel"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Add a notification channel
+      tags:
+        - Notifications
+  /api/v1/notification-channels/{id}:
+    delete:
+      description: Its alerts no longer notify it; its deliveries keep their history.
+      operationId: deleteChannel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Delete a notification channel
+      tags:
+        - Notifications
+    get:
+      operationId: getChannel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Channel"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: A notification channel
+      tags:
+        - Notifications
+    patch:
+      operationId: updateChannel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: The ETag of the version the change was made to; required.
+          in: header
+          name: If-Match
+          schema:
+            description: The ETag of the version the change was made to; required.
+            type: string
+      requestBody:
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/PatchChannelInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Channel"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Failed
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "428":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Required
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Change a notification channel
+      tags:
+        - Notifications
+  /api/v1/notification-channels/{id}:test:
+    post:
+      description: Sends a test message now, once, and says how the receiver answered.
+      operationId: testChannel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelTest"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Send a test notification
+      tags:
+        - Notifications
+  /api/v1/notification-deliveries:
+    get:
+      description: Deliveries of your alerts' firings to your channels, newest first.
+      operationId: listDeliveries
+      parameters:
+        - description: Only deliveries in this status; all when absent.
+          explode: false
+          in: query
+          name: status
+          schema:
+            description: Only deliveries in this status; all when absent.
+            enum:
+              - pending
+              - delivered
+              - failed
+            type: string
+        - explode: false
+          in: query
+          name: pageSize
+          schema:
+            default: 50
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: From the previous page's nextPageToken.
+          explode: false
+          in: query
+          name: pageToken
+          schema:
+            description: From the previous page's nextPageToken.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Your notifications' deliveries
+      tags:
+        - Notifications
+  /api/v1/notification-deliveries/{id}:
+    get:
+      operationId: getDelivery
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delivery"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: A delivery with its attempts
+      tags:
+        - Notifications
+  /api/v1/notification-deliveries/{id}:retry:
+    post:
+      description: Sends it again with the same webhook-id, so a receiver that had it can drop it. Only a failed delivery can be retried.
+      operationId: retryDelivery
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Retry a failed delivery now
+      tags:
+        - Notifications
   /api/v1/session:
     delete:
       description: Ends this session at once.

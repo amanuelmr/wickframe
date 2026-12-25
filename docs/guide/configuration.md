@@ -28,5 +28,6 @@ shows each value and where it came from, but never a secret's value.
 | `security.secretKeyFile` | `WICKFRAME_SECURITY_SECRET_KEY_FILE` |  |  | A file holding the secret key, instead of `security.secretKey`. |
 | `auth.session.idleTimeout` | `WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT` |  | `168h` | Server mode: a session unused this long ends. |
 | `auth.session.lifetime` | `WICKFRAME_AUTH_SESSION_LIFETIME` |  | `720h` | Server mode: a session ends this long after sign-in, used or not. |
+| `notify.allowPrivateHosts` | `WICKFRAME_NOTIFY_ALLOW_PRIVATE_HOSTS` |  |  | The CIDRs, comma-separated, such as `192.168.1.20/32`, that notification channels may reach though they are not public; cloud metadata addresses never. |
 | `log.level` | `WICKFRAME_LOG_LEVEL` |  | `info` | `debug`, `info`, `warn` or `error`. |
 | `log.format` | `WICKFRAME_LOG_FORMAT` |  | `auto` | `json`, `text`, or `auto`: text on a terminal, JSON otherwise. |

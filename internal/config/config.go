@@ -32,6 +32,7 @@ type Config struct {
 	Security Security `koanf:"security"`
 	Auth     Auth     `koanf:"auth"`
 	Log      Log      `koanf:"log"`
+	Notify   Notify   `koanf:"notify"`
 }
 
 // Server is where the server listens and what it is called.
@@ -73,6 +74,11 @@ type Auth struct {
 		IdleTimeout string `koanf:"idleTimeout"`
 		Lifetime    string `koanf:"lifetime"`
 	} `koanf:"session"`
+}
+
+// Notify configures notification delivery.
+type Notify struct {
+	AllowPrivateHosts []string `koanf:"allowPrivateHosts"`
 }
 
 // Log is how the server logs.
@@ -125,6 +131,7 @@ var keys = []key{
 	{name: "security.secretKeyFile", def: "", doc: "A file holding the secret key, instead of `security.secretKey`."},
 	{name: "auth.session.idleTimeout", def: "168h", doc: "Server mode: a session unused this long ends."},
 	{name: "auth.session.lifetime", def: "720h", doc: "Server mode: a session ends this long after sign-in, used or not."},
+	{name: "notify.allowPrivateHosts", def: []string{}, doc: "The CIDRs, comma-separated, such as `192.168.1.20/32`, that notification channels may reach though they are not public; cloud metadata addresses never."},
 	{name: "log.level", def: "info", doc: "`debug`, `info`, `warn` or `error`."},
 	{name: "log.format", def: "auto", doc: "`json`, `text`, or `auto`: text on a terminal, JSON otherwise."},
 }
@@ -394,6 +401,11 @@ func (c Config) validate(o Origins) error {
 	for _, p := range c.Server.TrustedProxies {
 		if _, err := netip.ParsePrefix(p); err != nil {
 			errs = append(errs, bad("server.trustedProxies", p, "want a CIDR, such as 10.0.0.0/8 or ::1/128"))
+		}
+	}
+	for _, p := range c.Notify.AllowPrivateHosts {
+		if _, err := netip.ParsePrefix(p); err != nil {
+			errs = append(errs, bad("notify.allowPrivateHosts", p, "want a CIDR, such as 192.168.1.20/32"))
 		}
 	}
 	if d, err := time.ParseDuration(c.Server.ShutdownDelay); err != nil || d < 0 || d > MaxShutdownDelay {
