@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Upgrades a database made by an earlier release to this commit's schema, on
+# SQLite and PostgreSQL (QS7), for pull requests that touch the schema and as a
+# gate of the release workflow. The earlier binary is checked against the
+# release's signed checksums first.
+name: Upgrade
+
+on:
+  pull_request:
+    paths: ["migrations/**", "internal/store/**", "internal/e2e/upgrade/**", ".github/workflows/upgrade.yml"]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: upgrade from ${{ matrix.from }} (postgres ${{ matrix.postgres }})
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [v0.1.0]
+        postgres: ["16", "18"]
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: The earlier release, verified
+        env:
+          FROM: ${{ matrix.from }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=amanuelmr/wickframe
+          archive=wickframe_${FROM#v}_linux_amd64.tar.gz
+          mkdir "$RUNNER_TEMP/from" && cd "$RUNNER_TEMP/from"
+          gh release download "$FROM" --repo "$repo" -p checksums.txt -p checksums.txt.sigstore.json -p "$archive"
+          cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+            --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$FROM" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          grep " $archive\$" checksums.txt | sha256sum -c -
+          tar -xzf "$archive" wickframe
+      - run: go build -o "$RUNNER_TEMP/wickframe" ./cmd/wickframe
+      - run: go test -count=1 -v ./internal/e2e/upgrade/
+        env:
+          WICKFRAME_TEST_UPGRADE_FROM: ${{ runner.temp }}/from/wickframe
+          WICKFRAME_TEST_BINARY: ${{ runner.temp }}/wickframe
+          WICKFRAME_TEST_POSTGRES_IMAGE: postgres:${{ matrix.postgres }}-alpine
