@@ -105,10 +105,15 @@ export function Indicators({
           key={indicatorKey(edited)}
           descriptor={editedDescriptor}
           params={edited.params}
+          scale={edited.scale}
           onCancel={() => setEditing(null)}
-          onSubmit={(params) => {
+          onSubmit={(params, scale) => {
             setEditing(null);
-            save(indicators.map((ind, j) => (j === editing ? { id: ind.id, params } : ind)));
+            save(
+              indicators.map((ind, j) =>
+                j === editing ? { id: ind.id, params, ...(scale && { scale }) } : ind,
+              ),
+            );
           }}
         />
       )}

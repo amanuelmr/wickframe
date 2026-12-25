@@ -82,7 +82,8 @@ test('the settings form has a field per param, in descriptor order, from its sch
   const labels = Array.from(document.querySelectorAll('label')).map(
     (l) => l.firstChild?.textContent,
   );
-  expect(labels).toEqual(['Length', 'Source']);
+  // RSI has a pane of its own, so its scale too.
+  expect(labels).toEqual(['Length', 'Source', 'Scale']);
   const [length, source] = fields as [HTMLInputElement, HTMLSelectElement];
   expect(length.value).toBe('21');
   expect([length.min, length.max]).toEqual(['2', '500']);
@@ -91,8 +92,9 @@ test('the settings form has a field per param, in descriptor order, from its sch
 
   fireEvent.change(length, { target: { value: '7' } });
   fireEvent.change(source, { target: { value: 'close' } });
+  fireEvent.change(screen.getByLabelText('Scale'), { target: { value: 'log' } });
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(onSubmit).toHaveBeenCalledWith({ length: 7, source: 'close' });
+  expect(onSubmit).toHaveBeenCalledWith({ length: 7, source: 'close' }, 'log');
 });
 
 test('a number param takes a fraction', () => {
@@ -112,7 +114,8 @@ test('a number param takes a fraction', () => {
   expect([mult.value, mult.step, mult.min, mult.max]).toEqual(['2', 'any', '0.1', '10']);
   fireEvent.change(mult, { target: { value: '2.5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-  expect(onSubmit).toHaveBeenCalledWith({ mult: 2.5 });
+  expect(onSubmit).toHaveBeenCalledWith({ mult: 2.5 }, undefined);
+  expect(screen.queryByLabelText('Scale')).toBeNull();
 });
 
 function Harness({ initial = [] }: { initial?: ChartIndicator[] }) {
@@ -190,4 +193,14 @@ test('no more indicators can be added after ten', async () => {
   expect(
     (screen.getByRole('combobox', { name: 'Add indicator' }) as HTMLSelectElement).disabled,
   ).toBe(true);
+});
+
+test('an indicator in a pane of its own keeps the scale picked for it, and its params', async () => {
+  renderHarness([{ id: 'rsi', params: { length: 14, source: 'close' } }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit RSI 14 close' }));
+  fireEvent.change(screen.getByLabelText('Scale'), { target: { value: 'percent' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(listed()).toEqual([
+    { id: 'rsi', params: { length: 14, source: 'close' }, scale: 'percent' },
+  ]);
 });

@@ -25,6 +25,7 @@ import {
   type Gap,
   type IndicatorLines,
   type IndicatorPoint,
+  type ScaleMode,
 } from '../../chart/engine/candle-chart';
 import { decimalsFromTick, formatPrice } from '../../lib/format';
 import { type IndicatorSpec, type SourceState, sharedConnection } from '../../realtime/candles';
@@ -71,6 +72,13 @@ const drawingStore = (layout: string, instrument: string) => {
   return store;
 };
 
+/** Scales each pane as listed: the price pane's mode, then each indicator's by key. */
+function applyScales(chart: CandleChart, listed: string) {
+  const [price, byKey] = JSON.parse(listed) as [ScaleMode, [string, ScaleMode][]];
+  chart.setScale(price);
+  for (const [key, mode] of byKey) chart.setScale(mode, key);
+}
+
 /** Saves the drawings of a layout that are not saved yet. */
 export async function flushDrawings(layout: string): Promise<void> {
   await Promise.all(
@@ -104,6 +112,7 @@ export function LiveChart({
   tf,
   type = 'candles',
   volume = true,
+  scale = 'linear',
   indicators = [],
   range,
   onView,
@@ -114,6 +123,7 @@ export function LiveChart({
   tf: GetCandlesTf;
   type?: ChartType;
   volume?: boolean;
+  scale?: ScaleMode | undefined;
   indicators?: ChartIndicator[];
   /** The times to show once the bars load; the newest bars when absent. */
   range?: TimeRange | undefined;
@@ -150,9 +160,10 @@ export function LiveChart({
     sessionZone?: string | undefined;
     type: ChartType;
     volume: boolean;
+    scales: string;
     staleAfter: number;
     source?: string | undefined;
-  }>({ type, volume, staleAfter: staleAfter(tf, freshness) });
+  }>({ type, volume, scales: '', staleAfter: staleAfter(tf, freshness) });
   const view = useRef({ range, onView, onLoaded });
   view.current = { range, onView, onLoaded };
   Object.assign(shown.current, {
@@ -164,8 +175,14 @@ export function LiveChart({
     source: source?.name,
   });
   // A new list is an equal one after every render, so the chart is rebuilt
-  // only when this changes.
-  const listed = JSON.stringify(indicators);
+  // only when this changes; a change of scale is applied to it instead.
+  const listed = JSON.stringify(indicators.map(({ scale: _, ...ind }) => ind));
+  // Each pane's scale: the price pane's, then each indicator's by key.
+  const scales = JSON.stringify([
+    scale,
+    indicators.map((ind) => [indicatorKey(ind), ind.scale ?? 'linear']),
+  ]);
+  shown.current.scales = scales;
   useEffect(() => {
     if (!el.current || !readout.current) return;
     const specs: IndicatorSpec[] = (JSON.parse(listed) as ChartIndicator[]).map((ind) => ({
@@ -206,6 +223,7 @@ export function LiveChart({
     setNotice(null);
     const chart = createCandleChart(el.current, lines, shown.current, barLength(tf));
     shown.current.chart = chart;
+    applyScales(chart, shown.current.scales);
     const store = drawingStore(layout, instrument);
     const drawings = attachDrawings(el.current, chart, {
       onChange: (c) => store.apply(c),
@@ -399,6 +417,9 @@ export function LiveChart({
   }, [sessionZone]);
   useEffect(() => shown.current.chart?.setType(type), [type]);
   useEffect(() => shown.current.chart?.setVolume(volume), [volume]);
+  useEffect(() => {
+    if (shown.current.chart) applyScales(shown.current.chart, scales);
+  }, [scales]);
   return (
     <div className="flex flex-col gap-2">
       <DrawingToolbar layer={layer.current} state={drawing} />
