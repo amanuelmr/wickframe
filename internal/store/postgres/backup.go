@@ -156,6 +156,16 @@ func (s *Store) Load(ctx context.Context, dir string, files []string, schema int
 		if _, err := tx.Exec(ctx, "DROP TABLE "+strings.Join(ids, ", ")+" CASCADE"); err != nil {
 			return fmt.Errorf("postgres restore: drop the old tables: %w", err)
 		}
+		// Migrations make functions too, such as the audit log's trigger function.
+		var funcs []string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(oid::regprocedure::text), '{}') FROM pg_proc WHERE pronamespace = current_schema()::regnamespace`).Scan(&funcs); err != nil {
+			return fmt.Errorf("postgres restore: %w", err)
+		}
+		if len(funcs) > 0 {
+			if _, err := tx.Exec(ctx, "DROP FUNCTION "+strings.Join(funcs, ", ")+" CASCADE"); err != nil {
+				return fmt.Errorf("postgres restore: drop the old functions: %w", err)
+			}
+		}
 	}
 	sqlDB := sql.OpenDB(inTx{dc.(*stdlib.Conn)})
 	sqlDB.SetMaxOpenConns(1)
