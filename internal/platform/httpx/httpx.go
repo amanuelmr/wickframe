@@ -147,6 +147,7 @@ type ClientOptions struct {
 	TotalTimeout   time.Duration // default 15s
 	MaxRedirects   int           // default 3
 	AllowHTTP      bool          // default false: https only (per-channel opt-in)
+	resolver       *net.Resolver // tests answer names with it
 }
 
 // NewClient returns an http.Client whose every connection goes through p.
@@ -160,7 +161,7 @@ func NewClient(p Policy, o ClientOptions) *http.Client {
 	if o.MaxRedirects == 0 {
 		o.MaxRedirects = 3
 	}
-	dialer := &net.Dialer{Timeout: o.ConnectTimeout, Control: p.Control}
+	dialer := &net.Dialer{Timeout: o.ConnectTimeout, Control: p.Control, Resolver: o.resolver}
 	tr := &http.Transport{
 		// Proxy MUST be nil: with a proxy, the dialer only sees the proxy's
 		// address and the destination check is silently bypassed.

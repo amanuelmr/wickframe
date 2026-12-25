@@ -3,12 +3,16 @@
 package httpx
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -164,13 +168,101 @@ func TestPolicyModeMatrix(t *testing.T) {
 func TestClient_ARedirectToAPrivateHostIsRefusedInServerMode(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "http://10.0.0.1/admin", http.StatusFound)
+		http.Redirect(w, r, r.URL.Query().Get("to"), http.StatusFound) //nolint:gosec // G710: a test server redirecting where it is told is the point
 	}))
 	defer srv.Close()
 	// The test server stands in for a public host.
 	p := Policy{Mode: ModeServer, Allow: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, strings.NewReader("{}"))
-	if _, err := Do(NewClient(p, ClientOptions{AllowHTTP: true}), req, 1024); !errors.Is(err, ErrBlocked) {
-		t.Fatalf("redirect to 10.0.0.1 = %v, want ErrBlocked", err)
+	for _, to := range []string{"http://10.0.0.1/admin", "http://169.254.169.254/latest/meta-data/", "http://[::ffff:169.254.169.254]/"} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"?to="+url.QueryEscape(to), strings.NewReader("{}"))
+		if _, err := Do(NewClient(p, ClientOptions{AllowHTTP: true}), req, 1024); !errors.Is(err, ErrBlocked) {
+			t.Errorf("redirect to %s = %v, want ErrBlocked", to, err)
+		}
+	}
+}
+
+// rebinder is a DNS server that answers every A query with the next of addrs,
+// staying on the last, as a rebinding attacker's server would.
+func rebinder(t *testing.T, addrs ...string) *net.Resolver {
+	t.Helper()
+	pc, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	var n atomic.Int32
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			k, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			q := buf[:k]
+			end := 12
+			for end < len(q) && q[end] != 0 {
+				end += int(q[end]) + 1
+			}
+			end += 5 // the root label, QTYPE and QCLASS
+			if end > len(q) {
+				continue
+			}
+			resp := append([]byte{q[0], q[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, q[12:end]...)
+			if q[end-4] == 0 && q[end-3] == 1 { // A
+				a := netip.MustParseAddr(addrs[min(int(n.Add(1))-1, len(addrs)-1)]).As4()
+				resp[7] = 1
+				resp = append(resp, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4)
+				resp = append(resp, a[:]...)
+			}
+			_, _ = pc.WriteTo(resp, from)
+		}
+	}()
+	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "udp", pc.LocalAddr().String())
+	}}
+}
+
+// A name that resolved to an allowed address is checked again on the next
+// dial, so rebinding it to a blocked one gets nowhere.
+func TestClient_DNSRebindingIsCheckedOnEveryDial(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	// 127.0.0.1 stands in for the public address the name first resolves to.
+	p := Policy{Mode: ModeServer, Allow: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+	c := NewClient(p, ClientOptions{AllowHTTP: true, resolver: rebinder(t, "127.0.0.1", "169.254.169.254", "10.0.0.1")})
+	u := "http://rebind.test:" + port + "/"
+	for i, want := range []error{nil, ErrBlocked, ErrBlocked} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, u, nil)
+		req.Close = true // a new connection, so a new lookup, each time
+		if _, err := Do(c, req, 1024); !errors.Is(err, want) {
+			t.Fatalf("request %d = %v, want %v", i, err, want)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Errorf("%d requests reached the server, want only the first", hits.Load())
+	}
+}
+
+// Decimal, octal and hex spellings of 127.0.0.1 never reach loopback: Go
+// refuses the all-numeric ones as names, and a resolver that reads the rest as
+// libc's inet_aton would still has its address checked.
+func TestClient_NumericSpellingsOfLoopbackAreRefused(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	c := NewClient(Policy{Mode: ModePersonal}, ClientOptions{AllowHTTP: true, resolver: rebinder(t, "127.0.0.1")})
+	for _, host := range []string{"2130706433", "0177.0.0.1", "0x7f.0.0.1", "017700000001"} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+host+":"+port+"/", nil)
+		if _, err := Do(c, req, 1024); err == nil {
+			t.Errorf("GET %s succeeded, want refused", host)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Errorf("%d requests reached loopback", hits.Load())
 	}
 }
