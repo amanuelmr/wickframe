@@ -166,13 +166,23 @@ func (s *Store) Load(ctx context.Context, dir string, files []string, schema int
 	if err != nil {
 		return err
 	}
-	ids := make([]string, len(all))
-	for i, t := range all {
-		ids[i] = pgx.Identifier{t}.Sanitize()
+	// The migrations may have added rows, such as the setup placeholder. Only
+	// tables with rows are truncated, as audit_log refuses even an empty TRUNCATE.
+	var ids []string
+	for _, t := range all {
+		id := pgx.Identifier{t}.Sanitize()
+		var rows bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM "+id+")").Scan(&rows); err != nil {
+			return fmt.Errorf("postgres restore: %w", err)
+		}
+		if rows {
+			ids = append(ids, id)
+		}
 	}
-	// The migrations may have added rows, such as the setup placeholder.
-	if _, err := tx.Exec(ctx, "TRUNCATE "+strings.Join(ids, ", ")); err != nil {
-		return fmt.Errorf("postgres restore: %w", err)
+	if len(ids) > 0 {
+		if _, err := tx.Exec(ctx, "TRUNCATE "+strings.Join(ids, ", ")+" CASCADE"); err != nil {
+			return fmt.Errorf("postgres restore: %w", err)
+		}
 	}
 	for _, name := range files {
 		_, table, ok := strings.Cut(strings.TrimSuffix(name, ".copy"), "-")
