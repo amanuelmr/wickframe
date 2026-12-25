@@ -122,6 +122,8 @@ func (q *ImportQueue) Start(owner, job id.ID, skipBad bool) (ImportJob, error) {
 		return ImportJob{}, ErrNotFound
 	case j.Status != ImportChecked:
 		return ImportJob{}, ErrImportStarted
+	case j.Report.BadRows > 0 && !skipBad:
+		return ImportJob{}, fmt.Errorf("%w: %d bad rows", ErrBadFile, j.Report.BadRows)
 	}
 	j.Request.SkipBad = skipBad
 	j.Status, j.At = ImportQueued, q.clk.Now()

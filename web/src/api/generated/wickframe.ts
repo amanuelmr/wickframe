@@ -3091,7 +3091,7 @@ export const getStartCandleImportUrl = (id: string,) => {
 }
 
 /**
- * Queues the import; imports run one at a time. A file with bad rows imports nothing unless skipBad is set.
+ * Queues the import; imports run one at a time. Starting a file with bad rows is a 422 unless skipBad is set.
  * @summary Import a checked file
  */
 export const startCandleImport = async (id: string,
@@ -3145,7 +3145,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartCandleImportMutationVariables = {id: string;data: StartImportInputBody}
 
     /**
- * Queues the import; imports run one at a time. A file with bad rows imports nothing unless skipBad is set.
+ * Queues the import; imports run one at a time. Starting a file with bad rows is a 422 unless skipBad is set.
  * @summary Import a checked file
  */
 export const useStartCandleImport = <TError = ErrorType<Problem>,
