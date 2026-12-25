@@ -80,6 +80,7 @@ func TestAnAdminUploadsChecksAndImportsAFileOfCandles(t *testing.T) {
 	if code, _ := ann.do(http.MethodGet, "/api/v1/candle-imports/"+imp.ID, nil); code != http.StatusForbidden {
 		t.Errorf("a member reading the import = %d, want 403", code)
 	}
+	admin.must(http.StatusUnprocessableEntity, http.MethodPost, "/api/v1/candle-imports/"+imp.ID+":start", map[string]bool{}, nil)
 	admin.must(http.StatusAccepted, http.MethodPost, "/api/v1/candle-imports/"+imp.ID+":start", map[string]bool{"skipBad": true}, nil)
 	for deadline := time.Now().Add(5 * time.Second); imp.Status != "done"; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {

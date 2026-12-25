@@ -46,12 +46,11 @@ func TestAnUploadIsCheckedThenImportedOnceStartedAndDroppedWhenIdle(t *testing.T
 		}
 
 		refused, _ := q.Check(ctx, owner, strings.NewReader(file), req)
-		if _, err := q.Start(owner, refused.ID, false); err != nil {
-			t.Fatal(err)
+		if _, err := q.Start(owner, refused.ID, false); !errors.Is(err, marketdata.ErrBadFile) {
+			t.Errorf("starting a file with a bad row, not skipped = %v, want ErrBadFile", err)
 		}
-		synctest.Wait()
-		if got, _ := q.Job(owner, refused.ID); got.Status != marketdata.ImportFailed || !strings.Contains(got.Err, "1 bad rows") {
-			t.Errorf("a file with a bad row, not skipped: %+v", got)
+		if got, _ := q.Job(owner, refused.ID); got.Status != marketdata.ImportChecked {
+			t.Errorf("a refused start left it %s, want it checked, to start with skipBad", got.Status)
 		}
 
 		time.Sleep(time.Hour + time.Minute)

@@ -135,8 +135,8 @@ func registerImports(api huma.API, s Services) {
 	})
 	huma.Register(api, huma.Operation{
 		OperationID: "startCandleImport", Method: http.MethodPost, Path: "/api/v1/candle-imports/{id}:start",
-		Summary: "Import a checked file", Description: "Queues the import; imports run one at a time. A file with bad rows imports nothing unless skipBad is set.",
-		Tags: tags, DefaultStatus: http.StatusAccepted, Errors: []int{http.StatusNotFound, http.StatusConflict}, Metadata: allow(admin),
+		Summary: "Import a checked file", Description: "Queues the import; imports run one at a time. Starting a file with bad rows is a 422 unless skipBad is set.",
+		Tags: tags, DefaultStatus: http.StatusAccepted, Errors: []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}, Metadata: allow(admin),
 	}, func(ctx context.Context, in *startImportInput) (*importOutputBody, error) {
 		jid, err := parse(in.ID)
 		if err != nil {
