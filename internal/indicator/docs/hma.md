@@ -49,6 +49,8 @@ The three WMAs are computed as on the [WMA](wma.md) page, in O(1) per bar.
 
 ## Reference
 
-TA-Lib has no HMA. The fixtures compute the formula above in
-`tools/refgen/refgen.py`, with each WMA summed exactly on its window alone
-(`math.fsum`).
+TA-Lib `HMA`, called on each window alone, because its running sums drift like
+SMA's. TA-Lib rounds `√n` down rather than to the nearest integer, so the two
+agree only where both give the same integer (2, 9 and 200 are tested). For 220
+a test checks the HMA against TA-Lib `WMA(2·WMA(x, 110) − WMA(x, 220), 15)`
+instead, and that TA-Lib's `HMA` has one bar less of warm-up.

@@ -44,6 +44,5 @@ a very large volume leaves, the sum can come back to a rounding residue such as
 
 ## Reference
 
-TA-Lib has no VWMA. The fixtures compute the formula above in
-`tools/refgen/refgen.py`, on each window alone, with exactly rounded sums
-(`math.fsum`).
+TA-Lib `VWMA`, called on each window alone, because its running sums drift like
+SMA's.

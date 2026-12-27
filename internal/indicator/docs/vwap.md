@@ -60,5 +60,5 @@ bars on a short chart, the period's values start from its first available bar.
 
 ## Reference
 
-TA-Lib has no VWAP. The fixtures compute the formula above in
-`tools/refgen/refgen.py`, each period's sums taken exactly.
+TA-Lib `VWAP`, called on each anchor period's bars. It weights the typical
+price, so the tests pass the source price as the high, low and close.
