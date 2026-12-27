@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/alpaca"
+	"github.com/amanuelmr/wickframe/internal/marketdata/session"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/pkg/connectortest"
 )
@@ -476,25 +478,91 @@ func TestStreamChangesSubscriptionsOnTheOpenConnection(t *testing.T) {
 }
 
 // TestLive asks Alpaca itself, when WICKFRAME_TEST_ALPACA_KEY and
-// WICKFRAME_TEST_ALPACA_SECRET hold a paper account's key.
+// WICKFRAME_TEST_ALPACA_SECRET hold a paper account's key. It sends five
+// requests and opens one connection.
 func TestLive(t *testing.T) {
 	key, secret := os.Getenv("WICKFRAME_TEST_ALPACA_KEY"), os.Getenv("WICKFRAME_TEST_ALPACA_SECRET")
 	if key == "" || secret == "" {
 		t.Skip("WICKFRAME_TEST_ALPACA_KEY and WICKFRAME_TEST_ALPACA_SECRET are not set")
 	}
+	cal, _ := session.Lookup(session.USEquities)
 	c := alpaca.New(alpaca.Options{Key: key, Secret: secret})
 	list, err := c.Instruments(t.Context())
 	if err != nil || len(list) < 1000 {
 		t.Fatalf("Instruments = %d, %v", len(list), err)
 	}
 	now := time.Now()
-	days, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "AAPL", TF: marketdata.TF1D, From: now.AddDate(0, 0, -30).Truncate(24 * time.Hour).UnixMilli(), To: now.UnixMilli()})
-	if err != nil || len(days) < 15 {
-		t.Fatalf("History = %d days, %v", len(days), err)
+	from := now.AddDate(0, 0, -70).UTC().Truncate(24 * time.Hour).UnixMilli()
+
+	// AAPL trades on IEX every minute of the session, so 70 days are more
+	// than one page of 10,000 bars.
+	minutes, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "AAPL", TF: marketdata.TF1m, From: from, To: now.UnixMilli()})
+	if err != nil || len(minutes) <= 10_000 {
+		t.Fatalf("History 1m = %d bars, %v, want more than a page", len(minutes), err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	type span struct{ first, last time.Time }
+	sessions := map[time.Time]*span{}
+	for i, m := range minutes {
+		bt := time.UnixMilli(m.T).In(cal.Zone)
+		if i > 0 && m.T <= minutes[i-1].T || m.T%minute != 0 || !cal.Open(bt) {
+			t.Fatalf("minute %d at %v is out of order or not a whole minute of the session", i, bt)
+		}
+		y, mo, d := bt.Date()
+		day := time.Date(y, mo, d, 0, 0, 0, 0, time.UTC)
+		if sessions[day] == nil {
+			sessions[day] = &span{first: bt}
+		}
+		sessions[day].last = bt
+	}
+	for day, s := range sessions {
+		h, _ := cal.Day(day.Date())
+		if !s.first.Equal(h.Open) || !s.last.Equal(h.Close.Add(-time.Minute)) {
+			t.Errorf("%s has minutes from %v to %v, want the session's %v to %v", day.Format(time.DateOnly), s.first, s.last, h.Open, h.Close)
+		}
+	}
+
+	days, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "AAPL", TF: marketdata.TF1D, From: from, To: now.UnixMilli()})
+	if err != nil {
+		t.Fatalf("History 1D: %v", err)
+	}
+	labels := make([]time.Time, 0, len(days))
+	for _, d := range days {
+		labels = append(labels, time.UnixMilli(d.T).UTC())
+	}
+	dates := slices.SortedFunc(maps.Keys(sessions), time.Time.Compare)
+	if !slices.Equal(labels, dates) {
+		t.Errorf("days labelled %v, want the trading dates with minutes %v", labels, dates)
+	}
+
+	// Hours are derived from minutes and count from 9:30 (#60).
+	week := now.AddDate(0, 0, -7).UnixMilli()
+	hours, err := marketdata.Derive(c, clock.System{}).History(t.Context(), marketdata.HistoryRequest{Symbol: "AAPL", TF: marketdata.TF1h, From: week, To: now.UnixMilli()})
+	if err != nil || len(hours) == 0 {
+		t.Fatalf("History 1h = %d bars, %v", len(hours), err)
+	}
+	for _, h := range hours {
+		if bt := time.UnixMilli(h.T).In(cal.Zone); bt.Minute() != 30 || !cal.Open(bt) {
+			t.Errorf("an hour opens at %v, not at half past in the session", bt)
+		}
+	}
+	t.Logf("%d minutes, %d days and %d hours from %s", len(minutes), len(days), len(hours), time.UnixMilli(from).UTC().Format(time.DateOnly))
+
+	// Outside the session Alpaca sends nothing after the subscription, so
+	// running until the deadline is its acceptance of the key and the
+	// subscription; in the session a minute bar arrives too.
+	wait := 10 * time.Second
+	open := cal.Open(now) && cal.Open(now.Add(2*time.Minute))
+	if open {
+		wait = 75 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
 	defer cancel()
-	if err := c.Stream(ctx, []marketdata.StreamSub{aaplDay}, nil, make(sink, 1000)); !errors.Is(err, context.DeadlineExceeded) {
+	updates := make(sink, 1000)
+	if err := c.Stream(ctx, []marketdata.StreamSub{aaplDay, {Symbol: "AAPL", TF: marketdata.TF1m}}, nil, updates); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Stream = %v, want it running until the deadline", err)
 	}
+	if open && len(updates) == 0 {
+		t.Errorf("no bar streamed in %v of the session", wait)
+	}
+	t.Logf("streamed %d updates in %v, session open %v", len(updates), wait, open)
 }
