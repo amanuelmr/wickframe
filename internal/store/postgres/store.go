@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"math"
 	"runtime"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,7 +50,11 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 
 // Migrate applies pending migrations while holding an advisory lock, so
 // processes starting together do not migrate concurrently.
-func (s *Store) Migrate(ctx context.Context) error {
+func (s *Store) Migrate(ctx context.Context) error { return s.MigrateTo(ctx, math.MaxInt64) }
+
+// MigrateTo applies pending migrations up to and including version, as
+// Migrate does.
+func (s *Store) MigrateTo(ctx context.Context, version int64) error {
 	locker, err := lock.NewPostgresSessionLocker()
 	if err != nil {
 		return fmt.Errorf("postgres migration lock: %w", err)
@@ -61,7 +66,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("postgres migrations: %w", err)
 	}
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := p.UpTo(ctx, version); err != nil {
 		return fmt.Errorf("postgres migrate: %w", err)
 	}
 	return nil

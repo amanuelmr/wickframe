@@ -84,15 +84,19 @@ func TestContract(t *testing.T) {
 	t.Run("sessions", func(t *testing.T) {
 		storetest.TestSessions(t, func(t *testing.T, clk clock.Clock) storetest.SessionStore { return newStore(t).Sessions(clk) })
 	})
+	unmigrated := func(t *testing.T) *Store {
+		s, err := Open(t.Context(), filepath.Join(t.TempDir(), "wickframe.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
 	t.Run("schema", func(t *testing.T) {
-		storetest.TestSchema(t, func(t *testing.T) storetest.Schema {
-			s, err := Open(t.Context(), filepath.Join(t.TempDir(), "wickframe.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = s.Close() })
-			return s
-		})
+		storetest.TestSchema(t, func(t *testing.T) storetest.Schema { return unmigrated(t) })
+	})
+	t.Run("session hours migration", func(t *testing.T) {
+		storetest.TestSessionHoursMigration(t, func(t *testing.T) storetest.SessionHoursStore { return unmigrated(t) })
 	})
 }
 

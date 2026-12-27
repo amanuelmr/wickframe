@@ -317,15 +317,19 @@ func TestContract(t *testing.T) {
 			t.Errorf("claimed %d deliveries, want %d", len(seen), n)
 		}
 	})
+	unmigrated := func(t *testing.T) *postgres.Store {
+		s, err := postgres.Open(t.Context(), newDatabase(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
 	t.Run("schema", func(t *testing.T) {
-		storetest.TestSchema(t, func(t *testing.T) storetest.Schema {
-			s, err := postgres.Open(t.Context(), newDatabase(t))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(s.Close)
-			return s
-		})
+		storetest.TestSchema(t, func(t *testing.T) storetest.Schema { return unmigrated(t) })
+	})
+	t.Run("session hours migration", func(t *testing.T) {
+		storetest.TestSessionHoursMigration(t, func(t *testing.T) storetest.SessionHoursStore { return unmigrated(t) })
 	})
 	t.Run("migration puts drawings saved before layouts in one", func(t *testing.T) {
 		dsn := newDatabase(t)
