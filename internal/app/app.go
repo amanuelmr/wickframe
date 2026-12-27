@@ -264,12 +264,14 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		wait := time.NewTimer(delay)
 		<-wait.C
 	}
-	endRequests(ws.ErrShutdown)
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout-delay)
 	defer cancel()
 	if err := srv.Shutdown(dctx); err != nil {
 		log.Error("not every request ended before the shutdown timeout", logx.KeyErr, err)
 	}
+	// After the drain, since requests in flight run on reqCtx too; Shutdown
+	// does not wait for the hijacked WebSocket connections this closes.
+	endRequests(ws.ErrShutdown)
 	gateway.Wait()
 	stopComponents()
 	timer := time.NewTimer(stopTimeout)

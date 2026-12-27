@@ -446,8 +446,8 @@ func TestARequestInFlightAtShutdownCompletesAndRunReturnsWithin30s_NFRREL04(t *t
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	body := `{"name":"in flight","state":{}}`
-	if _, err := fmt.Fprintf(conn, "POST /api/v1/layouts HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body[:5]); err != nil {
+	body := `{"id":"01900000-0000-7000-8000-000000000001","name":"in flight","doc":{"panes":[{"instrument":"fake:DEMO","tf":"1m","type":"line","volume":false,"indicators":[],"range":{"from":1767225600000,"to":1767312000000}}]}}`
+	if _, err := fmt.Fprintf(conn, "POST /api/v1/layouts HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", ln.Addr(), len(body), body[:5]); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond) // for the handler to start reading the body
@@ -462,8 +462,8 @@ func TestARequestInFlightAtShutdownCompletesAndRunReturnsWithin30s_NFRREL04(t *t
 		t.Fatalf("the request in flight got no response: %v", err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode >= 500 {
-		t.Errorf("the request in flight got %d, want it handled", resp.StatusCode)
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("the request in flight got %d, want 201", resp.StatusCode)
 	}
 	select {
 	case err := <-done:
