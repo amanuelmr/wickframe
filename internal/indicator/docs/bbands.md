@@ -66,5 +66,5 @@ fail on a fixture:
 ## Reference
 
 TA-Lib `BBANDS` with `matype` 0 (SMA) and `nbdevup = nbdevdn = mult`. The
-fixtures call it on each window alone, because its running sums drift like
-SMA's (see `tools/refgen`).
+tests call it on each window alone, because its running sums drift like
+SMA's.

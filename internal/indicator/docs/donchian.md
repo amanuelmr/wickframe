@@ -51,6 +51,4 @@ bar's high and low.
 
 ## Reference
 
-TA-Lib `MAX` of the highs and `MIN` of the lows. TA-Lib has no Donchian
-function, so the fixtures compute `middle` from those two in
-`tools/refgen/refgen.py`.
+TA-Lib `DONCHIAN`.

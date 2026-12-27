@@ -104,11 +104,11 @@ period; its formula page states the measured bound.
 
 | Group | Indicators | Primary reference |
 |---|---|---|
-| Moving averages | SMA, EMA, WMA, VWMA, DEMA, TEMA, HMA | TA-Lib (SMA, EMA, WMA, DEMA, TEMA); formula fixtures (VWMA, HMA) |
-| Volatility and bands | Bollinger Bands, ATR, Keltner Channels, Donchian Channels | TA-Lib (BBANDS, ATR, MAX and MIN for Donchian); formula fixtures (Keltner) |
+| Moving averages | SMA, EMA, WMA, VWMA, DEMA, TEMA, HMA | TA-Lib (SMA, EMA, WMA, VWMA, DEMA, TEMA, HMA, with HMA's √length rounding tested apart) |
+| Volatility and bands | Bollinger Bands, ATR, Keltner Channels, Donchian Channels | TA-Lib (BBANDS, ATR, EMA and ATR for Keltner, DONCHIAN) |
 | Momentum | RSI, MACD, Stochastic, Stochastic RSI, CCI, Williams %R, ROC, Momentum | TA-Lib |
-| Trend | ADX / +DI / −DI, Parabolic SAR, Ichimoku Cloud, Supertrend | TA-Lib (ADX, SAR); formula fixtures (Ichimoku, Supertrend) |
-| Volume | Volume, OBV (anchored), MFI, VWAP (session-anchored), Accumulation/Distribution | TA-Lib (OBV, AD, SMA for Volume's average); formula fixtures (VWAP, and MFI checked against TA-Lib's where it applies) |
+| Trend | ADX / +DI / −DI, Parabolic SAR, Ichimoku Cloud, Supertrend | TA-Lib (ADX, SAR, SUPERTREND); formula fixtures (Ichimoku, checked against TA-Lib's where both have values) |
+| Volume | Volume, OBV (anchored), MFI, VWAP (session-anchored), Accumulation/Distribution | TA-Lib (OBV, AD, SMA for Volume's average, VWAP per anchor period); formula fixtures (MFI, checked against TA-Lib's where it applies) |
 
 This covers FR-IND-01's list plus common extras.
 
@@ -119,7 +119,7 @@ This covers FR-IND-01's list plus common extras.
 | EMA seeding | The first EMA value is the SMA of the first `length` values (matches TA-Lib). |
 | Wilder smoothing (RSI, ATR, ADX) | Smoothing factor `1/length`, seeded with the simple average of the first `length` values (matches TA-Lib). |
 | RSI with no price change | 50, the neutral value (matches TA-Lib since 0.8; earlier versions gave 0). |
-| Window sums | Compensated (Neumaier) running sums, so a large value that leaves the window leaves no rounding error behind. TA-Lib's plain running sums can drift, so their fixtures are computed per window. |
+| Window sums | Compensated (Neumaier) running sums, so a large value that leaves the window leaves no rounding error behind. TA-Lib's plain running sums can drift, so the tests call it per window. |
 | Standard deviation (Bollinger) | **Population** standard deviation (matches TA-Lib and most charting platforms). |
 | VWAP anchor | Session start (UTC midnight for 24x7 markets; regular-session open for equities). Other anchors (week, month) are configurable. On a daily or longer chart each bar is its own session. |
 | OBV | Anchored like VWAP, by week by default, starting each period at 0: a total from the first bar of history would depend on where each range is computed from (§4). An unanchored total kept in the store is a follow-up. |
@@ -199,16 +199,21 @@ SeriesKey = (instrument_id, tf, indicator_id, version, canonical_params)
      Each dataset has ≥ 5,000 bars.
    * The datasets are written by a Go generator in `tools/refgen/`, with no real
      market data.
-   * Expected outputs are generated **offline** with **TA-Lib** (C library 0.8.3,
-     BSD-3-Clause, via the BSD-2 Python wrapper `ta-lib-python` 0.8.3.post1, which
-     bundles it) by a script in `tools/refgen/`, with every unstable period at 0.
-     The versions are pinned in `tools/refgen/requirements.txt`. The fixtures are
-     committed, so CI does not need Python or TA-Lib.
+   * Expected outputs come from **TA-Lib**: the tests call the official pure-Go
+     module (`ta-lib.github.io/go`, BSD-3-Clause, pinned in `go.mod`) with every
+     unstable period at 0. It is imported only from `_test.go` files, so the
+     release binary does not contain it. TA-Lib is a test reference, not the
+     engine. Where a TA-Lib function follows another convention than §3.1 (HMA's
+     √length rounding, Keltner's EMA seed, Ichimoku's warm-up), the reference is
+     built from TA-Lib parts or kept as a formula fixture, and a test records the
+     difference.
+   * Indicators without a TA-Lib equivalent that follows our conventions
+     (Ichimoku, MFI) get committed fixtures from an independent implementation
+     of the documented formula, written separately (different author or
+     different language) and reviewed against a cited published source, by a
+     script in `tools/refgen/`.
      [`tools/refgen/README.md`](../../tools/refgen/README.md) says how to
      regenerate them.
-   * Indicators without a TA-Lib equivalent get fixtures from an independent
-     implementation of the documented formula, written separately (different
-     author or different language) and reviewed against a cited published source.
 2. **Tolerance:** after warm-up, `|actual − expected| ≤ 1e-9 × max(s, |expected|)`,
    where `s` is 1 for an indicator with a fixed `range` (RSI's 0–100) and otherwise
    the bar's absolute close. The bound then stays relative at every price, however

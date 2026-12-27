@@ -54,5 +54,7 @@ values after `max(conversion, base) − 1` and `lagging` from the first bar.
 
 ## Reference
 
-TA-Lib has no Ichimoku. The fixtures compute the formula above in
-`tools/refgen/refgen.py`, each range taken from its window directly.
+The fixtures compute the formula above in `tools/refgen/refgen.py`, each range
+taken from its window directly. TA-Lib's `ICHIMOKU` starts every line at the
+longest window's first value and takes no window under 2, so it is not the
+reference; a test checks that the two agree wherever both have a value.

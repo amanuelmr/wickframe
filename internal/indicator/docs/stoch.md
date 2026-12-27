@@ -46,5 +46,5 @@ Drawn in a pane of its own from 0 to 100, with guides at 20 and 80.
 ## Reference
 
 TA-Lib `STOCH` with simple moving averages (`slowk_matype` and `slowd_matype`
-0). TA-Lib leaves `%K` empty until `%D` has a value, so the fixtures take `%K`
+0). TA-Lib leaves `%K` empty until `%D` has a value, so the tests take `%K`
 from `STOCH` with a `%D` smoothing of 1.

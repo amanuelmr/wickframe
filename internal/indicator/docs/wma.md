@@ -45,5 +45,5 @@ behind.
 
 ## Reference
 
-TA-Lib `WMA`. The fixtures call it on each window alone, because its running
-sums drift like SMA's (see `tools/refgen`).
+TA-Lib `WMA`. The tests call it on each window alone, because its running
+sums drift like SMA's.

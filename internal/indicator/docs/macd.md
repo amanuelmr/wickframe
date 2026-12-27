@@ -50,7 +50,7 @@ warm-up. With the defaults: 385 + 124 − 33 = 476 bars.
 
 ## Reference
 
-TA-Lib `EMA`: the fixtures take the MACD line as the difference of two TA-Lib
+TA-Lib `EMA`: the tests take the MACD line as the difference of two TA-Lib
 EMAs, and the signal line as the TA-Lib EMA of it. TA-Lib's own `MACD` differs
 in its early values: it starts the fast EMA at the slow EMA's first bar, seeded
 with the mean of the `fast` prices before it, and leaves the MACD line empty

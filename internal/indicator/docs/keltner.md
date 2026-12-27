@@ -51,6 +51,8 @@ against the ATR's 273, so the settle period is 296 − 19 = 277 bars.
 
 ## Reference
 
-TA-Lib has no Keltner Channels. The fixtures compute the formula above in
-`tools/refgen/refgen.py`, bar by bar, with both the EMA and the ATR written
-out there rather than taken from TA-Lib.
+TA-Lib `EMA` and `ATR`, both with their unstable periods at 0, combined as
+above. TA-Lib's own `KC` differs in its early values: it starts its EMA of the
+typical price at the channel's first bar, seeded with the mean of the `length`
+prices before it, where this one starts at bar `length − 1`. A test checks that
+difference.

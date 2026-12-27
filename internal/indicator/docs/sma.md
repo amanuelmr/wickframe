@@ -43,5 +43,5 @@ compensated sum stays within 3e-15 of it.
 
 ## Reference
 
-TA-Lib `SMA`. The fixtures call it on each window alone, so that its running
-total cannot drift (see `tools/refgen`).
+TA-Lib `SMA`. The tests call it on each window alone, so that its running
+total cannot drift.
