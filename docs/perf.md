@@ -38,8 +38,8 @@ commit 2819d6f, after the fix below, with CI runs 51618651093 and 51619177425.
 | NFR-PERF-05: ≤ 1 s p95 for 10,000 alerts | Closed bar published to evaluation stored, SQLite | — | p95 253–389 ms, p50 134–186 ms (2 vCPU, 4 GB) | — | 1 s |
 | NFR-PERF-01: first candle paint ≤ 1.0 s p95 | 5,000 stored bars, 3 indicators, 10 loads | p95 213 ms | p95 707 ms (4× throttle) | p95 241–346 ms | 1.0 s |
 | NFR-PERF-02: ≥ 55 fps | 20,000 bars, 5 indicators, pan and zoom | 60.0 fps | 59.4–60.0 fps, p95 frame 16.7–16.8 ms (4× throttle) | 57.6–60.0 fps | 55 fps |
-| QS5 / NFR-PERF-04: ≤ 100 ms p95 added, 200 clients, 500 instruments | Hub to frame read through the gateway, 180 healthy clients, 20 throttled | p95 40 ms, p50 14 ms, p99 73 ms | — | nightly | 100 ms; the 20 throttled closed with 1013 |
-| NFR-PERF-06: ≤ 1 GB RSS at the NFR-PERF-04 load | Server with a 500-instrument fake source, 200 clients | 242 MB after 40 s | nightly, peak over 10 min | — | 1 GB peak (VmHWM) |
+| QS5 / NFR-PERF-04: ≤ 100 ms p95 added, 200 clients, 500 instruments | Hub to frame read through the gateway, 180 healthy clients, 20 throttled | p95 40 ms, p50 14 ms, p99 73 ms | — | p95 30 ms, p50 18 ms, p99 43 ms | 100 ms; the 20 throttled closed with 1013 |
+| NFR-PERF-06: ≤ 1 GB RSS at the NFR-PERF-04 load | Server with a 500-instrument fake source, 200 clients | 242 MB after 40 s | peak 231 MiB over 10 min (2 CPUs, 4 GB) | — | 1 GB peak (VmHWM) |
 | NFR-UX-01: live chart ≤ 5 min | Process start to first candle paint, fake source | 1.3 s | — | 1.3 s | 5 s |
 
 NFR-PERF-02 missed its budget on the 4× throttled run at first, at 45–51 fps
@@ -62,7 +62,8 @@ percent before it measures), the M4 held 60.0 fps and 59.1 fps at 4×, p95 frame
 16.8 ms; the test asserts linear only.
 
 The QS5 numbers above come from the nightly workflow's two load tests
-(`.github/workflows/nightly.yml`), measured on the M4 at commit 8a2a60b. The
+(`.github/workflows/nightly.yml`), measured on the M4 at commit 8a2a60b and
+in nightly run 52075515869 at a8ba617. The
 gateway test publishes ten updates a second and a closed bar every second for
 each of 500 instruments for a minute; 180 clients hold 25 subscriptions each,
 and 20 hold 200 and read one frame a second. Their writes stall, time out after
