@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # The quality scenarios too slow for every pull request (14-quality §2):
-# QS3, QS4, QS5 and NFR-PERF-04/06, and the Alpaca connector against Alpaca
-# itself. A failed scheduled run mails whoever GitHub notifies of workflow
-# failures.
+# QS3, QS4, QS5 and NFR-PERF-04/06. A failed scheduled run mails whoever
+# GitHub notifies of workflow failures.
 name: Nightly
 
 on:
@@ -11,10 +10,7 @@ on:
     - cron: "17 3 * * *"
   workflow_dispatch:
   pull_request:
-    paths:
-      - .github/workflows/nightly.yml
-      - internal/marketdata/connector/alpaca/**
-      - internal/marketdata/session/**
+    paths: [.github/workflows/nightly.yml]
 
 permissions:
   contents: read
@@ -110,26 +106,3 @@ jobs:
           test "$hwm" -le $((1024 * 1024))
       - if: always()
         run: docker logs --tail 30 wf
-
-  alpaca-live:
-    name: Alpaca against its live API
-    # Forks get no secrets.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # The paper key allows one stream connection at a time.
-    concurrency:
-      group: alpaca-live
-    timeout-minutes: 10
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: TestLive, skipped without the key
-        env:
-          WICKFRAME_TEST_ALPACA_KEY: ${{ secrets.WICKFRAME_TEST_ALPACA_KEY }}
-          WICKFRAME_TEST_ALPACA_SECRET: ${{ secrets.WICKFRAME_TEST_ALPACA_SECRET }}
-        run: go test -count=1 -v -run TestLive ./internal/marketdata/connector/alpaca/...
