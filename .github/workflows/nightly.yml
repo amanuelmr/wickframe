@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The quality scenarios too slow for every pull request (14-quality §2):
+# QS3, QS4, QS5 and NFR-PERF-04/06. A failed scheduled run mails whoever
+# GitHub notifies of workflow failures.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/nightly.yml]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # with pipefail, for the steps that tee
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  restart:
+    name: QS3 and QS4 (${{ matrix.db }})
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: QS3, 50 alerts through a 10-minute outage
+        if: matrix.db == 'sqlite'
+        run: go test -count=1 -v -tags nightly -run '_QS3$' ./internal/app/
+      - name: PostgreSQL for the server under test
+        if: matrix.db == 'postgres'
+        run: |
+          docker run -d --name pg -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=nightly postgres:18-alpine
+          for i in $(seq 30); do docker exec pg pg_isready -U postgres && break; sleep 1; done
+          {
+            echo WICKFRAME_DATABASE_DRIVER=postgres
+            echo WICKFRAME_DATABASE_POSTGRES_DSN=postgres://postgres:nightly@127.0.0.1:5432/postgres?sslmode=disable
+          } >> "$GITHUB_ENV"
+      - name: QS4, SIGKILL mid-firing and restart
+        run: go test -count=1 -v -tags nightly -timeout 10m -run '_QS4$' ./internal/app/
+
+  websocket:
+    name: QS5 through the gateway
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -count=1 -v -tags nightly -run 'TestLoad_QS5' ./internal/api/ws/ | tee qs5.log
+      - run: grep 'QS5:' qs5.log | sed 's/^ *//' >> "$GITHUB_STEP_SUMMARY"
+
+  reference:
+    name: NFR-PERF-04/06 in the 2-CPU, 4 GB container
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Image
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o image/linux/amd64/wickframe ./cmd/wickframe
+          docker build --platform linux/amd64 -f Dockerfile -t wickframe:nightly image
+      - name: Server, in personal mode on the host's loopback
+        run: |
+          docker run -d --name wf --network host --cpus 2 --memory 4g \
+            -e WICKFRAME_MODE=personal -e WICKFRAME_SERVER_LISTEN=127.0.0.1:7317 -e WICKFRAME_SOURCES=fake \
+            wickframe:nightly
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:7317/readyz && break; sleep 1; done
+      - name: 10 minutes of load
+        env:
+          WICKFRAME_LOAD_ADDR: 127.0.0.1:7317
+          WICKFRAME_LOAD_DURATION: 10m
+        run: go test -count=1 -v -tags nightly -timeout 20m -run 'TestLoadOnARunningServer' ./internal/app/ | tee load.log
+      - name: Peak memory within 1 GB
+        run: |
+          pid=$(docker inspect -f '{{.State.Pid}}' wf)
+          hwm=$(awk '/^VmHWM:/ {print $2}' "/proc/$pid/status")
+          grep 'NFR-PERF-04:' load.log | sed 's/^ *//' >> "$GITHUB_STEP_SUMMARY"
+          echo "NFR-PERF-06: peak RSS $((hwm / 1024)) MiB (budget 1024 MiB)" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$hwm" -le $((1024 * 1024))
+      - if: always()
+        run: docker logs --tail 30 wf
