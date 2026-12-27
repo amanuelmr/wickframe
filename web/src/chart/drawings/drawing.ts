@@ -87,6 +87,8 @@ export interface View extends Projection {
   formatPrice(p: number): string;
   /** How many bars open in [from, to), counting past the loaded ones at the timeframe's length. */
   barsBetween(from: number, to: number): number;
+  /** Where an anchor at pixel row y snaps to, when snapping is on. */
+  snap?(at: Anchor, y: number): Anchor;
 }
 
 export interface Point {

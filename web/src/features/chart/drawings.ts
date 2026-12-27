@@ -3,6 +3,7 @@
 import type { Drawing, Tool, View } from '../../chart/drawings/drawing';
 import { type Change, DrawingLayer, type Steps } from '../../chart/drawings/layer';
 import { drawLayer } from '../../chart/drawings/render';
+import { snap } from '../../chart/drawings/snap';
 import type { CandleChart } from '../../chart/engine/candle-chart';
 import { barsBetween } from '../../chart/model/bars';
 
@@ -43,6 +44,7 @@ export function attachDrawings(
     },
     formatPrice: opts.formatPrice,
     barsBetween: (from, to) => barsBetween(chart.bars(), from, to, opts.steps().barMs),
+    snap: (at, y) => snap(at, y, chart.bars(), opts.steps().barMs, chart.priceToY),
   };
   let shown = '';
   const redraw = () => {
@@ -84,7 +86,7 @@ export function attachDrawings(
     const at = local(e);
     if (!at || e.button !== 0) return;
     el.focus({ preventScroll: true });
-    if (!layer.pointerDown(at.x, at.y, e.pointerType === 'touch')) return;
+    if (!layer.pointerDown(at.x, at.y, e.pointerType === 'touch', e.altKey)) return;
     // Stops the compatibility mouse events the chart pans on; touch needs pan turned off.
     e.preventDefault();
     chart.setPanZoom(false);
@@ -92,14 +94,14 @@ export function attachDrawings(
   };
   const move = (e: PointerEvent) => {
     const r = el.getBoundingClientRect();
-    if (layer.pointerMove(e.clientX - r.left, e.clientY - r.top)) e.preventDefault();
+    if (layer.pointerMove(e.clientX - r.left, e.clientY - r.top, e.altKey)) e.preventDefault();
   };
   const up = () => {
     layer.pointerUp();
     chart.setPanZoom(true);
   };
   const key = (e: KeyboardEvent) => {
-    if (layer.keyDown(e.key, e.shiftKey, opts.steps())) e.preventDefault();
+    if (layer.keyDown(e.key, e.shiftKey, opts.steps(), e.ctrlKey || e.metaKey)) e.preventDefault();
   };
   el.addEventListener('pointerdown', down, true);
   el.addEventListener('pointermove', move, true);

@@ -364,3 +364,97 @@ describe('anchors outside the loaded bars', () => {
     ]);
   });
 });
+
+describe('snapping', () => {
+  function snapping() {
+    const changes: Change[] = [];
+    // Snaps every anchor to 2h and price 900.
+    const l = new DrawingLayer(
+      { ...view(), snap: () => ({ t: 2 * H, p: 900 }) },
+      (c) => changes.push(c),
+      () => {},
+      () => 'd1',
+    );
+    return { l, changes };
+  }
+
+  test('places anchors where the view snaps them', () => {
+    const { l } = snapping();
+    l.startPlacing('trend_line');
+    l.pointerDown(x(3 * H), y(925));
+    expect(l.placing?.anchors).toEqual([{ t: 2 * H, p: 900 }]);
+  });
+
+  test('the modifier holds it off', () => {
+    const { l } = snapping();
+    l.startPlacing('trend_line');
+    l.pointerDown(x(3 * H), y(925), false, true);
+    l.pointerMove(x(4 * H), y(950), true);
+    expect(l.placing?.anchors).toEqual([{ t: 3 * H, p: 925 }]);
+    expect(l.placing?.next).toEqual({ t: 4 * H, p: 950 });
+  });
+});
+
+describe('undo and redo', () => {
+  const z = (l: DrawingLayer, shift = false) => l.keyDown('z', shift, steps, true);
+
+  test('undo a create deletes the drawing and redo puts it back, both saved', () => {
+    const { l, changes } = layer();
+    const d = line(l, [2 * H, 900], [4 * H, 950]);
+    expect(z(l)).toBe(true);
+    expect(l.drawings).toEqual([]);
+    expect(changes.at(-1)).toEqual({ kind: 'delete', id: 'd1' });
+    expect(z(l, true)).toBe(true);
+    expect(l.drawings).toEqual([d]);
+    expect(changes.at(-1)).toEqual({ kind: 'put', drawing: d });
+  });
+
+  test('undo a move, an edit and a delete puts back the drawing as it was', () => {
+    const { l, changes } = layer();
+    const d = line(l, [2 * H, 900], [4 * H, 950]);
+    l.pointerDown(x(3 * H), y(925));
+    l.pointerMove(x(5 * H), y(925));
+    l.pointerUp();
+    const moved = l.selection() as Drawing;
+    l.edit('d1', { text: 'note' });
+    l.remove('d1');
+
+    z(l);
+    expect(l.drawings).toEqual([{ ...moved, text: 'note' }]);
+    z(l);
+    expect(l.drawings).toEqual([moved]);
+    z(l);
+    expect(l.drawings).toEqual([d]);
+    expect(changes.at(-1)).toEqual({ kind: 'put', drawing: d });
+    z(l, true);
+    expect(l.drawings).toEqual([moved]);
+  });
+
+  test('a new change clears what redo would put back', () => {
+    const { l } = layer();
+    line(l, [2 * H, 900], [4 * H, 950]);
+    l.edit('d1', { text: 'a' });
+    z(l);
+    l.edit('d1', { text: 'b' });
+    expect(z(l, true)).toBe(false);
+    expect(l.selection()?.text).toBe('b');
+  });
+
+  test('keeps the last 100 changes', () => {
+    const { l } = layer();
+    line(l, [2 * H, 900], [4 * H, 950]);
+    for (let i = 0; i < 150; i++) l.edit('d1', { text: String(i) });
+    let undone = 0;
+    while (z(l)) undone++;
+    expect(undone).toBe(100);
+    expect(l.selection()?.text).toBe('49');
+  });
+
+  test('Z without the modifier, or during a drag, does nothing', () => {
+    const { l } = layer();
+    line(l, [2 * H, 900], [4 * H, 950]);
+    expect(l.keyDown('z', false, steps)).toBe(false);
+    l.pointerDown(x(3 * H), y(925));
+    expect(z(l)).toBe(false);
+  });
+});
