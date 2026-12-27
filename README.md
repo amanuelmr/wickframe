@@ -9,7 +9,7 @@
 Professional charts, indicators, drawings and 24/7 alerts that run on your own
 machine or server, using market data you connect yourself.
 
-> **Status: pre-alpha.** M1 (v0.1.0) is released and M2 (v0.2) is in progress.
+> **Status: pre-alpha.** M2 (v0.2) is complete.
 > Wickframe is not ready for production use.
 
 What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
@@ -71,11 +71,15 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   v0.1.0 in CI ([install guide](docs/guide/install.md#backing-up)).
 - Signed archives on [GitHub Releases](https://github.com/amanuelmr/wickframe/releases),
   a signed container image and Docker Compose files ([install guide](docs/guide/install.md)).
+- Candle files (CSV or ZIP) import into any instrument, or into a new `csv:` one
+  that no source has ([importing guide](docs/guide/importing.md)).
+- Prometheus metrics at `/metrics`, with alerting rules and four Grafana
+  dashboards that the Compose files start under an `observability` profile
+  ([observability](docs/architecture/12-observability.md#31-dashboards-and-alerting-rules)).
 - The performance budgets are measured and checked in CI: first paint of 5,000
   bars with 3 indicators within 1 s, and pan and zoom over 20,000 bars at 55 fps
-  or more ([performance](docs/perf.md)).
-
-Not built yet (milestone M2): US stocks, CSV import, and observability dashboards and alert rules.
+  or more ([performance](docs/perf.md)). Restart and outage recovery and 200
+  WebSocket clients on 500 instruments are tested nightly.
 
 ## Why Wickframe?
 
