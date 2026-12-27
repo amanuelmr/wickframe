@@ -128,7 +128,9 @@ How sessions apply today:
   pre-market bars count back from 09:30 (the 1h bar holding 04:00 opens at
   03:30). Bars up to 30m stay epoch-aligned, as sources deliver them: they are
   the same in New York all year. Sources with clock-aligned hourly bars, such as
-  Alpaca's, are derived from 30m bars instead.
+  Alpaca's, are derived from 30m bars instead. Migration 16 deletes the 1h to 12h
+  source bars cached on the earlier UTC alignment, with their coverage, so an
+  upgraded install fetches them again; imported bars are kept.
 * **Extended hours are a source setting.** The source's instruments get the
   extended session, and its connector drops bars outside the session from history
   and streams, so the chart, indicators and alerts see the same bars (QS1).

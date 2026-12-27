@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"sync/atomic"
 
@@ -58,12 +59,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 }
 
 // Migrate applies pending migrations.
-func (s *Store) Migrate(ctx context.Context) error {
+func (s *Store) Migrate(ctx context.Context) error { return s.MigrateTo(ctx, math.MaxInt64) }
+
+// MigrateTo applies pending migrations up to and including version.
+func (s *Store) MigrateTo(ctx context.Context, version int64) error {
 	p, err := s.migrations()
 	if err != nil {
 		return err
 	}
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := p.UpTo(ctx, version); err != nil {
 		return fmt.Errorf("sqlite migrate: %w", err)
 	}
 	return nil
