@@ -69,7 +69,7 @@ example `binance:BTCUSDT`. It is stable and human-readable.
 | Code | Duration | Bucket alignment |
 |---|---|---|
 | `1m` `3m` `5m` `15m` `30m` | N minutes | Epoch-aligned in UTC (`t - t mod N`) |
-| `1h` `2h` `4h` `6h` `12h` | N hours | Epoch-aligned in UTC; for session markets, alignment to the session open is planned (§2.5) |
+| `1h` `2h` `4h` `6h` `12h` | N hours | Epoch-aligned in UTC; in session markets counted from the regular open (§2.5) |
 | `1D` | 1 day | **Daily boundary policy** of the instrument: UTC midnight (crypto default), the trading date for session markets (§2.5), or 17:00 America/New_York (FX convention) |
 | `1W` | 1 week | Starts at the daily boundary on Monday (ISO 8601 week) |
 | `1M` | 1 calendar month | Starts at the daily boundary on the 1st |
@@ -121,10 +121,14 @@ How sessions apply today:
   at `2026-12-23T00:00Z`, not at 09:30 New York. Weeks and months then fold from
   days with UTC arithmetic and no daylight saving error, and the regular session,
   13:30–21:00 UTC at most, never crosses a UTC date.
-* **Intraday bars stay epoch-aligned**, as sources deliver them. Up to 30m a bar
-  is the same in New York all year, and a 1h bar built from 30m bars holds only
-  minutes in session. Bars of 2h to 12h align to UTC; aligning them to the session
-  open is a follow-up.
+* **Bars of an hour or longer count from the regular open.** In New York they
+  open at 09:30 and every bar length after it, so the 1h bars of a day open at
+  09:30, 10:30 and so on to 15:30, and the 4h bars at 09:30 and 13:30, all year.
+  The last bar of a day closes with the session (15:30 to 16:00 for 1h), and
+  pre-market bars count back from 09:30 (the 1h bar holding 04:00 opens at
+  03:30). Bars up to 30m stay epoch-aligned, as sources deliver them: they are
+  the same in New York all year. Sources with clock-aligned hourly bars, such as
+  Alpaca's, are derived from 30m bars instead.
 * **Extended hours are a source setting.** The source's instruments get the
   extended session, and its connector drops bars outside the session from history
   and streams, so the chart, indicators and alerts see the same bars (QS1).

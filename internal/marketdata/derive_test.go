@@ -200,3 +200,61 @@ func TestDerive_FRDATA07_StreamLoadsTheBarsSoFarCoarsestFirst(t *testing.T) {
 		t.Errorf("requests (-want +got):\n%s", diff)
 	}
 }
+
+// sessionStub is a deriveStub whose instruments trade in US equity hours.
+type sessionStub struct{ deriveStub }
+
+func (*sessionStub) Session() string { return "us_equities" }
+
+func TestDerive_FRDATA07_HoursInASessionMarketCountFromItsOpen(t *testing.T) {
+	open := time.Date(2026, 12, 23, 14, 30, 0, 0, time.UTC).UnixMilli() // 9:30 in New York
+	const half = 30 * minute
+	bars := make([]marketdata.Candle, 0, 13)
+	for i := range int64(13) { // 9:30 to the 16:00 close
+		p := float64(i + 1)
+		bars = append(bars, marketdata.Candle{TF: marketdata.TF30m, T: open + i*half, O: p, H: p, L: p, C: p, V: 1})
+	}
+	x30 := marketdata.StreamSub{Symbol: "X", TF: marketdata.TF30m}
+	x1h := marketdata.StreamSub{Symbol: "X", TF: marketdata.TF1h}
+	done := make(chan struct{})
+	src := &sessionStub{deriveStub{
+		native: []marketdata.Timeframe{marketdata.TF30m}, stream: []marketdata.Timeframe{marketdata.TF30m},
+		bars: map[marketdata.Timeframe][]marketdata.Candle{marketdata.TF30m: bars},
+		script: func(_ []marketdata.StreamSub, sink marketdata.StreamSink) {
+			sink.Candle(marketdata.CandleUpdate{Sub: x30, T: open + 12*half, O: 13, H: 13, L: 13, C: 13, V: 1, Closed: true})
+			close(done)
+		},
+	}}
+	clk := clock.NewFake(time.UnixMilli(open + 13*half + minute))
+	d := marketdata.Derive(src, clk)
+
+	for tf, want := range map[marketdata.Timeframe][]int64{
+		marketdata.TF1h: {0, 2, 4, 6, 8, 10, 12},
+		marketdata.TF4h: {0, 8},
+	} {
+		got, err := d.History(t.Context(), marketdata.HistoryRequest{Symbol: "X", TF: tf, From: open - 24*60*minute, To: open + 24*60*minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		opens := make([]int64, 0, len(got))
+		for _, c := range got {
+			opens = append(opens, (c.T-open)/half)
+		}
+		if !cmp.Equal(want, opens) {
+			t.Errorf("%v bars open at %v half hours after 9:30, want %v", tf, opens, want)
+		}
+	}
+
+	var got []marketdata.CandleUpdate
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		<-done
+		cancel()
+	}()
+	_ = d.Stream(ctx, []marketdata.StreamSub{x1h}, nil, sinkFunc(func(u marketdata.CandleUpdate) { got = append(got, u) }))
+	// The 15:30 bar closes with the session at 16:00, not at 16:30.
+	want := []marketdata.CandleUpdate{{Sub: x1h, T: open + 12*half, O: 13, H: 13, L: 13, C: 13, V: 1, Closed: true}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("1h updates (-want +got):\n%s", diff)
+	}
+}

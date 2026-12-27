@@ -243,7 +243,7 @@ func (g *Gaps) recover(ctx context.Context, in Instrument, gap Gap) error {
 		return nil
 	}
 	r, status := gap.Range, GapBackfilled
-	if oldest, ok := oldestOpen(c.Info(), gap.TF, g.clk.Now()); ok && r.From < oldest {
+	if oldest, ok := oldestOpen(c.Info(), gap.TF, g.clk.Now(), in.Session); ok && r.From < oldest {
 		r.From, status = min(oldest, r.To), GapUnrecoverable
 	}
 	var cs []Candle

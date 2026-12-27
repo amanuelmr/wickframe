@@ -72,10 +72,11 @@ func NewImporter(instruments InstrumentRepository, candles CandleRepository, clk
 // Check reads a file of size bytes and reports what it holds, importing
 // nothing.
 func (im *Importer) Check(ctx context.Context, f io.ReaderAt, size int64, req ImportRequest) (ImportReport, error) {
-	if _, err := im.target(ctx, req, false); err != nil {
+	in, err := im.target(ctx, req, false)
+	if err != nil {
 		return ImportReport{}, err
 	}
-	rep, _, err := im.scan(ctx, f, size, req, nil)
+	rep, _, err := im.scan(ctx, f, size, req, in.Session, nil)
 	return rep, err
 }
 
@@ -83,17 +84,18 @@ func (im *Importer) Check(ctx context.Context, f io.ReaderAt, size int64, req Im
 // bad ones that are not skipped, calling progress with the bars written so
 // far. Bars missing from the file stay missing: nothing fills them.
 func (im *Importer) Import(ctx context.Context, f io.ReaderAt, size int64, req ImportRequest, progress func(written, of int)) (ImportReport, error) {
-	if _, err := im.target(ctx, req, false); err != nil {
+	in, err := im.target(ctx, req, false)
+	if err != nil {
 		return ImportReport{}, err
 	}
-	rep, tick, err := im.scan(ctx, f, size, req, nil)
+	rep, tick, err := im.scan(ctx, f, size, req, in.Session, nil)
 	if err != nil {
 		return rep, err
 	}
 	if rep.BadRows > 0 && !req.SkipBad {
 		return rep, fmt.Errorf("%w: %d bad rows", ErrBadFile, rep.BadRows)
 	}
-	in, err := im.target(ctx, req, true)
+	in, err = im.target(ctx, req, true)
 	if err != nil {
 		return rep, err
 	}
@@ -118,7 +120,7 @@ func (im *Importer) Import(ctx context.Context, f io.ReaderAt, size int64, req I
 		}
 		return nil
 	}
-	if _, _, err := im.scan(ctx, f, size, req, func(c Candle) error {
+	if _, _, err := im.scan(ctx, f, size, req, in.Session, func(c Candle) error {
 		c.InstrumentID, c.Imported = in.ID, true
 		if batch = append(batch, c); len(batch) == importBatch {
 			return flush()
@@ -161,7 +163,7 @@ func (im *Importer) target(ctx context.Context, req ImportRequest, create bool) 
 // scan reads every row of a file, checks it and passes each good bar to each,
 // in order. It returns the file's report and the finest price step its bars
 // use.
-func (im *Importer) scan(ctx context.Context, f io.ReaderAt, size int64, req ImportRequest, each func(Candle) error) (ImportReport, float64, error) {
+func (im *Importer) scan(ctx context.Context, f io.ReaderAt, size int64, req ImportRequest, sessionName string, each func(Candle) error) (ImportReport, float64, error) {
 	var rep ImportReport
 	r, err := csvimport.Open(f, size, req.Layout)
 	if err != nil {
@@ -202,7 +204,7 @@ func (im *Importer) scan(ctx context.Context, f io.ReaderAt, size int64, req Imp
 		case row.T < prevT:
 			bad(row.Line, fmt.Sprintf("%s is before line %d's bar; bars must be oldest first", time.UnixMilli(row.T).UTC().Format(time.RFC3339), prevLine))
 			continue
-		case barOpen(time.UnixMilli(row.T), req.TF).UnixMilli() != row.T:
+		case barOpen(time.UnixMilli(row.T), req.TF, sessionName).UnixMilli() != row.T:
 			bad(row.Line, fmt.Sprintf("%s is not the open of a %s bar", time.UnixMilli(row.T).UTC().Format(time.RFC3339), req.TF))
 			continue
 		case barsBefore(time.UnixMilli(row.T).UTC(), req.TF, -1).UnixMilli() > now:

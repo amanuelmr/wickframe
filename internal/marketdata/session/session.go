@@ -53,7 +53,7 @@ func (c *Calendar) Day(y int, m time.Month, d int) (Hours, bool) {
 		return Hours{}, false
 	}
 	at := func(hour, minute int) time.Time { return time.Date(y, m, d, hour, minute, 0, 0, c.Zone) }
-	h := Hours{at(9, 30), at(16, 0)}
+	h := Hours{c.Anchor(at(12, 0)), at(16, 0)}
 	if kind == earlyClose {
 		h.Close = at(13, 0)
 	}
@@ -61,6 +61,14 @@ func (c *Calendar) Day(y int, m time.Month, d int) (Hours, bool) {
 		h.Open, h.Close = at(4, 0), h.Close.Add(4*time.Hour)
 	}
 	return h, true
+}
+
+// Anchor returns the regular open, 9:30 local time, of t's local date, whether
+// or not the market trades that day: intraday bars of an hour or longer are
+// counted from it.
+func (c *Calendar) Anchor(t time.Time) time.Time {
+	l := t.In(c.Zone)
+	return time.Date(l.Year(), l.Month(), l.Day(), 9, 30, 0, 0, c.Zone)
 }
 
 // Open reports whether the market is in session at t.
