@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -151,6 +152,14 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			<-closed
 		}
 	}()
+	code := websocket.StatusAbnormalClosure
+	var behind atomic.Bool
+	defer func() { // after the writers, which set behind
+		if behind.Load() {
+			code = websocket.StatusTryAgainLater
+		}
+		g.disconnects.WithLabelValues(strconv.Itoa(int(code))).Inc()
+	}()
 	conn, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	var writers sync.WaitGroup
 	defer writers.Wait()
@@ -159,8 +168,6 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 
 	subs := make(map[string]func()) // ends each active subscription
 	defer func() { g.subscriptions.Sub(float64(len(subs))) }()
-	code := websocket.StatusAbnormalClosure
-	defer func() { g.disconnects.WithLabelValues(strconv.Itoa(int(code))).Inc() }()
 	fail := func(reason string) {
 		code = websocket.StatusInternalError
 		_ = c.Close(code, reason)
@@ -302,7 +309,10 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			defer end()
 			defer closeSubs()
 			err := stream(subCtx, m.Sub, in.Source, s, backfills, statuses, inds, func(msg any) error { return g.send(conn, c, msg) })
-			if errors.Is(err, bus.ErrLagging) {
+			// A write that timed out has closed the connection already, as the
+			// client's buffers are full, so it gets no close frame.
+			if errors.Is(err, bus.ErrLagging) || errors.Is(err, context.DeadlineExceeded) {
+				behind.Store(true)
 				_ = c.Close(websocket.StatusTryAgainLater, "client fell behind")
 			}
 		})
@@ -331,8 +341,8 @@ func stream(ctx context.Context, sub, source string, candles *bus.Sub[marketdata
 		case err := <-errc:
 			return err
 		case u := <-updates:
-			if send(newCandle(sub, seq, u)) != nil {
-				return nil
+			if err := send(newCandle(sub, seq, u)); err != nil {
+				return err
 			}
 			seq++
 			for _, ind := range inds {
@@ -340,8 +350,8 @@ func stream(ctx context.Context, sub, source string, candles *bus.Sub[marketdata
 				if !ok {
 					continue
 				}
-				if send(ind.message(sub, seq, u, out)) != nil {
-					return nil
+				if err := send(ind.message(sub, seq, u, out)); err != nil {
+					return err
 				}
 				seq++
 			}
@@ -352,12 +362,12 @@ func stream(ctx context.Context, sub, source string, candles *bus.Sub[marketdata
 			for _, ind := range inds {
 				_ = ind.h.Backfilled(ctx, gap)
 			}
-			if send(backfilled{"backfilled", sub, gap.From, gap.To}) != nil {
-				return nil
+			if err := send(backfilled{"backfilled", sub, gap.From, gap.To}); err != nil {
+				return err
 			}
 		case st := <-states:
-			if send(status{"status", sub, source, string(st)}) != nil {
-				return nil
+			if err := send(status{"status", sub, source, string(st)}); err != nil {
+				return err
 			}
 		}
 	}
