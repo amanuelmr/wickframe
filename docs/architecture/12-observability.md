@@ -38,8 +38,12 @@ An HTTP `route` is the matched route pattern, such as `GET /api/v1/layouts/{id}`
 `unmatched`; a `method` outside the standard ones is `other`.
 
 Implemented today: the runtime, HTTP and WebSocket rows (except
-`wickframe_ws_lagging_clients`), and `wickframe_source_state` and
-`wickframe_catalogue_sync_duration_seconds` from market data. The rest are planned.
+`wickframe_ws_lagging_clients`); `wickframe_source_state` and
+`wickframe_catalogue_sync_duration_seconds` from market data; every metric in
+[alerts §8](07-alerts.md#8-metrics); and `wickframe_db_errors_total` from
+storage. The rest are planned. A WebSocket client closed for falling behind
+counts as `code="1013"`, also when its writes timed out and it got no close
+frame.
 
 | Area | Metrics |
 |---|---|
@@ -50,7 +54,7 @@ Implemented today: the runtime, HTTP and WebSocket rows (except
 | Market data | See [market data §10](04-market-data.md#10-metrics-subset) |
 | Indicators | `wickframe_indicator_series_active`, `wickframe_indicator_update_duration_seconds`, `wickframe_indicator_cache_bytes` |
 | Alerts and notify | See [alerts §8](07-alerts.md#8-metrics) |
-| Storage | `wickframe_db_query_duration_seconds{op}`, `wickframe_db_pool_*`, `wickframe_persister_batch_size`, `wickframe_migrations_applied` |
+| Storage | `wickframe_db_errors_total` (failed statements, not cancelled ones), `wickframe_db_query_duration_seconds{op}`, `wickframe_db_pool_*`, `wickframe_persister_batch_size`, `wickframe_migrations_applied` |
 | Supervision | `wickframe_component_restarts_total{component}`, `wickframe_component_up{component}` |
 
 ## 3. Service level objectives (server mode, reference deployment)
@@ -63,8 +67,32 @@ Implemented today: the runtime, HTTP and WebSocket rows (except
 | API availability | 99.9% of non-4xx requests succeed | HTTP metrics |
 
 These are **design targets**. Self-hosted availability also depends on the
-operator's infrastructure. A Grafana dashboard JSON and Prometheus alerting rules
-(`deploy/observability/`) ship with M2.
+operator's infrastructure.
+
+### 3.1 Dashboards and alerting rules
+
+`deploy/observability/` holds a Prometheus config, its alerting rules
+(`rules.yml`, unit-tested by `rules_test.yml` with `promtool test rules`) and
+four Grafana dashboards: overview, market data and sources, alerts and
+delivery, and WebSocket and HTTP. Both compose files start Prometheus and
+Grafana, provisioned with them, under the `observability` profile:
+`docker compose --profile observability up -d`, then Grafana on
+`127.0.0.1:3000` and Prometheus on `127.0.0.1:9090`. CI checks the rules and
+the dashboards' queries with promtool, that the compose stack scrapes and
+loads them, and that every metric they use is one the server registers.
+
+| Rule | Fires when | Severity |
+|---|---|---|
+| `WickframeDown` | Prometheus has not scraped the server for 5 min | critical |
+| `WickframeRestarted` | the process started in the last 15 min | warning |
+| `WickframeSourceDown` | a source is `connecting` or `error` for 5 min | warning |
+| `WickframeOutboxBacklogGrowing` | deliveries are pending and the backlog has grown for 15 min | warning |
+| `WickframeDeadLetters` | a delivery failed for good in the last hour | warning |
+| `WickframeAlertEvaluationSlow` | alert evaluation lag p95 is over 1 s (NFR-PERF-05) for 10 min | warning |
+| `WickframeWebSocketSlowConsumers` | more than one client a minute is closed with 1013, for 15 min | warning |
+| `WickframeDatabaseErrors` | database statements have failed for 5 min | critical |
+
+Routing the alerts (email, chat, paging) is the operator's Alertmanager.
 
 ## 4. Tracing (opt-in)
 
