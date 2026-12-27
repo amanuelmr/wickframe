@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -424,6 +425,53 @@ func TestTheComponentsStopAfterARequestOutlastsTheDrain(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not return within 10 s")
+	}
+}
+
+func TestARequestInFlightAtShutdownCompletesAndRunReturnsWithin30s_NFRREL04(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, ln, options(t, t.TempDir(), map[string]any{"server.shutdownDelay": "0s"}), slog.New(slog.DiscardHandler))
+	}()
+	waitReady(t, ln.Addr().String())
+	http.DefaultClient.CloseIdleConnections()
+
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	body := `{"name":"in flight","state":{}}`
+	if _, err := fmt.Fprintf(conn, "POST /api/v1/layouts HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body[:5]); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // for the handler to start reading the body
+	start := time.Now()
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := conn.Write([]byte(body[5:])); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("the request in flight got no response: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		t.Errorf("the request in flight got %d, want it handled", resp.StatusCode)
+	}
+	select {
+	case err := <-done:
+		if err != nil || time.Since(start) > 30*time.Second {
+			t.Errorf("Run = %v after %v, want nil within 30 s", err, time.Since(start))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Run did not return within 30 s")
 	}
 }
 
