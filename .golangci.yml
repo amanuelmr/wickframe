@@ -3,6 +3,9 @@
 # Linter set from docs/architecture/14-quality.md §3.
 version: "2"
 
+run:
+  build-tags: [integration, nightly]
+
 linters:
   default: none
   enable:
