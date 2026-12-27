@@ -27,6 +27,15 @@ interface Drag {
   moved: boolean;
 }
 
+/** A drawing before and after one change the user made; null where it did not exist. */
+interface Step {
+  before: Drawing | null;
+  after: Drawing | null;
+}
+
+/** How many changes undo reaches back. */
+const historyLength = 100;
+
 /** Steps for the arrow keys: one bar and one tick, ten of each with Shift. */
 export interface Steps {
   barMs: number;
@@ -48,6 +57,8 @@ export class DrawingLayer {
   placing: { tool: Tool; anchors: Anchor[]; next: Anchor | null } | null = null;
   style: Style = { color: 'ink', width: 2, dash: false };
   private drag: Drag | null = null;
+  private undos: Step[] = [];
+  private redos: Step[] = [];
 
   constructor(
     private readonly view: View,
@@ -81,8 +92,9 @@ export class DrawingLayer {
     return hitTest(this.view, this.drawings, { x, y }, touch);
   }
 
-  pointerDown(x: number, y: number, touch = false): boolean {
-    const at = this.at(x, y);
+  /** free holds snapping off, as the modifier key does. */
+  pointerDown(x: number, y: number, touch = false, free = false): boolean {
+    const at = this.at(x, y, free);
     if (this.placing) {
       if (!at) return true;
       const { tool, anchors } = this.placing;
@@ -101,16 +113,16 @@ export class DrawingLayer {
     return hit !== null;
   }
 
-  pointerMove(x: number, y: number): boolean {
+  pointerMove(x: number, y: number, free = false): boolean {
     if (this.placing) {
       if (this.placing.anchors.length === 0) return false;
-      this.placing.next = this.at(x, y);
+      this.placing.next = this.at(x, y, free);
       this.redraw();
       return true;
     }
     const drag = this.drag;
     if (!drag) return false;
-    const at = this.at(x, y);
+    const at = this.at(x, y, free);
     if (!at) return true;
     const { orig, hit } = drag;
     let anchors: Anchor[];
@@ -133,11 +145,24 @@ export class DrawingLayer {
     const drag = this.drag;
     this.drag = null;
     const d = this.selection();
-    if (drag?.moved && d) this.onChange({ kind: 'put', drawing: d });
+    if (drag?.moved && d) {
+      this.record(drag.orig, d);
+      this.onChange({ kind: 'put', drawing: d });
+    }
   }
 
-  /** Returns true when the key was handled. */
-  keyDown(key: string, shift: boolean, steps: Steps): boolean {
+  /** Reverts the last change the user made, saving it as any other change. */
+  undo(): boolean {
+    return this.travel(this.undos, this.redos, 'before');
+  }
+
+  redo(): boolean {
+    return this.travel(this.redos, this.undos, 'after');
+  }
+
+  /** Returns true when the key was handled. mod is Ctrl, or Cmd on macOS. */
+  keyDown(key: string, shift: boolean, steps: Steps, mod = false): boolean {
+    if (mod && key.toLowerCase() === 'z' && !this.drag) return shift ? this.redo() : this.undo();
     if (key === 'Escape') {
       if (!this.placing && !this.selected) return false;
       this.placing = null;
@@ -175,6 +200,7 @@ export class DrawingLayer {
     const d = this.drawings.find((x) => x.id === id);
     if (!d) return;
     const next = { ...d, ...patch };
+    this.record(d, next);
     this.replace(next);
     if (next.hidden && this.selected === id) this.selected = null;
     this.onChange({ kind: 'put', drawing: next });
@@ -182,6 +208,8 @@ export class DrawingLayer {
   }
 
   remove(id: string): void {
+    const d = this.drawings.find((x) => x.id === id);
+    if (d) this.record(d, null);
     this.drawings = this.drawings.filter((d) => d.id !== id);
     if (this.selected === id) this.selected = null;
     this.onChange({ kind: 'delete', id });
@@ -210,20 +238,49 @@ export class DrawingLayer {
       locked: false,
       hidden: false,
     };
+    this.record(null, d);
     this.drawings.push(d);
     this.selected = d.id;
     this.placing = null;
     this.onChange({ kind: 'put', drawing: d });
   }
 
+  private record(before: Drawing | null, after: Drawing | null): void {
+    this.undos.push({ before, after });
+    if (this.undos.length > historyLength) this.undos.shift();
+    this.redos = [];
+  }
+
+  /** Takes the last step from one history to the other and puts back its side. */
+  private travel(from: Step[], to: Step[], side: 'before' | 'after'): boolean {
+    const step = from.pop();
+    if (!step) return false;
+    to.push(step);
+    const d = step[side];
+    const id = (step.before ?? step.after)?.id as string;
+    if (d) {
+      if (this.drawings.some((x) => x.id === id)) this.replace(d);
+      else this.drawings = [...this.drawings, d].sort((a, b) => a.z - b.z);
+      this.onChange({ kind: 'put', drawing: d });
+    } else {
+      this.drawings = this.drawings.filter((x) => x.id !== id);
+      if (this.selected === id) this.selected = null;
+      this.onChange({ kind: 'delete', id });
+    }
+    this.redraw();
+    return true;
+  }
+
   private replace(d: Drawing): void {
     this.drawings = this.drawings.map((x) => (x.id === d.id ? d : x));
   }
 
-  private at(x: number, y: number): Anchor | null {
+  private at(x: number, y: number, free: boolean): Anchor | null {
     const t = this.view.xToTime(x);
     const p = this.view.yToPrice(y);
+    if (t === null || p === null) return null;
     // Times are whole ms, as stored.
-    return t === null || p === null ? null : { t: Math.round(t), p };
+    const at = { t: Math.round(t), p };
+    return free || !this.view.snap ? at : this.view.snap(at, y);
   }
 }
