@@ -20,7 +20,7 @@ var vwapDescriptor = Descriptor{
 	WarmUp:    func(Params) int { return 0 },
 	Settle:    func(Params) int { return 0 },
 	Anchor:    anchorOf,
-	Reference: Reference{Doc: "internal/indicator/docs/vwap.md"},
+	Reference: Reference{TALib: "VWAP", Doc: "internal/indicator/docs/vwap.md"},
 	Version:   1,
 }
 

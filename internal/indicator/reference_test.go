@@ -118,10 +118,25 @@ func dataset(t testing.TB, name string) []marketdata.Candle {
 	return bars
 }
 
-// references reads testdata/indicators/expected/<id>/<dataset>.csv. Each
-// column is headed "<params as a query string>/<output id>".
+// references computes the indicator's expected outputs with TA-Lib, or for an
+// indicator not in talibRefs reads testdata/indicators/expected/<id>/<dataset>.csv,
+// where each column is headed "<params as a query string>/<output id>".
 func references(t *testing.T, d indicator.Descriptor, ds string) []reference {
 	t.Helper()
+	if r, ok := talibRefs[d.ID]; ok {
+		s := columns(dataset(t, ds))
+		refs := make([]reference, 0, len(r.cases)*len(d.Outputs))
+		for _, p := range r.cases {
+			outs := r.fn(p, s)
+			for k, o := range d.Outputs {
+				if outs[o.ID] == nil {
+					t.Fatalf("%s %v: no reference for output %q", d.ID, p, o.ID)
+				}
+				refs = append(refs, reference{params: p, output: k, values: outs[o.ID]})
+			}
+		}
+		return refs
+	}
 	rows := readCSV(t, filepath.Join(fixtures, "expected", d.ID, ds+".csv"))
 	refs := make([]reference, len(rows[0]))
 	for j, h := range rows[0] {

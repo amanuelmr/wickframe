@@ -31,7 +31,7 @@ var keltnerDescriptor = Descriptor{
 		return max(emaDescriptor.WarmUp(p)+emaDescriptor.Settle(p), atrDescriptor.WarmUp(a)+atrDescriptor.Settle(a)) -
 			max(emaDescriptor.WarmUp(p), atrDescriptor.WarmUp(a))
 	},
-	Reference: Reference{Doc: "internal/indicator/docs/keltner.md"},
+	Reference: Reference{TALib: "EMA, ATR", Doc: "internal/indicator/docs/keltner.md"},
 	Version:   1,
 }
 

@@ -21,7 +21,7 @@ var donchianDescriptor = Descriptor{
 	Pane:      PaneOverlay,
 	WarmUp:    func(p Params) int { return p.Int("length") - 1 },
 	Settle:    func(Params) int { return 0 },
-	Reference: Reference{TALib: "MAX, MIN", Doc: "internal/indicator/docs/donchian.md"},
+	Reference: Reference{TALib: "DONCHIAN", Doc: "internal/indicator/docs/donchian.md"},
 	Version:   1,
 }
 
