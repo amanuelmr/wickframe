@@ -112,3 +112,25 @@ test('the chart exports as a PNG at the device pixel ratio, named after the symb
   // The legend above the chart and the attribution below it.
   expect(size.height).toBeGreaterThan(css.height * 2);
 });
+
+test('a drawing changed in one tab shows in another tab of the layout without a reload', async ({
+  page,
+  context,
+}) => {
+  const { at } = await open(page);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await mark(other, firstPaintMark);
+
+  await page
+    .getByRole('toolbar', { name: 'Drawing tools' })
+    .getByRole('button', { name: 'Price range' })
+    .click();
+  await page.mouse.click(at(0.2, 0.3).x, at(0.2, 0.3).y);
+  await page.mouse.click(at(0.3, 0.5).x, at(0.3, 0.5).y);
+  await page.getByRole('button', { name: 'Hide', exact: true }).click();
+
+  await expect(other.getByRole('button', { name: 'Show 1 hidden' })).toBeVisible();
+  await other.getByRole('button', { name: 'Show 1 hidden' }).click();
+  await expect(page.getByRole('button', { name: 'Show 1 hidden' })).toBeHidden();
+});

@@ -91,6 +91,24 @@ export class DrawingStore {
     return this.loaded;
   }
 
+  /**
+   * Reads the drawings again, as another tab changed them, keeping the changes made here
+   * that are not saved yet and the versions they were made to.
+   */
+  async refresh(): Promise<void> {
+    await this.saving;
+    const items = await this.api.list();
+    const mine = new Set([...this.pending.keys(), ...this.refused.keys()]);
+    const kept = [...this.versions].filter(([id]) => mine.has(id));
+    this.stored(items);
+    for (const [id, v] of kept) this.versions.set(id, v);
+    this.drawings = [
+      ...items.filter((d) => !mine.has(d.id)).map(toDrawing),
+      ...this.drawings.filter((d) => mine.has(d.id)),
+    ].sort((a, b) => a.z - b.z);
+    this.emit();
+  }
+
   apply(c: Change): void {
     if (c.kind === 'put') {
       const i = this.drawings.findIndex((d) => d.id === c.drawing.id);
