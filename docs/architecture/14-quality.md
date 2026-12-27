@@ -65,8 +65,11 @@ Real connectors are tested against HTTP and WebSocket fixtures
 (`testdata/connectors/<name>/`) written in the source's exact wire format with
 made-up values, because market data in the repo must be synthetic (§4). Each
 fixture directory's README says which documentation the format follows. A nightly,
-non-blocking **live smoke test** checks real public endpoints (crypto only, no
-keys) to detect upstream API changes early.
+non-blocking **live smoke test** checks real public endpoints (crypto, no
+keys) to detect upstream API changes early. Alpaca's `TestLive` runs nightly with
+a paper account's key from the repository secrets, and on pull requests from the
+repository that touch the Alpaca connector or the session calendar; without the
+key it skips.
 
 ## 3. Coverage and quality gates
 

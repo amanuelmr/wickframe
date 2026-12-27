@@ -62,6 +62,11 @@ Limits of the free plan:
 * **One connection per key.** Alpaca refuses a second one with the same key.
 * **200 requests a minute.** Loading history pauses when Alpaca says so, and goes on.
 
+Alpaca's [terms and conditions](https://s3.amazonaws.com/files.alpaca.markets/disclosures/library/TermsAndConditions.pdf)
+cover your account and the data you get with its key. Wickframe calls Alpaca's
+API with your key and keeps the bars in your own database; it does not pass them
+on to anyone.
+
 Weekends, nights and NYSE holidays are not gaps, and alerts on stocks do not
 wait over them. Extended hours apply to the whole source, so charts and alerts
 always use the same bars.
