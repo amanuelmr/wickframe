@@ -255,4 +255,5 @@ allow-list is configuration, which no API exposes or changes.
 | `wickframe_alerts_fired_total` | counter | `policy`, `late` |
 | `wickframe_notifications_total` | counter | `kind`, `result` (`ok`, `retry`, `failed`) |
 | `wickframe_notification_delivery_seconds` | histogram | `kind` |
-| `wickframe_outbox_pending` | gauge | `kind` |
+| `wickframe_outbox_pending` | gauge | — (read from the database at each scrape; outbox rows have no kind) |
+| `wickframe_outbox_dead_letters` | gauge | — (deliveries that failed for good, until retried) |
