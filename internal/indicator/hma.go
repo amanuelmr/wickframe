@@ -19,7 +19,7 @@ var hmaDescriptor = Descriptor{
 	Pane:      PaneOverlay,
 	WarmUp:    func(p Params) int { return p.Int("length") - 1 + hmaSmoothing(p.Int("length")) - 1 },
 	Settle:    func(Params) int { return 0 },
-	Reference: Reference{Doc: "internal/indicator/docs/hma.md"},
+	Reference: Reference{TALib: "HMA", Doc: "internal/indicator/docs/hma.md"},
 	Version:   1,
 }
 

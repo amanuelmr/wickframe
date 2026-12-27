@@ -19,7 +19,7 @@ var vwmaDescriptor = Descriptor{
 	Pane:      PaneOverlay,
 	WarmUp:    func(p Params) int { return p.Int("length") - 1 },
 	Settle:    func(Params) int { return 0 },
-	Reference: Reference{Doc: "internal/indicator/docs/vwma.md"},
+	Reference: Reference{TALib: "VWMA", Doc: "internal/indicator/docs/vwma.md"},
 	Version:   1,
 }
 
