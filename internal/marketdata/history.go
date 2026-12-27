@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amanuelmr/wickframe/internal/marketdata/session"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 )
@@ -87,10 +88,10 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 	}
 	now := h.clk.Now()
 	// Bars opening before the forming bar have closed.
-	end := min(r.To, barOpen(now, tf).UnixMilli())
+	end := min(r.To, formingOpen(now, tf, in.Session).UnixMilli())
 	floor := r.From
 	// Older bars are gone from the source, not missing from the market.
-	if oldest, ok := oldestOpen(c.Info(), tf, now); ok {
+	if oldest, ok := oldestOpen(c.Info(), tf, now, in.Session); ok {
 		floor = max(floor, min(oldest, end))
 		if r.From < oldest {
 			if err := h.markBeyondDepth(ctx, s, oldest); err != nil {
@@ -103,7 +104,7 @@ func (h *History) Candles(ctx context.Context, in Instrument, tf Timeframe, r Ra
 		if asked == maxRequests {
 			return h.page(ctx, in, tf, r, end, limit)
 		}
-		last := barOpen(time.UnixMilli(end-1), tf)
+		last := barOpen(time.UnixMilli(end-1), tf, in.Session)
 		window := Range{From: barsBefore(last, tf, limit-1).UnixMilli(), To: end}
 		if day >= 0 {
 			window.From = min(window.From, day)
@@ -172,7 +173,7 @@ func (h *History) DayOpen(ctx context.Context, in Instrument, day int64) (float6
 	// Past the source's 1m depth, such as Kraken's 12 hours, the day's first
 	// 1h bar opens with the same trade.
 	if c := h.connectors.Connector(in.Source); c != nil {
-		if oldest, ok := oldestOpen(c.Info(), TF1m, h.clk.Now()); ok && oldest > day {
+		if oldest, ok := oldestOpen(c.Info(), TF1m, h.clk.Now(), in.Session); ok && oldest > day {
 			tf, per, windows = TF1h, 60, []int64{60, 1440}
 		}
 	}
@@ -202,7 +203,7 @@ func (h *History) LastClosedT(ctx context.Context, in Instrument, tf Timeframe) 
 	if h.connectors.Connector(in.Source) == nil {
 		return stored, nil
 	}
-	return max(stored, barsBefore(barOpen(h.clk.Now(), tf), tf, 1).UnixMilli()), nil
+	return max(stored, barsBefore(formingOpen(h.clk.Now(), tf, in.Session), tf, 1).UnixMilli()), nil
 }
 
 // page reads the newest limit bars of r from the store that open at or after
@@ -404,11 +405,22 @@ func missing(r Range, covered []Range) []Range {
 	return gaps
 }
 
-// barOpen returns the open time of the bar of tf containing t. Days start at
-// midnight UTC, weeks on Monday and months on the 1st: the daily boundary of
-// crypto markets, the only ones so far.
-func barOpen(t time.Time, tf Timeframe) time.Time {
+// barOpen returns the open time of the bar of tf containing t in a market with
+// the named session. Bars of an hour or longer in a session market are counted
+// from each day's regular open (9:30 in New York), so the first of a regular
+// session opens with it; other intraday bars are aligned to the Unix epoch.
+// Days start at midnight UTC, weeks on Monday and months on the 1st, which for
+// a session market labels each bar by its trading date (package session).
+func barOpen(t time.Time, tf Timeframe, sessionName string) time.Time {
 	if d, ok := BarLength(tf); ok {
+		if c, ok := session.Lookup(sessionName); ok && d >= time.Hour {
+			a := c.Anchor(t)
+			n := t.Sub(a) / d
+			if t.Before(a.Add(n * d)) {
+				n--
+			}
+			return a.Add(n * d).UTC()
+		}
 		ms := t.UnixMilli()
 		return time.UnixMilli(ms - ms%d.Milliseconds()).UTC()
 	}

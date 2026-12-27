@@ -67,10 +67,16 @@ func NextBarT(t int64, tf Timeframe, sessionName string) int64 {
 	if !ok {
 		return next.UnixMilli()
 	}
-	if d, ok := BarLength(tf); ok {
-		// Intraday bars keep their clock alignment, so the first of a session
-		// opens at or before the session's open.
-		if open := c.NextSession(next).Open.Truncate(d); open.After(next) {
+	if _, ok := BarLength(tf); ok {
+		// A day an hour shorter or longer moves the bars counted from its
+		// open off the ones counted from the day before.
+		if open := barOpen(next, tf, sessionName); open.UnixMilli() > t {
+			next = open
+		} else {
+			next = c.Anchor(next)
+		}
+		// The first bar of a session is the one its open falls in.
+		if open := barOpen(c.NextSession(next).Open, tf, sessionName); open.After(next) {
 			return open.UnixMilli()
 		}
 		return next.UnixMilli()

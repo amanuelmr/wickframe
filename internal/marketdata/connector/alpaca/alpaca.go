@@ -53,8 +53,8 @@ var limits = marketdata.Limits{
 }
 
 // Timeframes of the bars endpoint. Longer intraday ones would be aligned
-// to UTC rather than to the session, and Alpaca's weeks and months are
-// labelled at New York midnight, so those are derived.
+// to the clock rather than to the 9:30 open, and Alpaca's weeks and months
+// are labelled at New York midnight, so those are derived (Session).
 var timeframes = map[marketdata.Timeframe]string{
 	marketdata.TF1m: "1Min", marketdata.TF5m: "5Min", marketdata.TF15m: "15Min", marketdata.TF30m: "30Min",
 	marketdata.TF1D: "1Day",
@@ -176,6 +176,10 @@ func host(rawURL string) string {
 	}
 	return rawURL
 }
+
+// Session names the session every instrument trades in, so that bars of an
+// hour or longer are derived counting from 9:30 New York time.
+func (c *Connector) Session() string { return c.sessionName }
 
 // Info implements marketdata.Connector.
 func (c *Connector) Info() marketdata.ConnectorInfo {

@@ -10,19 +10,27 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amanuelmr/wickframe/internal/marketdata/session"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 )
 
 // Derive returns c serving every timeframe. A timeframe c lacks is built from
 // the coarsest one it has whose bars nest in it (04-market-data §5.2), for
-// history from NativeTimeframes and for streams from StreamTimeframes.
+// history from NativeTimeframes and for streams from StreamTimeframes. A
+// connector whose instruments all trade in one session names it with a
+// Session method, and its bars are bucketed in that session (barOpen).
 func Derive(c Connector, clk clock.Clock) Connector {
-	return &deriving{Connector: c, clk: clk}
+	d := &deriving{Connector: c, clk: clk}
+	if s, ok := c.(interface{ Session() string }); ok {
+		d.session = s.Session()
+	}
+	return d
 }
 
 type deriving struct {
 	Connector
-	clk clock.Clock
+	clk     clock.Clock
+	session string
 }
 
 // base returns the timeframe tf is built from: tf itself when have has it,
@@ -51,9 +59,34 @@ func nests(f, tf Timeframe) bool {
 // nextOpen returns the open time of the bar after the one opening at open.
 func nextOpen(open time.Time, tf Timeframe) time.Time { return barsBefore(open, tf, -1) }
 
+// barClose returns when the bar of tf opening at open closes: at the next
+// bar's open, or in a session market at the session's close if that is
+// sooner, as for an hourly bar opening at 15:30 in New York.
+func barClose(open time.Time, tf Timeframe, sessionName string) time.Time {
+	end := nextOpen(open, tf)
+	if _, intraday := BarLength(tf); intraday {
+		if c, ok := session.Lookup(sessionName); ok {
+			if h := c.NextSession(open); h.Close.Before(end) {
+				end = h.Close
+			}
+		}
+	}
+	return end
+}
+
+// formingOpen returns the open time of the oldest bar of tf not closed at
+// now: the one now falls in, or the next if a session's close ended it.
+func formingOpen(now time.Time, tf Timeframe, sessionName string) time.Time {
+	open := barOpen(now, tf, sessionName)
+	if !barClose(open, tf, sessionName).After(now) {
+		return nextOpen(open, tf)
+	}
+	return open
+}
+
 // oldestOpen returns the open time of the oldest bar of tf the source still
 // serves at now, or false when it serves them all.
-func oldestOpen(info ConnectorInfo, tf Timeframe, now time.Time) (int64, bool) {
+func oldestOpen(info ConnectorInfo, tf Timeframe, now time.Time, sessionName string) (int64, bool) {
 	depth := info.Limits.HistoryDepth
 	if depth == 0 {
 		return 0, false
@@ -63,8 +96,8 @@ func oldestOpen(info ConnectorInfo, tf Timeframe, now time.Time) (int64, bool) {
 		b = tf
 	}
 	// The forming bar is one of the depth bars.
-	oldest := barsBefore(barOpen(now, b), b, depth-1)
-	open := barOpen(oldest, tf)
+	oldest := barsBefore(barOpen(now, b, sessionName), b, depth-1)
+	open := barOpen(oldest, tf, sessionName)
 	if open.Before(oldest) {
 		open = nextOpen(open, tf)
 	}
@@ -81,11 +114,11 @@ func (d *deriving) History(ctx context.Context, req HistoryRequest) ([]Candle, e
 		return d.Connector.History(ctx, req) //nolint:wrapcheck // the connector's own error
 	}
 	now := d.clk.Now()
-	if oldest, ok := oldestOpen(d.Info(), req.TF, now); ok {
+	if oldest, ok := oldestOpen(d.Info(), req.TF, now, d.session); ok {
 		req.From = max(req.From, oldest) // older buckets lack their first bars
 	}
 	// The last bar may close after To, and the forming bar is left out.
-	end := min(nextOpen(barOpen(time.UnixMilli(req.To-1), req.TF), req.TF).UnixMilli(), barOpen(now, req.TF).UnixMilli())
+	end := min(nextOpen(barOpen(time.UnixMilli(req.To-1), req.TF, d.session), req.TF).UnixMilli(), formingOpen(now, req.TF, d.session).UnixMilli())
 	if req.From >= end {
 		return nil, nil
 	}
@@ -95,9 +128,9 @@ func (d *deriving) History(ctx context.Context, req HistoryRequest) ([]Candle, e
 	}
 	var out []Candle
 	for i := 0; i < len(parts); {
-		open := barOpen(time.UnixMilli(parts[i].T), req.TF).UnixMilli()
+		open := barOpen(time.UnixMilli(parts[i].T), req.TF, d.session).UnixMilli()
 		c := Candle{TF: req.TF, T: open, O: parts[i].O, H: parts[i].H, L: parts[i].L, Derived: true}
-		for ; i < len(parts) && barOpen(time.UnixMilli(parts[i].T), req.TF).UnixMilli() == open; i++ {
+		for ; i < len(parts) && barOpen(time.UnixMilli(parts[i].T), req.TF, d.session).UnixMilli() == open; i++ {
 			c.H, c.L, c.C, c.V = max(c.H, parts[i].H), min(c.L, parts[i].L), parts[i].C, c.V+parts[i].V
 		}
 		if open >= req.From && open < req.To {
@@ -225,7 +258,7 @@ func (f *folder) Candle(u CandleUpdate) {
 
 // add folds a base update into s's bar and sends the derived updates.
 func (f *folder) add(st *fold, s StreamSub, u CandleUpdate) error {
-	open := barOpen(time.UnixMilli(u.T), s.TF).UnixMilli()
+	open := barOpen(time.UnixMilli(u.T), s.TF, f.d.session).UnixMilli()
 	switch {
 	case st.seeded && open < st.bar.T, u.Closed && u.T <= st.last:
 		return nil
@@ -249,7 +282,7 @@ func (f *folder) add(st *fold, s StreamSub, u CandleUpdate) error {
 		return nil
 	}
 	st.add(u)
-	st.bar.Closed = nextOpen(time.UnixMilli(u.T), u.Sub.TF).Equal(nextOpen(time.UnixMilli(open), s.TF))
+	st.bar.Closed = barClose(time.UnixMilli(u.T), u.Sub.TF, f.d.session).Equal(barClose(time.UnixMilli(open), s.TF, f.d.session))
 	f.sink.Candle(st.bar)
 	return nil
 }
@@ -265,7 +298,7 @@ func (f *folder) seed(st *fold, s StreamSub, u CandleUpdate) error {
 			continue
 		}
 		level = tf
-		to := barOpen(time.UnixMilli(u.T), tf).UnixMilli()
+		to := barOpen(time.UnixMilli(u.T), tf, f.d.session).UnixMilli()
 		if to <= from {
 			continue
 		}
