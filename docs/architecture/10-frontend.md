@@ -189,8 +189,10 @@ flowchart LR
   spaced by index would stretch; dragging a handle moves its anchor to the pointer.
 * Lines are clipped to the pane, so anchors far outside the loaded bars draw only
   what is on screen.
-* **Snapping ("magnet")** is not built. When it is, it is a deliberate drawing-layer
-  feature: it snaps to the nearest O/H/L/C within a pixel radius when enabled.
+* **Snapping ("magnet")** is on by default and held off with Alt (Option). An anchor
+  placed or dragged moves to the open time of the nearest bar, and its price to that
+  bar's open, high, low or close when one is within 12 CSS pixels
+  (`chart/drawings/snap.ts`). An anchor in a gap or past the last bar is not moved.
   Anchors are never snapped as a side effect of the library's rounding.
 * Rendering uses a Lightweight Charts **series primitive** on the price pane's last
   series, which a change of chart type does not replace, so drawings are drawn over
@@ -235,7 +237,9 @@ flowchart LR
   marked with a warning sign and the chart names the refused field, until the drawing
   is edited (and sent again) or deleted; deleting one never stored sends nothing. A
   failed save is retried after 5 s, doubling to at most a minute.
-  Undo and redo are not built yet.
+  Undo (Ctrl/Cmd+Z) and redo (Shift+Ctrl/Cmd+Z) step through the last 100 creates,
+  moves, edits and deletes on a chart. Each step is saved as any other change, so an
+  undone delete is created again with the same id.
 * **Scales** (FR-CHART-10). Each pane, the price pane and each indicator's own, is
   linear, logarithmic or percent, saved in the layout (`scale` on the pane and on an
   indicator, linear when absent). Drawings, price lines and alert lines map prices
@@ -248,8 +252,11 @@ flowchart LR
   instrument, timeframe and time and the legend above it, and the source attribution
   (with its coverage, such as IEX-only) and the library's notice below it (ADR-0005).
   The file is named `SYMBOL-tf-YYYY-MM-DD.png`, dated in UTC.
-* Drawings changed in one tab reach another on a reload, or when a save there
-  conflicts; syncing them across tabs is not built.
+* Drawings saved in one tab show in the other tabs of the layout without a reload: a
+  save is announced on a `BroadcastChannel` per (layout, instrument), and the other
+  tabs read the drawings again, keeping their own unsaved changes and the versions
+  those were made to, so a clash is still a 409. Without `BroadcastChannel` a tab reads
+  them again whenever it is shown.
 * Drawings belong to a layout, and within it to an instrument: one store per
   (layout, instrument), so they carry over a change of timeframe. Save as copies
   them with the layout.
