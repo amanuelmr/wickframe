@@ -233,8 +233,7 @@ jobs:
           docker compose -f "$FILE" --profile observability ps
           curl -fsS -i http://127.0.0.1:7317/readyz
           echo
-      - name: Prometheus scrapes the server and loads the rules, Grafana the dashboards
-        run: |
+          # Prometheus scrapes the server and loads the rules, Grafana the dashboards.
           for i in $(seq 30); do
             curl -fsS 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=up{job="wickframe"}' |
               jq -e '.data.result[0].value[1] == "1"' && break
