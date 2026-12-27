@@ -14,14 +14,24 @@ Each scenario names a stimulus, an expected response, and how it is verified.
 |---|---|---|---|---|
 | QS1 | Correctness | A user adds RSI(14) on BTCUSDT 1h and creates an alert "RSI crosses above 70". | The chart value and the alert-evaluated value are identical for every bar; the alert fires on exactly the bar where the chart shows the cross. | Indicator path-equivalence tests; E2E "chart vs alert" test with a fake connector |
 | QS2 | Correctness | A source sends a corrected closed candle (`rev` + 1). | The stored candle updates; indicators replay from a snapshot; the chart refreshes that bar; alerts re-evaluate it without double-firing. | Integration test with a scripted fake connector |
-| QS3 | Reliability | Network loss for 10 minutes while 50 alerts are active. | On recovery: the gap is backfilled, missed bars are evaluated in order, firings are marked `late`, notifications are sent once each. | Chaos test (toxiproxy-style fault injection) in nightly CI |
-| QS4 | Reliability | The process is killed (SIGKILL) mid-firing. | After restart, no duplicate events; pending outbox rows are delivered. | Crash-recovery integration test |
-| QS5 | Performance | 200 WS clients, 500 instruments, 10% of clients throttled to a slow consumption rate. | p95 added latency ≤ 100 ms for healthy clients; memory bounded; slow clients disconnected with 1013. | Nightly load test (k6 or a Go load generator) |
+| QS3 | Reliability | Network loss for 10 minutes while 50 alerts are active. | On recovery: the gap is backfilled, missed bars are evaluated in order, firings are marked `late`, notifications are sent once each. | Nightly: 50 alerts through a 10-minute outage of the scripted fake connector, in simulated time |
+| QS4 | Reliability | The process is killed (SIGKILL) mid-firing. | After restart, no duplicate events; pending outbox rows are delivered. | Nightly: the real binary killed mid-delivery and restarted, on SQLite and PostgreSQL |
+| QS5 | Performance | 200 WS clients, 500 instruments, 10% of clients throttled to a slow consumption rate. | p95 added latency ≤ 100 ms for healthy clients; memory bounded; slow clients disconnected with 1013. | Nightly Go load tests: through the gateway for latency and 1013, and on the server in the 2-CPU, 4 GB container for memory ([perf](../perf.md)) |
 | QS6 | Performance | Opening a layout with 5k bars and 3 indicators. | First candle paint ≤ 1.0 s p95. | Playwright performance test |
 | QS7 | Operability | Upgrade from the previous minor version with a populated database. | Migrations apply; `storetest` passes; no data loss. | Upgrade test in the release pipeline |
 | QS8 | Security | An unauthenticated request to another user's layout ID. | `404`; an audit entry if authenticated. | Generated authorisation test suite |
 | QS9 | Security | A webhook URL resolving to `169.254.169.254`. | Connection refused before any bytes are sent; the user sees a clear error. | Unit test on the SSRF dialer |
 | QS10 | Usability | A first-time user runs the binary. | A live BTC chart within 5 minutes, without any config. | Scripted onboarding E2E test |
+
+### 1.1 Reliability requirements and their tests
+
+| Requirement | Proved by |
+|---|---|
+| NFR-REL-01, no loss of acknowledged writes on a crash | `TestKilledMidFiringTheServerRestartsWithoutDuplicatesAndDeliversThePending_QS4` (nightly: a layout and alerts survive SIGKILL), `TestClosedBarsFromTheFakeConnectorAreStoredAcrossARestart` |
+| NFR-REL-02, a disconnect detected within 30 s and recovered | `TestASilentStreamIsTreatedAsDisconnectedWithin30s_NFRREL02` (Binance, Kraken, Coinbase), `TestADeadStreamIsDetectedWithin30s_NFRREL02` (Alpaca), `TestStreamsReconnectWithTheSeriesInUse` |
+| NFR-REL-03, at-least-once delivery with idempotency keys | `TestAFiringIsDeliveredToItsWebhookSigned` (a retry keeps its `webhook-id`) and the outbox contract tests in `storetest`, QS3 and QS4 above |
+| NFR-REL-04, shutdown drains requests and flushes within 30 s | `TestARequestInFlightAtShutdownCompletesAndRunReturnsWithin30s_NFRREL04`, `TestTheComponentsStopAfterARequestOutlastsTheDrain`, `TestReadyzAnswers503ForTheShutdownDelayBeforeTheListenerCloses` |
+| NFR-REL-05, a slow WebSocket client is disconnected without slowing others | `TestLoad_QS5_NFRPERF04` (nightly) |
 
 ## 2. Test pyramid
 
