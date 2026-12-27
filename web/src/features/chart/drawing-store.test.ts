@@ -248,4 +248,28 @@ describe('DrawingStore', () => {
     expect(store.drawings).toEqual([]);
     expect(states.at(-1)).toBe('saved');
   });
+
+  test('refresh shows what another tab saved and keeps the edits not saved here', async () => {
+    const s = server([stored(line('a'), 1), stored(line('b'), 1)]);
+    const store = new DrawingStore(s.api);
+    const states: (SaveState | undefined)[] = [];
+    store.subscribe((_, state) => states.push(state));
+    await store.load();
+    // Another tab moves a and b and adds c, while b is being moved here.
+    s.edit(stored(line('a', 200), 2));
+    s.edit(stored(line('b', 210), 2));
+    s.edit(stored(line('c', 300, 2), 1));
+    store.apply({ kind: 'put', drawing: line('b', 150) });
+    await store.refresh();
+    expect(states.at(-1)).toBeUndefined();
+    expect(store.drawings.map((d) => [d.id, d.anchors[0]?.p])).toEqual([
+      ['a', 200],
+      ['b', 150],
+      ['c', 300],
+    ]);
+    // b was made to version 1, so its save is a conflict, not a silent overwrite.
+    await vi.runAllTimersAsync();
+    expect(s.batches[0]).toEqual({ upserts: [stored(line('b', 150), 1)], deletes: [] });
+    expect(states).toContain('conflict');
+  });
 });

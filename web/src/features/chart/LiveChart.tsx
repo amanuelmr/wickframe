@@ -70,9 +70,30 @@ const drawingStore = (layout: string, instrument: string) => {
       },
     });
     drawingStores.set(key, store);
+    syncTabs(store, key);
   }
   return store;
 };
+
+/**
+ * Shows drawing changes saved in another tab of the layout without a reload: each save is
+ * announced on a BroadcastChannel and the other tabs read the drawings again. Without
+ * BroadcastChannel a tab reads them again whenever it is shown.
+ */
+function syncTabs(store: DrawingStore, key: string) {
+  const refresh = () => void store.refresh().catch(() => {});
+  if (typeof BroadcastChannel !== 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refresh();
+    });
+    return;
+  }
+  const channel = new BroadcastChannel(`wickframe.drawings ${key}`);
+  channel.onmessage = refresh;
+  store.subscribe((_, state) => {
+    if (state === 'saved') channel.postMessage(null);
+  });
+}
 
 /** Scales each pane as listed: the price pane's mode, then each indicator's by key. */
 function applyScales(chart: CandleChart, listed: string) {
