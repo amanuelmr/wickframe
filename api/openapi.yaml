@@ -1415,6 +1415,22 @@ components:
         - from
         - to
       type: object
+    GridSync:
+      additionalProperties: false
+      properties:
+        crosshair:
+          description: The crosshair's time.
+          type: boolean
+        interval:
+          description: The timeframe.
+          type: boolean
+        range:
+          description: The visible time range.
+          type: boolean
+        symbol:
+          description: The instrument.
+          type: boolean
+      type: object
     ImportOutputBody:
       additionalProperties: false
       properties:
@@ -1672,13 +1688,25 @@ components:
     LayoutDoc:
       additionalProperties: false
       properties:
+        grid:
+          description: "How the charts are arranged: 1 to 4 side by side, or 2x2; 1 when absent."
+          enum:
+            - "1"
+            - "2"
+            - "3"
+            - "4"
+            - 2x2
+          type: string
         panes:
-          description: The layout's charts; one until grids exist.
+          description: The layout's charts, as many as its grid holds, left to right and top to bottom.
           items:
             $ref: "#/components/schemas/Pane"
-          maxItems: 1
+          maxItems: 4
           minItems: 1
           type: array
+        sync:
+          $ref: "#/components/schemas/GridSync"
+          description: What the grid's charts share; nothing when absent.
       required:
         - panes
       type: object

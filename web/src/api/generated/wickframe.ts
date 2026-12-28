@@ -386,6 +386,20 @@ export interface ArchivedAlert {
 }
 
 /**
+ * How the charts are arranged: 1 to 4 side by side, or 2x2; 1 when absent.
+ */
+export type LayoutDocGrid = typeof LayoutDocGrid[keyof typeof LayoutDocGrid];
+
+
+export const LayoutDocGrid = {
+  NUMBER_1: '1',
+  NUMBER_2: '2',
+  NUMBER_3: '3',
+  NUMBER_4: '4',
+  '2x2': '2x2',
+} as const;
+
+/**
  * The scale of the indicator's own pane; linear when absent.
  */
 export type IndicatorInstanceScale = typeof IndicatorInstanceScale[keyof typeof IndicatorInstanceScale];
@@ -486,13 +500,28 @@ export interface Pane {
   volume: boolean;
 }
 
+export interface GridSync {
+  /** The crosshair's time. */
+  crosshair?: boolean;
+  /** The timeframe. */
+  interval?: boolean;
+  /** The visible time range. */
+  range?: boolean;
+  /** The instrument. */
+  symbol?: boolean;
+}
+
 export interface LayoutDoc {
+  /** How the charts are arranged: 1 to 4 side by side, or 2x2; 1 when absent. */
+  grid?: LayoutDocGrid;
   /**
-     * The layout's charts; one until grids exist.
+     * The layout's charts, as many as its grid holds, left to right and top to bottom.
      * @minItems 1
-     * @maxItems 1
+     * @maxItems 4
      */
   panes: Pane[];
+  /** What the grid's charts share; nothing when absent. */
+  sync?: GridSync;
 }
 
 /**
