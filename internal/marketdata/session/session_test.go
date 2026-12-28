@@ -140,3 +140,36 @@ func TestTheUSRulesHoldForEveryYear(t *testing.T) {
 		}
 	}
 }
+
+func TestFXTradesFromSunday17ToFriday17NewYork(t *testing.T) {
+	c, _ := Lookup(FX)
+	ny := func(s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04", s, c.Zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for at, open := range map[string]bool{
+		"2026-12-27 16:59": false, "2026-12-27 17:00": true, // Sunday
+		"2026-12-28 17:00": true, "2026-12-30 03:00": true,
+		"2027-01-01 16:59": true, "2027-01-01 17:00": false, // Friday
+		"2027-01-02 12:00": false,
+		// Summer time: still 17:00 New York, an hour earlier in UTC.
+		"2027-07-04 17:00": true, "2027-07-09 17:00": false,
+	} {
+		if got := c.Open(ny(at)); got != open {
+			t.Errorf("Open at %s New York = %v, want %v", at, got, open)
+		}
+	}
+	// Monday's trading date opens on Sunday; Saturday and Sunday have none.
+	if h, ok := c.Day(2026, time.December, 28); !ok || !h.Open.Equal(ny("2026-12-27 17:00")) || !h.Close.Equal(ny("2026-12-28 17:00")) {
+		t.Errorf("Monday 2026-12-28 = %v %v, want Sunday 17:00 to Monday 17:00", h, ok)
+	}
+	if _, ok := c.Day(2027, time.January, 3); ok {
+		t.Error("Sunday 2027-01-03 is a trading date")
+	}
+	if h := c.NextSession(ny("2027-01-02 12:00")); !h.Open.Equal(ny("2027-01-03 17:00")) {
+		t.Errorf("the session after Saturday opens %v, want Sunday 17:00", h.Open)
+	}
+}

@@ -26,6 +26,7 @@ var (
 
 	usRegular  = Calendar{Zone: newYork, days: usDays}
 	usExtended = Calendar{Zone: newYork, Extended: true, days: usDays}
+	fx         = Calendar{Zone: newYork, fx: true, days: func(int) map[date]dayKind { return nil }}
 )
 
 func mustZone(name string) *time.Location {
