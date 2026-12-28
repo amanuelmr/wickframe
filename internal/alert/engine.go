@@ -703,6 +703,8 @@ func (w *worker) evaluate(ctx context.Context, u marketdata.CandleUpdate, late b
 			return Num(u.C), true
 		case Value:
 			return Num(op.Value), true
+		case Line:
+			return op.At(u.T), true
 		case Indicator:
 		}
 		k := handleKey(*op)
