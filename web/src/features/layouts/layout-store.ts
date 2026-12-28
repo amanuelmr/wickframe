@@ -42,22 +42,33 @@ const canonical = (v: unknown) =>
 const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
 /**
- * The user's changes, those that differ from base, applied to the doc as stored. Which
- * fields changed is returned too.
+ * The user's changes, those that differ from base, applied to the doc as stored, pane by
+ * pane; a change of grid takes the user's panes whole. Which fields changed is returned too.
  */
 function rebase(mine: LayoutDoc, base: LayoutDoc, stored: LayoutDoc) {
-  const [m, b, s] = [mine.panes[0], base.panes[0], stored.panes[0]];
-  if (!m || !b || !s) return { doc: mine, changed: [] };
-  const pane: Record<string, unknown> = { ...s };
-  const changed = [...new Set([...Object.keys(m), ...Object.keys(b)])].filter(
-    (k) => !same(m[k as keyof typeof m], b[k as keyof typeof b]),
-  );
-  for (const k of changed) {
-    const v = m[k as keyof typeof m];
-    if (v === undefined) delete pane[k];
-    else pane[k] = v;
-  }
-  return { doc: { panes: [pane as unknown as (typeof mine.panes)[0]] }, changed };
+  const merge = (m: object, b: object, s: object) => {
+    const out: Record<string, unknown> = { ...s };
+    const changed = [...new Set([...Object.keys(m), ...Object.keys(b)])].filter(
+      (k) => !same(m[k as keyof typeof m], b[k as keyof typeof b]),
+    );
+    for (const k of changed) {
+      const v = m[k as keyof typeof m];
+      if (v === undefined) delete out[k];
+      else out[k] = v;
+    }
+    return { out, changed };
+  };
+  const { panes: mp, ...mTop } = mine;
+  const { panes: bp, ...bTop } = base;
+  const { panes: sp, ...sTop } = stored;
+  const top = merge(mTop, bTop, sTop);
+  if (mp.length !== bp.length || bp.length !== sp.length)
+    return { doc: { ...top.out, panes: mp } as LayoutDoc, changed: [...top.changed, 'panes'] };
+  const panes = mp.map((m, i) => merge(m, bp[i] as object, sp[i] as object));
+  return {
+    doc: { ...top.out, panes: panes.map((p) => p.out) } as unknown as LayoutDoc,
+    changed: [...top.changed, ...panes.flatMap((p) => p.changed)],
+  };
 }
 
 /**
