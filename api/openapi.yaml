@@ -574,6 +574,8 @@ components:
             - channel_create
             - channel_update
             - channel_delete
+            - candle_import
+            - corporate_actions_import
           type: string
         actor:
           description: The user who acted; absent for none, such as a failed sign-in or a command run on the host.
@@ -747,6 +749,13 @@ components:
     CandlePage:
       additionalProperties: false
       properties:
+        adjusted:
+          description: For adjusted bars, names the corporate actions applied. Pages with different names were adjusted for different actions and must not be shown together.
+          type: string
+        adjustedUntil:
+          description: "For adjusted bars, the ex-date of the next corporate action, Unix ms: from a bar opening then on, every older bar reads adjusted differently and must be loaded again."
+          format: int64
+          type: integer
         bars:
           description: "Closed bars, oldest first: the newest ones in the range, up to limit."
           items:
@@ -908,6 +917,38 @@ components:
         - termsURL
         - freshness
         - settings
+      type: object
+    CorporateAction:
+      additionalProperties: false
+      properties:
+        exDate:
+          description: The first trading day without it.
+          format: date
+          type: string
+        kind:
+          enum:
+            - split
+            - dividend
+          type: string
+        value:
+          description: A split's shares after one share before, such as 4 for 4-for-1 or 0.1 for 1-for-10, or a dividend's cash per share.
+          format: double
+          type: number
+      required:
+        - exDate
+        - kind
+        - value
+      type: object
+    CorporateActions:
+      additionalProperties: false
+      properties:
+        items:
+          description: By ex-date.
+          items:
+            $ref: "#/components/schemas/CorporateAction"
+          type: array
+      required:
+        - items
       type: object
     CreateChannelInputBody:
       additionalProperties: false
@@ -1516,6 +1557,9 @@ components:
     IndicatorSeries:
       additionalProperties: false
       properties:
+        adjusted:
+          description: For adjusted bars, names the corporate actions applied, as for the candles.
+          type: string
         historyComplete:
           description: Whether the source keeps no bars, or has none, before the first one returned.
           type: boolean
@@ -3154,6 +3198,18 @@ paths:
             maximum: 5000
             minimum: 1
             type: integer
+        - description: "How bars are adjusted for corporate actions: raw as the source sent them, for splits, or for splits and dividends."
+          explode: false
+          in: query
+          name: adjust
+          schema:
+            default: raw
+            description: "How bars are adjusted for corporate actions: raw as the source sent them, for splits, or for splits and dividends."
+            enum:
+              - raw
+              - split
+              - split_div
+            type: string
       responses:
         "200":
           content:
@@ -3555,6 +3611,18 @@ paths:
             examples:
               - "{\"length\":14}"
             type: string
+        - description: How the bars it is computed on are adjusted for corporate actions, as for the candles.
+          explode: false
+          in: query
+          name: adjust
+          schema:
+            default: raw
+            description: How the bars it is computed on are adjusted for corporate actions, as for the candles.
+            enum:
+              - raw
+              - split
+              - split_div
+            type: string
       responses:
         "200":
           content:
@@ -3703,6 +3771,107 @@ paths:
                 $ref: "#/components/schemas/Problem"
           description: Internal Server Error
       summary: Get an instrument
+      tags:
+        - Instruments
+  /api/v1/instruments/{key}/corporate-actions:
+    get:
+      description: "The corporate actions bars are adjusted for (FR-DATA-12): fetched from the source when it provides them, or imported."
+      operationId: listCorporateActions
+      parameters:
+        - description: Instrument key, such as binance:BTCUSDT.
+          in: path
+          name: key
+          required: true
+          schema:
+            description: Instrument key, such as binance:BTCUSDT.
+            examples:
+              - fake:DEMO
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorporateActions"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: An instrument's splits and dividends
+      tags:
+        - Instruments
+  /api/v1/instruments/{key}/corporate-actions:import:
+    post:
+      description: Replaces the instrument's corporate actions with those of a CSV with the columns ex_date, kind (split or dividend) and value. A source that provides corporate actions replaces them again when it is next asked, twice a day. They change every user's charts, so only admins import.
+      operationId: importCorporateActions
+      parameters:
+        - description: Instrument key, such as csv:EURUSD.
+          in: path
+          name: key
+          required: true
+          schema:
+            description: Instrument key, such as csv:EURUSD.
+            examples:
+              - csv:EURUSD
+            type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            encoding:
+              file:
+                contentType: application/octet-stream
+            schema:
+              properties:
+                file:
+                  contentEncoding: binary
+                  contentMediaType: application/octet-stream
+                  description: The CSV.
+                  format: binary
+                  type: string
+              required:
+                - file
+              type: object
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CorporateActions"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Import an instrument's splits and dividends
       tags:
         - Instruments
   /api/v1/layouts:

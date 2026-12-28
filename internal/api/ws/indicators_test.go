@@ -106,7 +106,7 @@ func TestEachCandleIsFollowedByItsIndicatorValues(t *testing.T) {
 	expect(t, c, `{"type":"indicator","sub":"c1","seq":5,"key":"fast","t":240000,"values":{"sma":6},"state":"forming"}`)
 	expect(t, c, `{"type":"indicator","sub":"c1","seq":6,"key":"slow","t":240000,"values":{"sma":null},"state":"forming"}`)
 
-	key, _, _, _ := indicators.Resolve(marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}, marketdata.TF1m, "sma", map[string]any{"length": 2})
+	key, _, _, _ := indicators.Resolve(marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}, marketdata.TF1m, marketdata.Raw, "sma", map[string]any{"length": 2})
 	if n, _ := indicators.Users(key); n != 1 {
 		t.Fatalf("users = %d, want 1", n)
 	}
@@ -139,7 +139,7 @@ func TestABackfillReachesTheIndicatorsBeforeTheClient(t *testing.T) {
 	store.slow = 180_000
 	cfg.Backfills.Publish(demo, marketdata.Gap{Range: marketdata.Range{From: 180_000, To: 240_000}, Status: marketdata.GapBackfilled})
 	expect(t, c, `{"type":"backfilled","sub":"c1","from":180000,"to":240000}`)
-	_, outs, _, err := indicators.Series(t.Context(), marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}, marketdata.TF1m, "sma",
+	_, outs, _, err := indicators.Series(t.Context(), marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}, marketdata.TF1m, marketdata.Raw, "sma",
 		map[string]any{"length": 2}, marketdata.Range{From: 240_000, To: 240_001}, 1)
 	if err != nil || len(outs) != 1 || outs[0][0] != 7 {
 		t.Fatalf("SMA at 240000 after the backfill = %v, %v; want 7", outs, err)

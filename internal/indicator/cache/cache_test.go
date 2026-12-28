@@ -166,7 +166,7 @@ func TestOlderRangesAreReplayedFromWarmUpAndSettleBarsLoadedFromTheSource(t *tes
 	r := newRig(t, nil, src)
 	from, to := all[800].T, all[849].T+1
 	const start = 800 - 14 - 373 // RSI 14's warm-up and settle period
-	page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: from, To: to}, 1000)
+	page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, "rsi", map[string]any{"length": 14}, marketdata.Range{From: from, To: to}, 1000)
 	bars := page.Candles
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestOlderRangesAreReplayedFromWarmUpAndSettleBarsLoadedFromTheSource(t *tes
 
 	// Near the start of the source's history the warm-up is short, so the
 	// values that would need older bars are NaN.
-	_, outs, _, err = r.cache.Series(t.Context(), in, marketdata.TF1m, "rsi", map[string]any{"length": 14}, marketdata.Range{From: all[5].T, To: all[30].T}, 1000)
+	_, outs, _, err = r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, "rsi", map[string]any{"length": 14}, marketdata.Range{From: all[5].T, To: all[30].T}, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,12 +224,57 @@ func TestAnIdleSeriesIsEvictedAfterTenMinutes(t *testing.T) {
 	})
 }
 
+func TestRawAndSplitAdjustedSeriesAreKeptApart_FRDATA12(t *testing.T) {
+	all := walk(9, 1500)
+	r := newRig(t, all[:1499], nil)
+	// The day after t0 starts at bar 1440.
+	exDate := time.UnixMilli(t0).AddDate(0, 0, 1).Format(time.DateOnly)
+	split := func(ratio float64) []marketdata.Candle {
+		out := slices.Clone(all)
+		for i := range 1440 {
+			b := &out[i]
+			b.O, b.H, b.L, b.C, b.V = b.O/ratio, b.H/ratio, b.L/ratio, b.C/ratio, b.V*ratio
+		}
+		return out
+	}
+	if err := r.adjuster.Replace(t.Context(), in, []marketdata.CorporateAction{{ExDate: exDate, Kind: marketdata.Split, Value: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	raw := r.acquire("sma", map[string]any{"length": 100})
+	adjusted, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, marketdata.SplitAdjusted, "sma", map[string]any{"length": 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adjusted.Release()
+	if raw.Key() == adjusted.Key() {
+		t.Fatalf("raw and adjusted series share the key %v", raw.Key())
+	}
+	last := update(all[1498], true)
+	for h, bars := range map[*cache.Handle][]marketdata.Candle{raw: all[:1499], adjusted: split(2)[:1499]} {
+		if got, ok := h.Value(t.Context(), last); !ok || !same(got, fresh(t, "sma", 100, bars, nil)) {
+			t.Errorf("%v: got %v, want %v", h.Key(), got[0], fresh(t, "sma", 100, bars, nil)[0])
+		}
+	}
+
+	// New actions make the adjusted series load again; the raw one carries on.
+	if err := r.adjuster.Replace(t.Context(), in, []marketdata.CorporateAction{{ExDate: exDate, Kind: marketdata.Split, Value: 4}}); err != nil {
+		t.Fatal(err)
+	}
+	r.store.upsert(all[1499])
+	next := r.publish(update(all[1499], true))
+	for h, bars := range map[*cache.Handle][]marketdata.Candle{raw: all, adjusted: split(4)} {
+		if got, ok := h.Value(t.Context(), next); !ok || !same(got, fresh(t, "sma", 100, bars, nil)) {
+			t.Errorf("%v after the change: got %v, want %v", h.Key(), got[0], fresh(t, "sma", 100, bars, nil)[0])
+		}
+	}
+}
+
 func TestAcquireRejectsUnknownIndicatorsAndBadParams(t *testing.T) {
 	r := newRig(t, nil, nil)
-	if _, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, "nope", nil); err == nil {
+	if _, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, marketdata.Raw, "nope", nil); err == nil {
 		t.Error("an unknown indicator was accepted")
 	}
-	_, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, "sma", map[string]any{"length": 0})
+	_, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, marketdata.Raw, "sma", map[string]any{"length": 0})
 	var pe *indicator.ParamError
 	if !errors.As(err, &pe) || pe.Param != "length" {
 		t.Errorf("Acquire = %v, want a ParamError for length", err)
@@ -237,12 +282,13 @@ func TestAcquireRejectsUnknownIndicatorsAndBadParams(t *testing.T) {
 }
 
 type rig struct {
-	cache   *cache.Cache
-	store   *memStore
-	candles *bus.Hub[marketdata.CandleUpdate]
-	gaps    *bus.Hub[marketdata.Gap]
-	events  *bus.Hub[cache.Event]
-	t       *testing.T
+	cache    *cache.Cache
+	adjuster *marketdata.Adjuster
+	store    *memStore
+	candles  *bus.Hub[marketdata.CandleUpdate]
+	gaps     *bus.Hub[marketdata.Gap]
+	events   *bus.Hub[cache.Event]
+	t        *testing.T
 }
 
 func newRig(t *testing.T, stored []marketdata.Candle, src *source) *rig {
@@ -254,8 +300,11 @@ func newRig(t *testing.T, stored []marketdata.Candle, src *source) *rig {
 		connectors[in.Source] = src
 	}
 	// The clock is past every bar, so all of them have closed.
-	history := marketdata.NewHistory(r.store, r.store, clock.NewFake(time.UnixMilli(t0).Add(30*24*time.Hour)), connectors)
-	r.cache = cache.New(indicator.Builtins, r.store, history, r.candles, r.gaps, r.events, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	clk := clock.NewFake(time.UnixMilli(t0).Add(30 * 24 * time.Hour))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	r.adjuster = marketdata.NewAdjuster(r.store, r.store, connectors, clk, log)
+	history := marketdata.NewHistory(r.store, r.store, clk, connectors, marketdata.WithAdjuster(r.adjuster))
+	r.cache = cache.New(indicator.Builtins, r.store, history, r.candles, r.gaps, r.events, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -271,7 +320,7 @@ func newRig(t *testing.T, stored []marketdata.Candle, src *source) *rig {
 
 func (r *rig) acquire(id string, params map[string]any) *cache.Handle {
 	r.t.Helper()
-	h, err := r.cache.Acquire(r.t.Context(), in, marketdata.TF1m, id, params)
+	h, err := r.cache.Acquire(r.t.Context(), in, marketdata.TF1m, marketdata.Raw, id, params)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -293,7 +342,7 @@ func (r *rig) publish(u marketdata.CandleUpdate) marketdata.CandleUpdate {
 // all, bit for bit.
 func (r *rig) expectSeries(t *testing.T, id string, length int, all, bars []marketdata.Candle) {
 	t.Helper()
-	page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, id, map[string]any{"length": length},
+	page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, id, map[string]any{"length": length},
 		marketdata.Range{From: bars[0].T, To: bars[len(bars)-1].T + 1}, len(bars))
 	if err != nil {
 		t.Fatal(err)
@@ -381,6 +430,20 @@ type memStore struct {
 	candles  map[int64]marketdata.Candle
 	coverage []marketdata.Range
 	gaps     []marketdata.Gap // unrecoverable
+	actions  []marketdata.CorporateAction
+}
+
+func (m *memStore) CorporateActions(context.Context, int32) ([]marketdata.CorporateAction, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.actions), nil
+}
+
+func (m *memStore) ReplaceCorporateActions(_ context.Context, _ int32, as []marketdata.CorporateAction) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.actions = slices.Clone(as)
+	return nil
 }
 
 func (m *memStore) upsert(cs ...marketdata.Candle) { _ = m.UpsertCandles(context.Background(), cs) }
@@ -523,7 +586,7 @@ func TestRecursiveIndicatorsAgreeWhereverTheComputationStarts(t *testing.T) {
 			// paging back through history asks for them.
 			page := func(to, limit int) {
 				t.Helper()
-				got, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, tt.id, tt.params,
+				got, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, tt.id, tt.params,
 					marketdata.Range{From: 0, To: all[to].T}, limit)
 				if err != nil || len(got.Candles) != limit {
 					t.Fatalf("page before bar %d: %d bars, %v", to, len(got.Candles), err)
@@ -626,7 +689,7 @@ func TestIndicatorsStartOverAfterAnUnrecoverableGap(t *testing.T) {
 	}
 	check := func(t *testing.T, r *rig, from int) {
 		t.Helper()
-		page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "sma", map[string]any{"length": 20},
+		page, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, "sma", map[string]any{"length": 20},
 			marketdata.Range{From: stored[from].T, To: math.MaxInt64}, len(stored))
 		if err != nil || len(page.Candles) != len(stored)-from {
 			t.Fatalf("Series from %d = %d bars, %v", from, len(page.Candles), err)
@@ -666,7 +729,7 @@ func TestAnAnchoredRangeIsReplayedFromTheStartOfItsPeriod(t *testing.T) {
 	r := newRig(t, nil, src)
 	const day = 1440 // the first bar of 2 January
 	params := map[string]any{"anchor": "session", "source": "close"}
-	_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "vwap", params, marketdata.Range{From: all[2000].T, To: all[2050].T}, 1000)
+	_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, "vwap", params, marketdata.Range{From: all[2000].T, To: all[2050].T}, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -691,7 +754,7 @@ func TestLoadingAnOlderPageChangesNoValueShown(t *testing.T) {
 	params := map[string]any{"anchor": "session"}
 	series := func(from, to int) []indicator.Output {
 		t.Helper()
-		_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "obv", params, marketdata.Range{From: all[from].T, To: all[to].T}, 6000)
+		_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, "obv", params, marketdata.Range{From: all[from].T, To: all[to].T}, 6000)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -736,7 +799,7 @@ func TestAnAnchoredSeriesServesThePeriodItsSourceDepthStartsIn(t *testing.T) {
 		delete(r.store.candles, b.T)
 	}
 	r.store.mu.Unlock()
-	_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, "obv", nil, marketdata.Range{From: kept[200].T, To: kept[300].T}, 1000)
+	_, outs, _, err := r.cache.Series(t.Context(), in, marketdata.TF1m, marketdata.Raw, "obv", nil, marketdata.Range{From: kept[200].T, To: kept[300].T}, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -678,6 +678,8 @@ export const AuditEntryAction = {
   channel_create: 'channel_create',
   channel_update: 'channel_update',
   channel_delete: 'channel_delete',
+  candle_import: 'candle_import',
+  corporate_actions_import: 'corporate_actions_import',
 } as const;
 
 /**
@@ -855,6 +857,10 @@ export interface Gap {
 }
 
 export interface CandlePage {
+  /** For adjusted bars, names the corporate actions applied. Pages with different names were adjusted for different actions and must not be shown together. */
+  adjusted?: string;
+  /** For adjusted bars, the ex-date of the next corporate action, Unix ms: from a bar opening then on, every older bar reads adjusted differently and must be loaded again. */
+  adjustedUntil?: number;
   /** Closed bars, oldest first: the newest ones in the range, up to limit. */
   bars: Bar[];
   /** Ranges from the first bar on that should hold bars and do not, because the source lacks them for good, oldest first. A chart shows them as gaps, not joined across. */
@@ -1048,6 +1054,27 @@ export interface ConnectorType {
   settings: ConnectorTypeSettings;
   /** The source's terms of use. */
   termsURL: string;
+}
+
+export type CorporateActionKind = typeof CorporateActionKind[keyof typeof CorporateActionKind];
+
+
+export const CorporateActionKind = {
+  split: 'split',
+  dividend: 'dividend',
+} as const;
+
+export interface CorporateAction {
+  /** The first trading day without it. */
+  exDate: string;
+  kind: CorporateActionKind;
+  /** A split's shares after one share before, such as 4 for 4-for-1 or 0.1 for 1-for-10, or a dividend's cash per share. */
+  value: number;
+}
+
+export interface CorporateActions {
+  /** By ex-date. */
+  items: CorporateAction[];
 }
 
 export type CreateChannelInputBodyKind = typeof CreateChannelInputBodyKind[keyof typeof CreateChannelInputBodyKind];
@@ -1309,6 +1336,8 @@ export interface Point {
 }
 
 export interface IndicatorSeries {
+  /** For adjusted bars, names the corporate actions applied, as for the candles. */
+  adjusted?: string;
   /** Whether the source keeps no bars, or has none, before the first one returned. */
   historyComplete: boolean;
   /** The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one. */
@@ -1856,6 +1885,8 @@ export type GetCandlesParams = {
    * @maximum 5000
    */
   limit?: number;
+  /** How bars are adjusted for corporate actions: raw as the source sent them, for splits, or for splits and dividends. */
+  adjust?: GetCandlesAdjust;
 };
 
 export type GetCandlesTf = typeof GetCandlesTf[keyof typeof GetCandlesTf];
@@ -1875,6 +1906,15 @@ export const GetCandlesTf = {
   '1D': '1D',
   '1W': '1W',
   '1M': '1M',
+} as const;
+
+export type GetCandlesAdjust = typeof GetCandlesAdjust[keyof typeof GetCandlesAdjust];
+
+
+export const GetCandlesAdjust = {
+  raw: 'raw',
+  split: 'split',
+  split_div: 'split_div',
 } as const;
 
 export type ExportCandlesParams = {
@@ -1953,6 +1993,8 @@ export type GetIndicatorSeriesParams = {
   limit?: number;
   /** The params as a JSON object, such as {"length":14}; those left out take their defaults. */
   params?: string;
+  /** How the bars it is computed on are adjusted for corporate actions, as for the candles. */
+  adjust?: GetIndicatorSeriesAdjust;
 };
 
 export type GetIndicatorSeriesTf = typeof GetIndicatorSeriesTf[keyof typeof GetIndicatorSeriesTf];
@@ -1972,6 +2014,15 @@ export const GetIndicatorSeriesTf = {
   '1D': '1D',
   '1W': '1W',
   '1M': '1M',
+} as const;
+
+export type GetIndicatorSeriesAdjust = typeof GetIndicatorSeriesAdjust[keyof typeof GetIndicatorSeriesAdjust];
+
+
+export const GetIndicatorSeriesAdjust = {
+  raw: 'raw',
+  split: 'split',
+  split_div: 'split_div',
 } as const;
 
 export type SearchInstrumentsParams = {
@@ -2000,6 +2051,11 @@ export const SearchInstrumentsKind = {
   fx: 'fx',
   index: 'index',
 } as const;
+
+export type ImportCorporateActionsBody = {
+  /** The CSV. */
+  file: string;
+};
 
 export type ListLayoutsParams = {
   /**
@@ -4492,6 +4548,210 @@ export function useGetInstrument<TData = Awaited<ReturnType<typeof getInstrument
 
 
 
+
+export const getListCorporateActionsUrl = (key: string,) => {
+
+
+
+
+  return `/api/v1/instruments/${encodeURIComponent(String(key))}/corporate-actions`
+}
+
+/**
+ * The corporate actions bars are adjusted for (FR-DATA-12): fetched from the source when it provides them, or imported.
+ * @summary An instrument's splits and dividends
+ */
+export const listCorporateActions = async (key: string, options?: Parameters<typeof apiFetch>[1]): Promise<CorporateActions> => {
+
+  return apiFetch<CorporateActions>(getListCorporateActionsUrl(key),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListCorporateActionsQueryKey = (key: string,) => {
+    return [
+    `/api/v1/instruments/${key}/corporate-actions`
+    ] as const;
+    }
+
+
+export const getListCorporateActionsQueryOptions = <TData = Awaited<ReturnType<typeof listCorporateActions>>, TError = ErrorType<Problem>>(key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCorporateActions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCorporateActionsQueryKey(key);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCorporateActions>>> = ({ signal }) => listCorporateActions(key, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: key !== null && key !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCorporateActions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListCorporateActionsQueryResult = NonNullable<Awaited<ReturnType<typeof listCorporateActions>>>
+export type ListCorporateActionsQueryError = ErrorType<Problem>
+
+
+/**
+ * The corporate actions bars are adjusted for (FR-DATA-12): fetched from the source when it provides them, or imported.
+ * @summary An instrument's splits and dividends
+ */
+export function useListCorporateActions<TData = Awaited<ReturnType<typeof listCorporateActions>>, TError = ErrorType<Problem>>(
+ key: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCorporateActions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCorporateActions>>,
+          TError,
+          Awaited<ReturnType<typeof listCorporateActions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The corporate actions bars are adjusted for (FR-DATA-12): fetched from the source when it provides them, or imported.
+ * @summary An instrument's splits and dividends
+ */
+export function useListCorporateActions<TData = Awaited<ReturnType<typeof listCorporateActions>>, TError = ErrorType<Problem>>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCorporateActions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCorporateActions>>,
+          TError,
+          Awaited<ReturnType<typeof listCorporateActions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The corporate actions bars are adjusted for (FR-DATA-12): fetched from the source when it provides them, or imported.
+ * @summary An instrument's splits and dividends
+ */
+export function useListCorporateActions<TData = Awaited<ReturnType<typeof listCorporateActions>>, TError = ErrorType<Problem>>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCorporateActions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The corporate actions bars are adjusted for (FR-DATA-12): fetched from the source when it provides them, or imported.
+ * @summary An instrument's splits and dividends
+ */
+export function useListCorporateActions<TData = Awaited<ReturnType<typeof listCorporateActions>>, TError = ErrorType<Problem>>(
+ key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCorporateActions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListCorporateActionsQueryOptions(key,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getImportCorporateActionsUrl = (key: string,) => {
+
+
+
+
+  return `/api/v1/instruments/${encodeURIComponent(String(key))}/corporate-actions:import`
+}
+
+/**
+ * Replaces the instrument's corporate actions with those of a CSV with the columns ex_date, kind (split or dividend) and value. A source that provides corporate actions replaces them again when it is next asked, twice a day. They change every user's charts, so only admins import.
+ * @summary Import an instrument's splits and dividends
+ */
+export const importCorporateActions = async (key: string,
+    importCorporateActionsBody?: ImportCorporateActionsBody, options?: Parameters<typeof apiFetch>[1]): Promise<CorporateActions> => {
+    const formData = importCorporateActionsBody === undefined ? undefined : (() => {
+const formData = new FormData();
+if(importCorporateActionsBody?.file !== undefined) {
+ formData.append(`file`, importCorporateActionsBody.file);
+ }
+return formData;
+})();
+
+  const requestInit: { body?: unknown } & NonNullable<Parameters<typeof apiFetch>[1]> = {
+    ...options,
+    method: 'POST'
+
+
+  };
+  if (formData === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formData;
+  }
+  return apiFetch<CorporateActions>(getImportCorporateActionsUrl(key),
+  requestInit
+);}
+
+
+
+
+
+export const getImportCorporateActionsMutationKey = () => ['importCorporateActions'] as const;
+
+export const getImportCorporateActionsMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCorporateActions>>, TError,ImportCorporateActionsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importCorporateActions>>, TError,ImportCorporateActionsMutationVariables, TContext> => {
+
+const mutationKey = getImportCorporateActionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importCorporateActions>>, ImportCorporateActionsMutationVariables> = (props) => {
+          const {key,data} = props ?? {};
+
+          return  importCorporateActions(key,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportCorporateActionsMutationResult = NonNullable<Awaited<ReturnType<typeof importCorporateActions>>>
+    export type ImportCorporateActionsMutationBody = ImportCorporateActionsBody | undefined
+    export type ImportCorporateActionsMutationError = ErrorType<Problem>
+    export type ImportCorporateActionsMutationVariables = {key: string;data?: ImportCorporateActionsBody}
+
+    /**
+ * Replaces the instrument's corporate actions with those of a CSV with the columns ex_date, kind (split or dividend) and value. A source that provides corporate actions replaces them again when it is next asked, twice a day. They change every user's charts, so only admins import.
+ * @summary Import an instrument's splits and dividends
+ */
+export const useImportCorporateActions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCorporateActions>>, TError,ImportCorporateActionsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof importCorporateActions>>,
+        TError,
+        ImportCorporateActionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportCorporateActionsMutationOptions(options), queryClient);
+    }
 
 export const getListLayoutsUrl = (params?: ListLayoutsParams,) => {
   const normalizedParams = new URLSearchParams();

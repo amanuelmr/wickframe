@@ -44,7 +44,8 @@ func (m alertMarket) Closed(ctx context.Context, r marketdata.CandleRange) ([]ma
 type alertIndicators struct{ cache *cache.Cache }
 
 func (i alertIndicators) Acquire(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any) (alert.IndicatorHandle, error) {
-	return i.cache.Acquire(ctx, in, tf, id, params) //nolint:wrapcheck // the cache names the indicator
+	// Alerts evaluate raw bars (07-alerts §2).
+	return i.cache.Acquire(ctx, in, tf, marketdata.Raw, id, params) //nolint:wrapcheck // the cache names the indicator
 }
 
 // alertMetrics are the alert engine's metrics (07-alerts §8).

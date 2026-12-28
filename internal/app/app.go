@@ -164,7 +164,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	registerSourceMetrics(metrics, sources)
 	registerOutboxMetrics(metrics, store.Backlog)
 	service = marketdata.NewSourceService(store, keys, connectorTypes(clk, limiters), sources, clk, log)
-	history := marketdata.NewHistory(store, store, clk, sources)
+	adjuster := marketdata.NewAdjuster(store, store, sources, clk, log)
+	history := marketdata.NewHistory(store, store, clk, sources, marketdata.WithAdjuster(adjuster))
 	backfills := bus.New[marketdata.Gap]()
 	gaps := marketdata.NewGaps(store, history, hub, backfills, clk, log)
 	pub.gaps = gaps
@@ -199,7 +200,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspaces,
 		Alerts: alerts, Reconciler: reconciler, Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
-		Imports: imports, MaxImportBytes: -1, Exports: store, MaxExportBars: maxExportBars,
+		Imports: imports, MaxImportBytes: -1, Exports: store, MaxExportBars: maxExportBars, Adjuster: adjuster,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
@@ -298,6 +299,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 type store interface {
 	marketdata.CandleRepository
 	marketdata.CandleExportRepository
+	marketdata.CorporateActionRepository
 	marketdata.InstrumentRepository
 	marketdata.HistoryStore
 	marketdata.GapStore

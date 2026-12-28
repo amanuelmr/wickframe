@@ -5,10 +5,16 @@ package marketdata
 import (
 	"cmp"
 	"context"
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/amanuelmr/wickframe/internal/marketdata/feed"
 )
 
 // ActionKind is what a corporate action does to an instrument's prices.
@@ -50,6 +56,18 @@ const (
 	SplitDividends Adjustment = "split_div"
 )
 
+// ParseAdjustment reads an adjustment as the API names it: raw, or empty,
+// split and split_div.
+func ParseAdjustment(s string) (Adjustment, bool) {
+	switch a := Adjustment(s); a {
+	case "raw", Raw:
+		return Raw, true
+	case SplitAdjusted, SplitDividends:
+		return a, true
+	}
+	return Raw, false
+}
+
 // Check reports what is wrong with an action, for an import's report.
 func (a CorporateAction) Check() error {
 	if _, err := time.Parse(time.DateOnly, a.ExDate); err != nil {
@@ -85,4 +103,41 @@ func Merge(as []CorporateAction) []CorporateAction {
 		out = append(out, a)
 	}
 	return out
+}
+
+// actionColumns are the columns of a file of corporate actions.
+var actionColumns = []string{"ex_date", "kind", "value"}
+
+// ReadActions reads a CSV of corporate actions with the columns ex_date,
+// kind and value (docs/guide/importing.md). An error names the line.
+func ReadActions(r io.Reader) ([]CorporateAction, error) {
+	c := csv.NewReader(r)
+	c.FieldsPerRecord = len(actionColumns)
+	head, err := c.Read()
+	if err != nil {
+		return nil, fmt.Errorf("line 1: %w", err)
+	}
+	if !slices.Equal(head, actionColumns) {
+		return nil, fmt.Errorf("line 1: the header is %q, want %s", strings.Join(head, ","), strings.Join(actionColumns, ","))
+	}
+	var out []CorporateAction
+	for {
+		rec, err := c.Read()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		line, _ := c.FieldPos(0)
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", line, err)
+		}
+		v, err := feed.ParseDecimal(rec[2])
+		a := CorporateAction{ExDate: rec[0], Kind: ActionKind(rec[1]), Value: v}
+		if err == nil {
+			err = a.Check()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", line, err)
+		}
+		out = append(out, a)
+	}
 }
