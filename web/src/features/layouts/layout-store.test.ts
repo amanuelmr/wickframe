@@ -45,6 +45,7 @@ function server() {
         ...(rest.name !== undefined && { name: rest.name }),
         ...(d && {
           doc: {
+            ...d,
             panes: d.panes.map((p) => Object.fromEntries(Object.entries(p).reverse()) as Pane),
           },
         }),
@@ -62,6 +63,10 @@ function server() {
     },
     refuse: (on: boolean) => {
       refuse = on;
+    },
+    /** Another tab's change to the whole doc. */
+    changeDoc: (d: LayoutDoc) => {
+      layout = { ...layout, doc: d, version: layout.version + 1 };
     },
     /** Another tab's change. */
     change: (p: Partial<Pane>) => {
@@ -173,5 +178,31 @@ describe('LayoutStore', () => {
     expect(store.get().layout.name).toBe('Swing BTC');
     s.refuse(true);
     await expect(store.change({ name: 'Taken' })).rejects.toBeInstanceOf(Refused);
+  });
+
+  test("keeps another tab's change to one chart of a grid under the user's change to another", async () => {
+    const s = server();
+    const grid = (a: Partial<Pane>, b: Partial<Pane>): LayoutDoc => ({
+      grid: '2',
+      sync: { crosshair: true },
+      panes: [
+        { ...pane, ...a },
+        { ...pane, ...b },
+      ],
+    });
+    s.changeDoc(grid({}, {}));
+    const store = new LayoutStore(s.stored(), s.api);
+    store.edit(grid({ tf: '4h' }, {}));
+    s.changeDoc(grid({}, { instrument: 'binance:ETHUSDT' }));
+    await vi.runAllTimersAsync();
+    expect(s.stored().doc).toEqual(grid({ tf: '4h' }, { instrument: 'binance:ETHUSDT' }));
+    store.edit({
+      ...grid({ tf: '4h' }, { instrument: 'binance:ETHUSDT' }),
+      grid: '1',
+      panes: [pane],
+    });
+    s.changeDoc(grid({ tf: '1D' }, { instrument: 'binance:ETHUSDT' }));
+    await vi.runAllTimersAsync();
+    expect(s.stored().doc).toEqual({ grid: '1', sync: { crosshair: true }, panes: [pane] });
   });
 });
