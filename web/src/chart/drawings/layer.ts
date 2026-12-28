@@ -172,7 +172,7 @@ export class DrawingLayer {
     }
     const d = this.selection();
     if (!d || d.locked) return false;
-    if (key === 'Delete' || key === 'Backspace') {
+    if ((key === 'Delete' || key === 'Backspace') && !d.alert) {
       this.remove(d.id);
       return true;
     }

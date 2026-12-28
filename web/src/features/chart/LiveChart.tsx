@@ -2,17 +2,21 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProblemError } from '../../api/fetch';
 import {
+  type AlertPage,
   batchUpdateDrawings,
   type DrawingConflict,
   type GetCandlesTf,
   getGetCandlesQueryOptions,
   getGetIndicatorSeriesQueryOptions,
+  getListAlertsQueryKey,
   getListSourcesQueryKey,
   listDrawings,
+  updateAlert,
   useGetInstrument,
+  useListAlerts,
   useListIndicators,
   useListSources,
 } from '../../api/generated/wickframe';
@@ -30,8 +34,10 @@ import {
 } from '../../chart/engine/candle-chart';
 import { decimalsFromTick, formatPrice } from '../../lib/format';
 import { type IndicatorSpec, type SourceState, sharedConnection } from '../../realtime/candles';
+import { problemText } from '../auth/problem';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { freshnessOf } from '../sources';
+import { alertLines, movedAlert } from './alert-lines';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
 import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
@@ -98,7 +104,7 @@ function syncTabs(store: DrawingStore, key: string) {
 }
 
 // The charts showing each store's drawings: more than one in a grid.
-const sharing = new WeakMap<DrawingStore, Set<DrawingLayer>>();
+const sharing = new WeakMap<DrawingStore, Set<() => void>>();
 
 /** Scales each pane as listed: the price pane's mode, then each indicator's by key. */
 function applyScales(chart: CandleChart, listed: string) {
@@ -188,6 +194,18 @@ export function LiveChart({
     hidden: 0,
   });
   const [saved, setSaved] = useState<string | null>(null);
+  const alerts = useListAlerts({ pageSize: 200 }).data?.items;
+  const lines = useMemo(() => alertLines(alerts, instrument, tf), [alerts, instrument, tf]);
+  // Read by the chart, which reloads its drawings when they change.
+  const shownAlerts = useRef({
+    lines,
+    reload: () => {},
+    move: (_id: string, _side: 'b' | 'upper', _price: number) => {},
+  });
+  shownAlerts.current.lines = lines;
+  useEffect(() => {
+    if (lines) shownAlerts.current.reload();
+  }, [lines]);
   const layer = useRef<DrawingLayer>(undefined);
   const source = useListSources().data?.items.find(
     (s) => s.slug === instrument.slice(0, instrument.indexOf(':')),
@@ -265,13 +283,20 @@ export function LiveChart({
     shown.current.chart = chart;
     applyScales(chart, shown.current.scales);
     const store = drawingStore(layout, instrument);
-    const peers = sharing.get(store) ?? new Set<DrawingLayer>();
+    const peers = sharing.get(store) ?? new Set<() => void>();
     sharing.set(store, peers);
+    const reload = () => drawings.layer.load([...store.drawings, ...shownAlerts.current.lines]);
     const drawings = attachDrawings(el.current, chart, {
       onChange: (c) => {
+        if (c.kind === 'put' && c.drawing.alert) {
+          const { id, side } = c.drawing.alert;
+          const p = c.drawing.anchors[0]?.p;
+          if (p !== undefined) shownAlerts.current.move(id, side, p);
+          return;
+        }
         store.apply(c);
         // Another chart of the grid may show the same drawings.
-        for (const p of peers) if (p !== drawings.layer) p.load(store.drawings);
+        for (const p of peers) if (p !== reload) p();
       },
       onState: setDrawing,
       steps: () => ({ barMs: barLength(tf), tick: shown.current.tickSize ?? 0.01 }),
@@ -279,17 +304,18 @@ export function LiveChart({
         formatPrice(p, shown.current.tickSize ? decimalsFromTick(shown.current.tickSize) : 2),
     });
     layer.current = drawings.layer;
-    peers.add(drawings.layer);
-    drawings.layer.load(store.drawings);
+    peers.add(reload);
+    shownAlerts.current.reload = reload;
+    reload();
     const joined = view.current.sync;
     const leave = joined?.grid.join(joined.pane, chart);
     chart.onCrosshair((t) => joined?.grid.crosshairAt(joined.pane, t));
     if (barLength(tf) < barLength('1D'))
       attachSessionBreaks(chart, () => shown.current.sessionZone);
-    const unsubscribe = store.subscribe((ds, state, field) => {
+    const unsubscribe = store.subscribe((_, state, field) => {
       drawings.layer.unsaved = new Set(store.refused.keys());
       // Only a conflict or a load changes what is shown, and a save may land mid-drag.
-      if (state === undefined || state === 'conflict') drawings.layer.load(ds);
+      if (state === undefined || state === 'conflict') reload();
       else chart.redraw();
       if (state === 'invalid')
         setSaved(`A drawing was not saved: its ${field} was refused. Edit or delete it`);
@@ -448,7 +474,8 @@ export function LiveChart({
     });
     return () => {
       leave?.();
-      peers.delete(drawings.layer);
+      peers.delete(reload);
+      shownAlerts.current.reload = () => {};
       unsubscribe();
       clearTimeout(settle);
       void store.flush();
@@ -473,6 +500,32 @@ export function LiveChart({
   useEffect(() => {
     if (shown.current.chart) applyScales(shown.current.chart, scales);
   }, [scales]);
+  // A dragged alert line, or one put back by undo, moves the alert's threshold.
+  const moves = useRef(Promise.resolve());
+  const moveAlert = async (id: string, side: 'b' | 'upper', price: number) => {
+    // As cached now, after the moves before it, so it is sent at the version they stored.
+    const a = queryClient
+      .getQueriesData<AlertPage>({ queryKey: getListAlertsQueryKey() })
+      .flatMap(([, page]) => page?.items ?? [])
+      .find((x) => x.id === id);
+    if (!a) return;
+    const p = tickSize ? Number(price.toFixed(decimalsFromTick(tickSize))) : price;
+    try {
+      const moved = await updateAlert(a.id, movedAlert(a, side, p), {
+        headers: { 'If-Match': `"${a.version}"` },
+      });
+      queryClient.setQueriesData<AlertPage>({ queryKey: getListAlertsQueryKey() }, (page) =>
+        page ? { ...page, items: page.items.map((x) => (x.id === a.id ? moved : x)) } : page,
+      );
+      setSaved(null);
+    } catch (err) {
+      setSaved(`The alert “${a.name}” was not moved: ${problemText(err)}`);
+      await queryClient.invalidateQueries({ queryKey: getListAlertsQueryKey() });
+    }
+  };
+  shownAlerts.current.move = (id, side, price) => {
+    moves.current = moves.current.then(() => moveAlert(id, side, price));
+  };
   // The chart as shown, with its legend, instrument and attribution, as a PNG (FR-CHART-12).
   const exportPNG = async () => {
     const chart = shown.current.chart;

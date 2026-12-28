@@ -457,4 +457,26 @@ describe('undo and redo', () => {
     l.pointerDown(x(3 * H), y(925));
     expect(z(l)).toBe(false);
   });
+
+  test('an alert line drags and undoes as a drawing, but Delete keeps it', () => {
+    const { l, changes } = layer();
+    const alertLine: Drawing = {
+      id: 'alert:a1:b',
+      tool: 'horizontal_line',
+      anchors: [{ t: 0, p: 900 }],
+      style: { color: 'series-3', width: 1, dash: true },
+      z: 0,
+      locked: false,
+      hidden: false,
+      alert: { id: 'a1', side: 'b' },
+    };
+    l.load([alertLine]);
+    l.pointerDown(x(3 * H), y(900));
+    l.pointerMove(x(3 * H), y(950));
+    l.pointerUp();
+    expect(changes.at(-1)).toMatchObject({ kind: 'put', drawing: { anchors: [{ p: 950 }] } });
+    expect(l.keyDown('Delete', false, steps)).toBe(false);
+    z(l);
+    expect(changes.at(-1)).toEqual({ kind: 'put', drawing: alertLine });
+  });
 });
