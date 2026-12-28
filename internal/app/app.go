@@ -188,7 +188,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk, Metrics: metrics,
 	})
 
-	ids, err := identity.NewService(store, clk, password.DefaultParams)
+	ids, err := identity.NewService(store, clk, password.DefaultParams, keys)
 	if err != nil {
 		return err
 	}

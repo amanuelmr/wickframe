@@ -134,6 +134,9 @@ func TestContract(t *testing.T) {
 	t.Run("tokens", func(t *testing.T) {
 		storetest.TestTokens(t, func(t *testing.T) identity.Repository { return newStore(t) })
 	})
+	t.Run("factors", func(t *testing.T) {
+		storetest.TestFactors(t, func(t *testing.T) identity.Repository { return newStore(t) })
+	})
 	t.Run("alerts", func(t *testing.T) {
 		storetest.TestAlerts(t, func(t *testing.T) alert.Repository { return newStore(t) })
 	})
