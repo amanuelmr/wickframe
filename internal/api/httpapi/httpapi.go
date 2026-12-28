@@ -15,6 +15,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/audit"
@@ -50,6 +51,10 @@ type Services struct {
 	MaxExportBars int
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
 	Sessions *scs.SessionManager
+	// OIDC is the single sign-on issuer; nil turns single sign-on off.
+	OIDC *OIDC
+	// Passkeys is the WebAuthn relying party; nil turns passkeys off.
+	Passkeys *webauthn.WebAuthn
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
 	// client a sign-in is limited for.
 	TrustedProxies []netip.Prefix

@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -68,6 +69,9 @@ func RequiredScope(op *huma.Operation) identity.Scope {
 const (
 	sessionUser  = "user"
 	sessionEpoch = "epoch"
+	// sessionAuthAt is when the user last signed in or confirmed who they
+	// are, in Unix ms.
+	sessionAuthAt = "authAt"
 )
 
 // Sign-in and setup attempts allowed per client address and window.
@@ -223,11 +227,14 @@ func inAny(prefixes []netip.Prefix, addr netip.Addr) bool {
 	return false
 }
 
-// limiter counts attempts per key in fixed windows.
+// limiter counts attempts per key in fixed windows: max per every, or else
+// attempts per attemptsWindow.
 type limiter struct {
 	mu    sync.Mutex
 	clock clock.Clock
 	hits  map[string]window
+	max   int
+	every time.Duration
 }
 
 type window struct {
@@ -240,22 +247,23 @@ type window struct {
 func (l *limiter) take(key string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	limit, every := cmp.Or(l.max, attempts), cmp.Or(l.every, attemptsWindow)
 	now := l.clock.Now()
 	if len(l.hits) > 10_000 {
 		for k, w := range l.hits {
-			if now.Sub(w.start) >= attemptsWindow {
+			if now.Sub(w.start) >= every {
 				delete(l.hits, k)
 			}
 		}
 	}
 	w := l.hits[key]
-	if now.Sub(w.start) >= attemptsWindow {
+	if now.Sub(w.start) >= every {
 		w = window{start: now}
 	}
 	w.n++
 	l.hits[key] = w
-	if w.n > attempts {
-		return w.start.Add(attemptsWindow).Sub(now)
+	if w.n > limit {
+		return w.start.Add(every).Sub(now)
 	}
 	return 0
 }
@@ -279,12 +287,17 @@ type sessionOutput struct {
 		Mode          string `json:"mode" enum:"personal,server" doc:"Personal mode has no accounts: everyone is its owner."`
 		SetupRequired bool   `json:"setupRequired" doc:"Server mode has no admin yet: first-run setup makes one."`
 		User          *user  `json:"user,omitempty" doc:"The signed-in user; absent when signed out."`
+		SignIn        struct {
+			OIDC     string `json:"oidc,omitempty" doc:"What the single sign-on button calls the issuer; absent when it is off."`
+			Passkeys bool   `json:"passkeys" doc:"Whether passkeys may sign in."`
+		} `json:"signIn" doc:"The ways to sign in besides a password, in server mode."`
 	}
 }
 
 type credentials struct {
 	Username string `json:"username" minLength:"1" maxLength:"64"`
 	Password string `json:"password" minLength:"1" maxLength:"128"`
+	Code     string `json:"code,omitempty" maxLength:"32" doc:"A code from the user's authenticator app, or a recovery code, if they set one up: without it their sign-in is refused with a 401 naming body.code."`
 }
 
 type signInInput struct {
@@ -335,10 +348,10 @@ type patchUserInput struct {
 
 func registerAuth(api huma.API, s Services) {
 	limits := &limiter{clock: s.Clock, hits: map[string]window{}}
+	codes := &limiter{clock: s.Clock, hits: map[string]window{}, max: codeAttempts, every: codeAttemptsWindow}
 	limited := func(ctx context.Context) error {
 		if wait := limits.take(ctx.Value(clientKey{}).(string)); wait > 0 { //nolint:forcetypeassert // set by authorize
-			p, _ := huma.NewError(http.StatusTooManyRequests, "too many attempts; try again in "+strconv.Itoa(int(wait.Seconds())+1)+" s").(*Problem)
-			return p
+			return tooMany(wait)
 		}
 		return nil
 	}
@@ -356,12 +369,26 @@ func registerAuth(api huma.API, s Services) {
 		}
 		s.Sessions.Put(ctx, sessionUser, u.ID.String())
 		s.Sessions.Put(ctx, sessionEpoch, int(u.Epoch))
+		s.Sessions.Put(ctx, sessionAuthAt, s.Clock.Now().UnixMilli())
 		return nil
 	}
 	internal := func(ctx context.Context, what string, err error) error {
 		s.Log.ErrorContext(ctx, what, logx.KeyErr, err)
 		return huma.Error500InternalServerError("")
 	}
+	h := authHelpers{
+		limited: limited, serverOnly: serverOnly, signIn: signIn, internal: internal,
+		recent: func(ctx context.Context) error {
+			if !s.recentUntil(ctx).After(s.Clock.Now()) {
+				return huma.Error403Forbidden("confirm it is you first: sign in again, or enter your password or a code (POST /api/v1/session/reauth)")
+			}
+			return nil
+		},
+		code: func(ctx context.Context, u identity.User, code string) error { return s.checkCode(ctx, codes, u, code) },
+	}
+	registerSecurity(api, s, h)
+	registerPasskeys(api, s, h)
+	registerOIDC(api, s, h)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "getSession",
@@ -381,6 +408,10 @@ func registerAuth(api huma.API, s Services) {
 				return nil, internal(ctx, "read setup state", err)
 			}
 			out.Body.SetupRequired = required
+			if s.OIDC != nil {
+				out.Body.SignIn.OIDC = s.OIDC.Name
+			}
+			out.Body.SignIn.Passkeys = s.Passkeys != nil
 		}
 		if u := actor(ctx); u.ID != (id.ID{}) {
 			body := toUser(u)
@@ -415,6 +446,25 @@ func registerAuth(api huma.API, s Services) {
 			return nil, huma.Error401Unauthorized(identity.ErrBadCredentials.Error())
 		case err != nil:
 			return nil, internal(ctx, "sign in", err)
+		}
+		totp, _, err := s.Identity.TOTPState(ctx, u.ID)
+		if err != nil {
+			return nil, internal(ctx, "read second factor", err)
+		}
+		if totp && in.Body.Code == "" {
+			return nil, huma.NewError(http.StatusUnauthorized, "enter a code from your authenticator app, or a recovery code",
+				&huma.ErrorDetail{Location: "body.code", Message: "required"})
+		}
+		if totp {
+			var status huma.StatusError
+			if err := h.code(ctx, u, in.Body.Code); errors.As(err, &status) {
+				if status.GetStatus() == http.StatusUnauthorized {
+					s.record(ctx, audit.Entry{Action: audit.SignIn, Target: "user:" + u.ID.String(), Outcome: audit.Failure, Detail: map[string]string{"reason": "wrong code"}})
+				}
+				return nil, err
+			} else if err != nil {
+				return nil, internal(ctx, "check a code", err)
+			}
 		}
 		if err := signIn(ctx, u); err != nil {
 			return nil, internal(ctx, "start a session", err)
@@ -594,10 +644,12 @@ func identityError(ctx context.Context, s Services, what string, err error) erro
 	case errors.As(err, &v):
 		return invalidField(v.Field, v.Message, nil)
 	case errors.Is(err, identity.ErrNotFound):
-		return huma.Error404NotFound("no such user")
+		return huma.Error404NotFound("not found")
 	case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrBadSetupToken):
 		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, identity.ErrNameTaken), errors.Is(err, identity.ErrLastAdmin), errors.Is(err, identity.ErrSetupDone):
+	case errors.Is(err, identity.ErrNameTaken), errors.Is(err, identity.ErrLastAdmin), errors.Is(err, identity.ErrSetupDone),
+		errors.Is(err, identity.ErrIdentityTaken), errors.Is(err, identity.ErrPasskeyTaken), errors.Is(err, identity.ErrTOTPEnabled),
+		errors.Is(err, identity.ErrTOTPNotStarted), errors.Is(err, identity.ErrTOTPDisabled):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, identity.ErrVersionMismatch):
 		return huma.Error412PreconditionFailed("the user changed elsewhere")

@@ -211,6 +211,9 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		if services.Sessions, err = newSessions(sessionStore, opts.Auth, log); err != nil {
 			return err
 		}
+		if services.Passkeys, services.OIDC, err = signInMethods(opts.Config); err != nil {
+			return err
+		}
 		token, err := ids.SetupToken(ctx)
 		if err != nil {
 			return err
