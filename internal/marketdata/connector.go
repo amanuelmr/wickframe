@@ -5,6 +5,7 @@ package marketdata
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -14,6 +15,10 @@ import (
 // succeed, such as an unknown symbol. Connectors wrap it; the core takes any
 // other error as transient and retries.
 var ErrRefused = errors.New("source refused the request")
+
+// ErrRegion marks a source's refusal to serve this network's country or
+// region. It wraps ErrRefused, as asking again from the same place fails too.
+var ErrRegion = fmt.Errorf("%w: not available in this region", ErrRefused)
 
 // Connector is a market data source. Connectors translate the source's protocol
 // and nothing else; the core retries, validates and stores.
