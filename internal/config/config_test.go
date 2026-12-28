@@ -268,3 +268,43 @@ func TestMaxImportMBIsAPositiveWholeNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestOIDCIsServerModeOnlyWithAnHTTPSIssuerAndExactCallbacks(t *testing.T) {
+	server := []string{"WICKFRAME_MODE=server", "WICKFRAME_SECURITY_SECRET_KEY=x", "WICKFRAME_SERVER_LISTEN=0.0.0.0:7317", "WICKFRAME_SERVER_PUBLIC_URL=https://charts.example.com", "WICKFRAME_AUTH_OIDC_CLIENT_ID=wf"}
+	c, _, err := config.Load("", append(server, "WICKFRAME_AUTH_OIDC_ISSUER=https://idp.example.com"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.RedirectURLs(); !slices.Equal(got, []string{"https://charts.example.com" + config.OIDCCallback}) {
+		t.Errorf("default redirect URLs = %q", got)
+	}
+	if c.Auth.OIDC.CreateUsers {
+		t.Error("users are made on first sign-in by default")
+	}
+	for _, env := range [][]string{
+		{"WICKFRAME_AUTH_OIDC_ISSUER=https://idp.example.com", "WICKFRAME_AUTH_OIDC_CLIENT_ID=wf"},
+		append(server, "WICKFRAME_AUTH_OIDC_ISSUER=http://idp.example.com"),
+		append(server, "WICKFRAME_AUTH_OIDC_ISSUER=https://idp.example.com", "WICKFRAME_AUTH_OIDC_CLIENT_ID="),
+		append(server, "WICKFRAME_AUTH_OIDC_ISSUER=https://idp.example.com", "WICKFRAME_AUTH_OIDC_REDIRECT_URLS=https://charts.example.com/callback"),
+		append(server, "WICKFRAME_AUTH_OIDC_ISSUER=https://idp.example.com", "WICKFRAME_AUTH_OIDC_REDIRECT_URLS=https://charts.example.com"+config.OIDCCallback+"?next=x"),
+		append(server[:3:3], "WICKFRAME_AUTH_OIDC_ISSUER=https://idp.example.com", "WICKFRAME_AUTH_OIDC_CLIENT_ID=wf"),
+	} {
+		if _, _, err := config.Load("", env, nil); err == nil || !strings.Contains(err.Error(), "auth.oidc") {
+			t.Errorf("%q = %v, want an auth.oidc error", env, err)
+		}
+	}
+}
+
+func TestPasskeysDefaultToThePublicURLInServerMode(t *testing.T) {
+	c, _, err := config.Load("", []string{"WICKFRAME_MODE=server", "WICKFRAME_SECURITY_SECRET_KEY=x", "WICKFRAME_SERVER_LISTEN=0.0.0.0:7317", "WICKFRAME_SERVER_PUBLIC_URL=https://charts.example.com:8443"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rp, origins := c.Passkeys(); rp != "charts.example.com" || !slices.Equal(origins, []string{"https://charts.example.com:8443"}) {
+		t.Errorf("Passkeys = %q, %q", rp, origins)
+	}
+	c.Mode = config.ModePersonal
+	if rp, _ := c.Passkeys(); rp != "" {
+		t.Errorf("personal mode passkeys = %q, want off", rp)
+	}
+}
