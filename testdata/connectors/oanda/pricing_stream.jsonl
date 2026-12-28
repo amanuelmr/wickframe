@@ -1,0 +1,6 @@
+{"type":"PRICE","time":"1767225595.000000000","bids":[{"price":"1.09990","liquidity":1000000}],"asks":[{"price":"1.10010","liquidity":1000000}],"closeoutBid":"1.09990","closeoutAsk":"1.10010","status":"tradeable","tradeable":true,"instrument":"EUR_USD"}
+{"type":"HEARTBEAT","time":"1767225601.000000000"}
+{"type":"PRICE","time":"1767225610.000000000","bids":[{"price":"1.10000","liquidity":1000000}],"asks":[{"price":"1.10020","liquidity":1000000}],"closeoutBid":"1.10000","closeoutAsk":"1.10020","status":"tradeable","tradeable":true,"instrument":"EUR_USD"}
+{"type":"PRICE","time":"1767225630.000000000","bids":[{"price":"1.09980","liquidity":1000000}],"asks":[{"price":"1.10000","liquidity":1000000}],"closeoutBid":"1.09980","closeoutAsk":"1.10000","status":"tradeable","tradeable":true,"instrument":"EUR_USD"}
+{"type":"HEARTBEAT","time":"1767225662.500000000"}
+{"type":"PRICE","time":"1767225665.000000000","bids":[{"price":"1.10030","liquidity":1000000}],"asks":[{"price":"1.10050","liquidity":1000000}],"closeoutBid":"1.10030","closeoutAsk":"1.10050","status":"tradeable","tradeable":true,"instrument":"EUR_USD"}

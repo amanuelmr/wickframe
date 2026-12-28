@@ -16,6 +16,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/coinbase"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/kraken"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/oanda"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/okx"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
@@ -53,6 +54,17 @@ func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []market
 				}
 				o.Clock, o.Limiters = clk, limiters
 				return alpaca.New(o), nil
+			},
+		},
+		{
+			Info: oanda.New(oanda.Options{}).Info(), Settings: oanda.Settings,
+			New: func(settings, secrets map[string]string) (marketdata.Connector, error) {
+				o, err := oanda.FromSettings(settings, secrets)
+				if err != nil {
+					return nil, fmt.Errorf("oanda: %w", err)
+				}
+				o.Clock, o.Limiters = clk, limiters
+				return oanda.New(o), nil
 			},
 		},
 		{
