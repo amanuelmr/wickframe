@@ -307,4 +307,8 @@ func TestPasskeysDefaultToThePublicURLInServerMode(t *testing.T) {
 	if rp, _ := c.Passkeys(); rp != "" {
 		t.Errorf("personal mode passkeys = %q, want off", rp)
 	}
+	c.Mode, c.Server.PublicURL = config.ModeServer, "https://192.0.2.1"
+	if rp, _ := c.Passkeys(); rp != "" {
+		t.Errorf("passkeys at an IP address = %q, want off", rp)
+	}
 }

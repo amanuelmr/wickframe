@@ -113,7 +113,9 @@ func (c Config) RedirectURLs() []string {
 func (c Config) Passkeys() (string, []string) {
 	rpID, origins := c.Auth.Passkeys.RPID, c.Auth.Passkeys.Origins
 	if u, err := url.Parse(c.Server.PublicURL); err == nil && u.Host != "" {
-		rpID = cmp.Or(rpID, u.Hostname())
+		if net.ParseIP(u.Hostname()) == nil { // a relying party ID is a domain
+			rpID = cmp.Or(rpID, u.Hostname())
+		}
 		if len(origins) == 0 {
 			origins = []string{u.Scheme + "://" + u.Host}
 		}
