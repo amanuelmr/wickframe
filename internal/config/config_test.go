@@ -247,6 +247,17 @@ func TestTrustedProxiesAreCIDRs(t *testing.T) {
 	}
 }
 
+func TestMaxExportBarsIsAPositiveWholeNumber(t *testing.T) {
+	if c, _, err := config.Load("", nil, nil); err != nil || c.Server.MaxExportBars != "5000000" {
+		t.Errorf("default = %q, %v, want 5000000", c.Server.MaxExportBars, err)
+	}
+	for _, v := range []string{"0", "-1", "many"} {
+		if _, _, err := config.Load("", []string{"WICKFRAME_SERVER_MAX_EXPORT_BARS=" + v}, nil); err == nil || !strings.Contains(err.Error(), "server.maxExportBars") {
+			t.Errorf("%s: err = %v, want it to name server.maxExportBars", v, err)
+		}
+	}
+}
+
 func TestMaxImportMBIsAPositiveWholeNumber(t *testing.T) {
 	if c, _, err := config.Load("", nil, nil); err != nil || c.Server.MaxImportMB != "1024" {
 		t.Errorf("default = %q, %v, want 1024", c.Server.MaxImportMB, err)

@@ -1877,6 +1877,52 @@ export const GetCandlesTf = {
   '1M': '1M',
 } as const;
 
+export type ExportCandlesParams = {
+  /** Instrument key, such as binance:BTCUSDT. */
+  instrument: string;
+  /** Timeframe. */
+  tf: ExportCandlesTf;
+  /**
+   * Oldest open time to include, Unix ms; by default the oldest bar stored.
+   * @minimum 0
+   */
+  from?: number;
+  /**
+   * Newest open time to include, Unix ms; by default the newest bar stored.
+   * @minimum 0
+   */
+  to?: number;
+  /** csv, the Wickframe CSV that imports back, or parquet. */
+  format?: ExportCandlesFormat;
+};
+
+export type ExportCandlesTf = typeof ExportCandlesTf[keyof typeof ExportCandlesTf];
+
+
+export const ExportCandlesTf = {
+  '1m': '1m',
+  '3m': '3m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+  '2h': '2h',
+  '4h': '4h',
+  '6h': '6h',
+  '12h': '12h',
+  '1D': '1D',
+  '1W': '1W',
+  '1M': '1M',
+} as const;
+
+export type ExportCandlesFormat = typeof ExportCandlesFormat[keyof typeof ExportCandlesFormat];
+
+
+export const ExportCandlesFormat = {
+  csv: 'csv',
+  parquet: 'parquet',
+} as const;
+
 export type ListDrawingsParams = {
   /** The layout the drawings are in. */
   layout: string;
@@ -3348,6 +3394,127 @@ export function useGetCandles<TData = Awaited<ReturnType<typeof getCandles>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCandlesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportCandlesUrl = (params: ExportCandlesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/candles:export?${stringifiedParams}` : `/api/v1/candles:export`
+}
+
+/**
+ * Streams the stored closed bars of a range, oldest first, as a file: the Wickframe CSV, which imports back as it is, or Parquet. Only bars already stored are exported, and a range of more than server.maxExportBars bars is refused.
+ * @summary Export stored candles
+ */
+export const exportCandles = async (params: ExportCandlesParams, options?: Parameters<typeof apiFetch>[1]): Promise<unknown> => {
+
+  return apiFetch<unknown>(getExportCandlesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportCandlesQueryKey = (params?: ExportCandlesParams,) => {
+    return [
+    `/api/v1/candles:export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportCandlesQueryOptions = <TData = Awaited<ReturnType<typeof exportCandles>>, TError = ErrorType<Problem>>(params: ExportCandlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCandles>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportCandlesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportCandles>>> = ({ signal }) => exportCandles(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportCandles>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportCandlesQueryResult = NonNullable<Awaited<ReturnType<typeof exportCandles>>>
+export type ExportCandlesQueryError = ErrorType<Problem>
+
+
+/**
+ * Streams the stored closed bars of a range, oldest first, as a file: the Wickframe CSV, which imports back as it is, or Parquet. Only bars already stored are exported, and a range of more than server.maxExportBars bars is refused.
+ * @summary Export stored candles
+ */
+export function useExportCandles<TData = Awaited<ReturnType<typeof exportCandles>>, TError = ErrorType<Problem>>(
+ params: ExportCandlesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCandles>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportCandles>>,
+          TError,
+          Awaited<ReturnType<typeof exportCandles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Streams the stored closed bars of a range, oldest first, as a file: the Wickframe CSV, which imports back as it is, or Parquet. Only bars already stored are exported, and a range of more than server.maxExportBars bars is refused.
+ * @summary Export stored candles
+ */
+export function useExportCandles<TData = Awaited<ReturnType<typeof exportCandles>>, TError = ErrorType<Problem>>(
+ params: ExportCandlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCandles>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportCandles>>,
+          TError,
+          Awaited<ReturnType<typeof exportCandles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Streams the stored closed bars of a range, oldest first, as a file: the Wickframe CSV, which imports back as it is, or Parquet. Only bars already stored are exported, and a range of more than server.maxExportBars bars is refused.
+ * @summary Export stored candles
+ */
+export function useExportCandles<TData = Awaited<ReturnType<typeof exportCandles>>, TError = ErrorType<Problem>>(
+ params: ExportCandlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCandles>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Streams the stored closed bars of a range, oldest first, as a file: the Wickframe CSV, which imports back as it is, or Parquet. Only bars already stored are exported, and a range of more than server.maxExportBars bars is refused.
+ * @summary Export stored candles
+ */
+export function useExportCandles<TData = Awaited<ReturnType<typeof exportCandles>>, TError = ErrorType<Problem>>(
+ params: ExportCandlesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportCandles>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportCandlesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

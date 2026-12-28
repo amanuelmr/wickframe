@@ -195,10 +195,11 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	channels := notify.NewChannelService(store, keys, notifiers, clk, log)
 	dispatcher := notify.NewDispatcher(store, alertMessages{store, names.origins[0] + "/alerts"}, channels, notifiers, newNotifyMetrics(metrics), clk, log)
 	imports := marketdata.NewImportQueue(marketdata.NewImporter(store, store, clk), clk, log)
+	maxExportBars, _ := strconv.Atoi(opts.Server.MaxExportBars) // config validated it
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspaces,
 		Alerts: alerts, Reconciler: reconciler, Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
-		Imports: imports, MaxImportBytes: -1,
+		Imports: imports, MaxImportBytes: -1, Exports: store, MaxExportBars: maxExportBars,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it
@@ -296,6 +297,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 // store is what Run needs of a database, which both stores provide.
 type store interface {
 	marketdata.CandleRepository
+	marketdata.CandleExportRepository
 	marketdata.InstrumentRepository
 	marketdata.HistoryStore
 	marketdata.GapStore

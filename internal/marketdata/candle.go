@@ -50,6 +50,16 @@ type CandleRange struct {
 	Limit        int
 }
 
+// CandleExportRepository reads stored candles oldest first, for export
+// (FR-DATA-15).
+type CandleExportRepository interface {
+	// CandlesFrom returns the oldest Limit candles of a series in [From, To),
+	// oldest first.
+	CandlesFrom(ctx context.Context, r CandleRange) ([]Candle, error)
+	// CountCandles returns how many candles of a series are in [From, To).
+	CountCandles(ctx context.Context, r CandleRange) (int, error)
+}
+
 // CandleRepository stores closed candles.
 type CandleRepository interface {
 	// UpsertCandles stores candles in one transaction. A stored candle is

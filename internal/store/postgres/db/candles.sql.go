@@ -66,6 +66,89 @@ func (q *Queries) Candles(ctx context.Context, arg CandlesParams) ([]Candle, err
 	return items, nil
 }
 
+const candlesFrom = `-- name: CandlesFrom :many
+SELECT instrument_id, tf, t, o, h, l, c, v, qv, n, rev, derived, imported
+FROM candles
+WHERE instrument_id = $1 AND tf = $2
+    AND t >= $3 AND t < $4
+ORDER BY t
+LIMIT $5
+`
+
+type CandlesFromParams struct {
+	InstrumentID int32
+	Tf           int16
+	FromT        int64
+	ToT          int64
+	RowLimit     int32
+}
+
+func (q *Queries) CandlesFrom(ctx context.Context, arg CandlesFromParams) ([]Candle, error) {
+	rows, err := q.db.Query(ctx, candlesFrom,
+		arg.InstrumentID,
+		arg.Tf,
+		arg.FromT,
+		arg.ToT,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Candle
+	for rows.Next() {
+		var i Candle
+		if err := rows.Scan(
+			&i.InstrumentID,
+			&i.Tf,
+			&i.T,
+			&i.O,
+			&i.H,
+			&i.L,
+			&i.C,
+			&i.V,
+			&i.Qv,
+			&i.N,
+			&i.Rev,
+			&i.Derived,
+			&i.Imported,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countCandles = `-- name: CountCandles :one
+SELECT count(*)
+FROM candles
+WHERE instrument_id = $1 AND tf = $2
+    AND t >= $3 AND t < $4
+`
+
+type CountCandlesParams struct {
+	InstrumentID int32
+	Tf           int16
+	FromT        int64
+	ToT          int64
+}
+
+func (q *Queries) CountCandles(ctx context.Context, arg CountCandlesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countCandles,
+		arg.InstrumentID,
+		arg.Tf,
+		arg.FromT,
+		arg.ToT,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const lastCandleT = `-- name: LastCandleT :one
 SELECT t
 FROM candles

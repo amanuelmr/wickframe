@@ -13,7 +13,10 @@ import (
 	"github.com/amanuelmr/wickframe/internal/store/sqlite/db"
 )
 
-var _ marketdata.CandleRepository = (*Store)(nil)
+var (
+	_ marketdata.CandleRepository       = (*Store)(nil)
+	_ marketdata.CandleExportRepository = (*Store)(nil)
+)
 
 // UpsertCandles implements marketdata.CandleRepository.
 func (s *Store) UpsertCandles(ctx context.Context, candles []marketdata.Candle) error {
@@ -69,6 +72,32 @@ func (s *Store) Candles(ctx context.Context, r marketdata.CandleRange) ([]market
 	if err != nil {
 		return nil, fmt.Errorf("candles %d/%d [%d, %d): %w", r.InstrumentID, r.TF, r.From, r.To, err)
 	}
+	out := toCandles(rows)
+	slices.Reverse(out) // read newest first, so the limit keeps the newest
+	return out, nil
+}
+
+// CandlesFrom implements marketdata.CandleExportRepository.
+func (s *Store) CandlesFrom(ctx context.Context, r marketdata.CandleRange) ([]marketdata.Candle, error) {
+	rows, err := s.r.CandlesFrom(ctx, db.CandlesFromParams{
+		InstrumentID: int64(r.InstrumentID), Tf: int64(r.TF), FromT: r.From, ToT: r.To, RowLimit: int64(r.Limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("candles from %d/%d [%d, %d): %w", r.InstrumentID, r.TF, r.From, r.To, err)
+	}
+	return toCandles(rows), nil
+}
+
+// CountCandles implements marketdata.CandleExportRepository.
+func (s *Store) CountCandles(ctx context.Context, r marketdata.CandleRange) (int, error) {
+	n, err := s.r.CountCandles(ctx, db.CountCandlesParams{InstrumentID: int64(r.InstrumentID), Tf: int64(r.TF), FromT: r.From, ToT: r.To})
+	if err != nil {
+		return 0, fmt.Errorf("count candles %d/%d [%d, %d): %w", r.InstrumentID, r.TF, r.From, r.To, err)
+	}
+	return int(n), nil
+}
+
+func toCandles(rows []db.Candle) []marketdata.Candle {
 	out := make([]marketdata.Candle, len(rows))
 	for i, row := range rows {
 		c := marketdata.Candle{
@@ -93,8 +122,7 @@ func (s *Store) Candles(ctx context.Context, r marketdata.CandleRange) ([]market
 		}
 		out[i] = c
 	}
-	slices.Reverse(out) // read newest first, so the limit keeps the newest
-	return out, nil
+	return out
 }
 
 // LastCandleT implements marketdata.CandleRepository.
