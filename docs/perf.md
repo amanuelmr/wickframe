@@ -61,6 +61,11 @@ series again. Run once with the price pane in percent (the same test, switched t
 percent before it measures), the M4 held 60.0 fps and 59.1 fps at 4×, p95 frame
 16.8 ms; the test asserts linear only.
 
+In a 2x2 grid (FR-CHART-09) the same test pans and zooms the first chart while the
+other three, copies of it with the same indicators, stream alongside. Measured on the
+M4 at commit 1c84293 on 2026-12-28, it held 60.0 fps and 59.4 fps at 4×, p95 frame
+16.7–16.8 ms, and CI runs it unthrottled as it does the single chart.
+
 The QS5 numbers above come from the nightly workflow's two load tests
 (`.github/workflows/nightly.yml`), measured on the M4 at commit 8a2a60b and
 in nightly run 52075515869 at a8ba617. The
