@@ -163,6 +163,30 @@ test('a move is on the price, by a percentage within a number of bars, re-arming
   });
 });
 
+test('an alert on a rectangle saves it, then follows it on entering or exiting', async () => {
+  const save = vi.fn(async () => {});
+  const onDone = vi.fn();
+  wrap(
+    <AlertForm
+      symbol="fake:DEMO"
+      tf="1m"
+      indicators={[]}
+      onDone={onDone}
+      drawing={{ layout: 'l1', id: 'd1', tool: 'rectangle', save }}
+    />,
+  );
+  const ops = within(await screen.findByLabelText('Condition')).getAllByRole('option');
+  expect(ops.map((o) => o.textContent)).toEqual(['enters the rectangle', 'exits the rectangle']);
+  expect(screen.queryByLabelText('Lower')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(save).toHaveBeenCalled();
+  expect(requests.find((r) => r.method === 'POST')?.body).toMatchObject({
+    name: 'fake:DEMO 1m the rectangle',
+    condition: { op: 'enters_channel', a: { kind: 'price' }, drawing: { layout: 'l1', id: 'd1' } },
+  });
+});
+
 test('the list reads each condition, pauses an alert and shows its late firings', async () => {
   wrap(<AlertsScreen />);
   expect(await screen.findByText('RSI 14 crosses above 70')).toBeTruthy();

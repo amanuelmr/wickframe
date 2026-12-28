@@ -9,13 +9,14 @@ import {
   useListIndicators,
   useListSources,
 } from '../../api/generated/wickframe';
+import type { Drawing } from '../../chart/drawings/drawing';
 import { useSetting } from '../../lib/settings';
 import { AlertForm } from '../alerts';
 import { Indicators } from '../indicators';
 import { sourceConfigured } from '../sources';
 import { WatchlistPanel } from '../watchlists/WatchlistPanel';
 import { GridSync } from './grid-sync';
-import { LiveChart } from './LiveChart';
+import { flushDrawings, LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
 import { SymbolSearch } from './SymbolSearch';
 import { type ChartSearch, chartTypes, searchFromPane, timeframes } from './search';
@@ -84,7 +85,7 @@ export function ChartScreen({
   const missing = sources !== undefined && !sourceConfigured(sources, symbol);
   const [panel, setPanel] = useSetting('wickframe.watchlistPanel', 'closed');
   const open = panel === 'open';
-  const [alerting, setAlerting] = useState(false);
+  const [alerting, setAlerting] = useState<false | { drawing?: Drawing }>(false);
   const [sync] = useState(() => new GridSync());
   sync.crosshair = grid?.sync.crosshair === true;
   sync.range = grid?.sync.range === true;
@@ -193,8 +194,8 @@ export function ChartScreen({
           </button>
           <button
             type="button"
-            aria-expanded={alerting}
-            onClick={() => setAlerting(!alerting)}
+            aria-expanded={alerting !== false}
+            onClick={() => setAlerting(alerting ? false : {})}
             className="rounded border border-border px-2 py-1"
           >
             Alert
@@ -235,10 +236,19 @@ export function ChartScreen({
         </div>
         {alerting && (
           <AlertForm
+            key={alerting.drawing?.id}
             symbol={symbol}
             tf={tf}
             indicators={indicators}
             onDone={() => setAlerting(false)}
+            drawing={
+              alerting.drawing && {
+                layout,
+                id: alerting.drawing.id,
+                tool: alerting.drawing.tool,
+                save: () => flushDrawings(layout),
+              }
+            }
           />
         )}
         <Indicators
@@ -267,6 +277,7 @@ export function ChartScreen({
                     indicators={indicators}
                     range={range}
                     height={height}
+                    onAlert={(drawing) => setAlerting({ drawing })}
                     {...(many && { sync: { grid: sync, pane: i } })}
                     {...(onView && { onView })}
                     {...(onLoaded && { onLoaded })}

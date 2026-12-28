@@ -2,6 +2,7 @@
 
 import { type Colour, type Drawing, maxText, type Tool } from '../../chart/drawings/drawing';
 import type { DrawingLayer } from '../../chart/drawings/layer';
+import { drawingAlerts } from '../alerts/AlertForm';
 import type { DrawingState } from './drawings';
 
 const tools: [Tool, string][] = [
@@ -33,9 +34,12 @@ const button =
 export function DrawingToolbar({
   layer,
   state,
+  onAlert,
 }: {
   layer: DrawingLayer | undefined;
   state: DrawingState;
+  /** Makes an alert on the selected drawing, for the drawings that take one. */
+  onAlert?: ((d: Drawing) => void) | undefined;
 }) {
   const d = state.selected;
   const edit = (patch: Partial<Drawing>) => d && layer?.edit(d.id, patch);
@@ -118,6 +122,11 @@ export function DrawingToolbar({
           <button type="button" onClick={() => edit({ hidden: true })} className={button}>
             Hide
           </button>
+          {onAlert && drawingAlerts[d.tool] && (
+            <button type="button" onClick={() => onAlert(d)} className={button}>
+              Alert
+            </button>
+          )}
           <button
             type="button"
             disabled={d.locked}

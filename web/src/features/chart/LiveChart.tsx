@@ -16,6 +16,7 @@ import {
   useListIndicators,
   useListSources,
 } from '../../api/generated/wickframe';
+import type { Drawing } from '../../chart/drawings/drawing';
 import type { DrawingLayer } from '../../chart/drawings/layer';
 import {
   type Bar,
@@ -147,6 +148,7 @@ export function LiveChart({
   sync,
   height = 'h-[70vh]',
   tools = true,
+  onAlert,
 }: {
   layout: string;
   instrument: string;
@@ -167,6 +169,8 @@ export function LiveChart({
   height?: string;
   /** Whether the drawing tools and PNG export are shown. */
   tools?: boolean;
+  /** Makes an alert on a drawing. */
+  onAlert?: ((d: Drawing) => void) | undefined;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const readout = useRef<HTMLDivElement>(null);
@@ -498,7 +502,7 @@ export function LiveChart({
     <div className="flex flex-col gap-2">
       {tools && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <DrawingToolbar layer={layer.current} state={drawing} />
+          <DrawingToolbar layer={layer.current} state={drawing} onAlert={onAlert} />
           <button
             type="button"
             onClick={() => exportPNG().catch(() => setSaved('The PNG could not be made'))}

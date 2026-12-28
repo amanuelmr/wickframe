@@ -33,6 +33,7 @@ export const policyLabels: Record<AlertSettingsPolicy, string> = {
 export function operandLabel(o: AlertOperand, catalogue: Descriptor[] = []): string {
   if (o.kind === 'price') return 'Price';
   if (o.kind === 'value') return String(o.value);
+  if (o.kind === 'line') return 'a line';
   const d = catalogue.find((x) => x.id === o.indicator);
   const label = indicatorLabel(d, { id: o.indicator ?? '', params: o.params ?? {} });
   return d && d.outputs.length > 1 ? `${label} ${o.output}` : label;
@@ -42,6 +43,7 @@ export function operandLabel(o: AlertOperand, catalogue: Descriptor[] = []): str
 export function conditionLabel(c: AlertCondition, catalogue: Descriptor[] = []): string {
   const a = operandLabel(c.a, catalogue);
   const op = opLabels[c.op];
+  if (c.drawing) return `${a} ${drawnOpLabel(c.op)} a drawing`;
   switch (c.op) {
     case 'enters_channel':
     case 'exits_channel':
@@ -52,6 +54,13 @@ export function conditionLabel(c: AlertCondition, catalogue: Descriptor[] = []):
     default:
       return `${a} ${op} ${c.b && operandLabel(c.b, catalogue)}`;
   }
+}
+
+/** A condition on a drawing as the user reads it, before what it is drawn on. */
+export function drawnOpLabel(op: AlertConditionOp): string {
+  if (op === 'enters_channel') return 'enters';
+  if (op === 'exits_channel') return 'exits';
+  return opLabels[op];
 }
 
 export const kindLabels: Record<ChannelKindKind, string> = {
