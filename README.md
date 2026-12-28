@@ -9,7 +9,7 @@
 Professional charts, indicators, drawings and 24/7 alerts that run on your own
 machine or server, using market data you connect yourself.
 
-> **Status: pre-alpha.** M2 (v0.2) is complete.
+> **Status: pre-alpha.** M3 (v0.4–v0.5) is in progress.
 > Wickframe is not ready for production use.
 
 What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
@@ -45,7 +45,9 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   deleted, and are saved on the server, anchored to time and price, so they stay put
   across reloads and timeframes.
 - Named layouts: each holds a chart's instrument, timeframe, type, volume, scales,
-  indicators, visible range and drawings, and saves itself as you work. Save as,
+  indicators, visible range and drawings, and saves itself as you work. A layout
+  can show a grid of up to four charts, each with its own instrument and timeframe,
+  sharing the crosshair, time range, symbol or timeframe as you choose. Save as,
   rename, delete, and pick the one that opens on start from the menu by the symbol.
 - Watchlists beside the chart (W): instruments from any source in named sections,
   each with its last price and change since 00:00 UTC. Drag or Alt+Up/Down to
@@ -60,6 +62,9 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   evaluates them whether or not a browser is open, with 10,000 alerts within 1 s
   at p95. Bars missed in an outage are evaluated in order once backfilled and
   their firings marked late, and a restart neither loses nor repeats a firing.
+  An alert can follow a trend line, ray, horizontal line or rectangle, and moves
+  or goes with it. Price alerts show as lines on the chart that drag to a new
+  threshold.
   Firings show in each alert's history and are delivered to webhooks (signed),
   email, Telegram, Discord and ntfy, with retries and every attempt recorded
   ([alerts guide](docs/guide/alerts.md)).

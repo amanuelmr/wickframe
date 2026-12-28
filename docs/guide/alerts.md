@@ -21,6 +21,15 @@ indicators, so it fires on the values the chart shows.
 An indicator still warming up has no value, and a condition on it is never true
 until it has one.
 
+To alert on a drawing, select a trend line, ray, horizontal line or rectangle and
+choose **Alert** in its toolbar. The price is compared with the line, which a trend
+line or ray extends from its first anchor on, or with the rectangle's band from its
+left edge on, for entering or exiting it. Moving the drawing moves the alert, which
+starts over; deleting the drawing, or its layout, deletes the alert.
+
+An alert on a value shows as a dashed line on its chart. Drag the line to change
+the threshold; Ctrl+Z (Cmd+Z on a Mac) puts it back.
+
 ## When it fires
 
 | Fires | Behaviour |
