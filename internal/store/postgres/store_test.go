@@ -101,6 +101,9 @@ func TestContract(t *testing.T) {
 	t.Run("candle exports", func(t *testing.T) {
 		storetest.TestCandleExports(t, func(t *testing.T) storetest.ExportRepository { return newStore(t) })
 	})
+	t.Run("corporate actions", func(t *testing.T) {
+		storetest.TestCorporateActions(t, func(t *testing.T) marketdata.CorporateActionRepository { return newStore(t) })
+	})
 	t.Run("history reads", func(t *testing.T) {
 		storetest.TestHistoryReads(t, func(t *testing.T) storetest.HistoryRepository { return newStore(t) })
 	})

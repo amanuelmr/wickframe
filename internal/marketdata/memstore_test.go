@@ -23,6 +23,7 @@ type memStore struct {
 	gaps        []marketdata.Gap
 	sources     []marketdata.Source
 	slugs       map[string]string // every slug given, to its connector
+	actions     map[int32][]marketdata.CorporateAction
 }
 
 func newMemStore() *memStore {
@@ -118,6 +119,22 @@ func (m *memStore) Candles(_ context.Context, r marketdata.CandleRange) ([]marke
 	}
 	slices.SortFunc(out, func(a, b marketdata.Candle) int { return cmp.Compare(a.T, b.T) })
 	return out[max(0, len(out)-r.Limit):], nil
+}
+
+func (m *memStore) CorporateActions(_ context.Context, id int32) ([]marketdata.CorporateAction, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.actions[id]), nil
+}
+
+func (m *memStore) ReplaceCorporateActions(_ context.Context, id int32, as []marketdata.CorporateAction) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.actions == nil {
+		m.actions = map[int32][]marketdata.CorporateAction{}
+	}
+	m.actions[id] = slices.Clone(as)
+	return nil
 }
 
 func (m *memStore) LastCandleT(_ context.Context, id int32, tf marketdata.Timeframe) (int64, error) {
