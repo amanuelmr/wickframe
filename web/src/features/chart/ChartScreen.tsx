@@ -3,6 +3,9 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import {
   type GetCandlesTf,
+  type GridSync as GridSyncFlags,
+  LayoutDocGrid,
+  type Pane,
   useListIndicators,
   useListSources,
 } from '../../api/generated/wickframe';
@@ -11,12 +14,40 @@ import { AlertForm } from '../alerts';
 import { Indicators } from '../indicators';
 import { sourceConfigured } from '../sources';
 import { WatchlistPanel } from '../watchlists/WatchlistPanel';
+import { GridSync } from './grid-sync';
 import { LiveChart } from './LiveChart';
 import { SourceAttribution } from './SourceAttribution';
 import { SymbolSearch } from './SymbolSearch';
-import { type ChartSearch, chartTypes, timeframes } from './search';
+import { type ChartSearch, chartTypes, searchFromPane, timeframes } from './search';
 
 const typeNames = { candles: 'Candles', bars: 'Bars', line: 'Line', area: 'Area' };
+const syncNames: [keyof GridSyncFlags, string][] = [
+  ['crosshair', 'Crosshair'],
+  ['range', 'Time range'],
+  ['symbol', 'Symbol'],
+  ['interval', 'Interval'],
+];
+const gridClass: Record<LayoutDocGrid, string> = {
+  '1': 'grid-cols-1',
+  '2': 'grid-cols-2',
+  '3': 'grid-cols-3',
+  '4': 'grid-cols-4',
+  '2x2': 'grid-cols-2',
+};
+
+/** A layout's grid of charts (FR-CHART-09): its panes, the one the toolbar edits, and what they share. */
+export interface ChartGrid {
+  grid: LayoutDocGrid;
+  panes: Pane[];
+  active: number;
+  sync: GridSyncFlags;
+  onActivate: (pane: number) => void;
+  onGrid: (grid: LayoutDocGrid) => void;
+  onSync: (sync: GridSyncFlags) => void;
+  /** A pane other than the active one was panned or zoomed. */
+  onPaneView: (pane: number, range: { from: number; to: number } | undefined) => void;
+}
+
 const scales = [
   ['linear', 'Linear', 'Linear'],
   ['log', 'Log', 'Logarithmic'],
@@ -34,11 +65,13 @@ export function ChartScreen({
   range,
   onView,
   onLoaded,
+  grid,
   ...search
 }: ChartSearch & {
   onChange: (next: ChartSearch) => void;
   layout: string;
   menu: ReactNode;
+  grid?: ChartGrid | undefined;
 } & Pick<Parameters<typeof LiveChart>[0], 'range' | 'onView' | 'onLoaded'>) {
   const { symbol, tf, type = 'candles', volume = true, scale, indicators = [] } = search;
   const catalogue = useListIndicators().data?.indicators;
@@ -52,6 +85,11 @@ export function ChartScreen({
   const [panel, setPanel] = useSetting('wickframe.watchlistPanel', 'closed');
   const open = panel === 'open';
   const [alerting, setAlerting] = useState(false);
+  const [sync] = useState(() => new GridSync());
+  sync.crosshair = grid?.sync.crosshair === true;
+  sync.range = grid?.sync.range === true;
+  const many = grid !== undefined && grid.panes.length > 1;
+  const height = !many ? 'h-[70vh]' : grid.grid === '2x2' ? 'h-[34vh]' : 'h-[60vh]';
   useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'w' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -161,6 +199,39 @@ export function ChartScreen({
           >
             Alert
           </button>
+          {grid && (
+            <select
+              aria-label="Grid"
+              value={grid.grid}
+              onChange={(e) => grid.onGrid(e.target.value as LayoutDocGrid)}
+              className="rounded border px-2 py-1"
+            >
+              {Object.values(LayoutDocGrid).map((g) => (
+                <option key={g} value={g}>
+                  {g === '1' ? '1 chart' : g === '2x2' ? '2×2 charts' : `${g} charts`}
+                </option>
+              ))}
+            </select>
+          )}
+          {many && (
+            <fieldset className="flex items-center gap-2">
+              <legend className="sr-only">Sync the charts</legend>
+              {syncNames.map(([k, name]) => (
+                <label key={k} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={grid.sync[k] === true}
+                    onChange={(e) => {
+                      const { [k]: _, ...rest } = grid.sync;
+                      grid.onSync(e.target.checked ? { ...rest, [k]: true } : rest);
+                    }}
+                    className="accent-accent"
+                  />
+                  {name}
+                </label>
+              ))}
+            </fieldset>
+          )}
         </div>
         {alerting && (
           <AlertForm
@@ -180,26 +251,86 @@ export function ChartScreen({
             instrument with the symbol search; the drawings on {symbol} are kept.
           </p>
         ) : (
-          <>
-            <LiveChart
-              layout={layout}
-              instrument={symbol}
-              tf={tf}
-              type={type}
-              volume={volume}
-              scale={scale}
-              indicators={indicators}
-              range={range}
-              {...(onView && { onView })}
-              {...(onLoaded && { onLoaded })}
-            />
-            <SourceAttribution instrument={symbol} />
-          </>
+          <div className={`grid gap-2 ${gridClass[grid?.grid ?? '1']}`}>
+            {(grid?.panes ?? [undefined]).map((p, i) =>
+              i === (grid?.active ?? 0) || !p ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a pane is its place in the grid
+                <div key={i} className="flex min-w-0 flex-col gap-1">
+                  {many && <PaneLabel symbol={symbol} tf={tf} active />}
+                  <LiveChart
+                    layout={layout}
+                    instrument={symbol}
+                    tf={tf}
+                    type={type}
+                    volume={volume}
+                    scale={scale}
+                    indicators={indicators}
+                    range={range}
+                    height={height}
+                    {...(many && { sync: { grid: sync, pane: i } })}
+                    {...(onView && { onView })}
+                    {...(onLoaded && { onLoaded })}
+                  />
+                  <SourceAttribution instrument={symbol} />
+                </div>
+              ) : (
+                <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a pane is its place in the grid
+                  key={i}
+                  className="flex min-w-0 flex-col gap-1"
+                  onPointerDownCapture={() => grid?.onActivate(i)}
+                >
+                  <PaneLabel symbol={p.instrument} tf={p.tf} onClick={() => grid?.onActivate(i)} />
+                  <LiveChart
+                    layout={layout}
+                    instrument={p.instrument}
+                    tf={p.tf as GetCandlesTf}
+                    {...paneView(p)}
+                    range={p.range}
+                    height={height}
+                    tools={false}
+                    sync={{ grid: sync, pane: i }}
+                    onView={(r) => grid?.onPaneView(i, r)}
+                  />
+                </div>
+              ),
+            )}
+          </div>
         )}
       </div>
       {open && (
         <WatchlistPanel symbol={symbol} onPick={(key) => onChange({ ...search, symbol: key })} />
       )}
     </div>
+  );
+}
+
+/** How a pane is drawn, as its chart takes it. */
+function paneView(p: Pane) {
+  const { type = 'candles', volume, scale, indicators = [] } = searchFromPane(p);
+  return { type, volume: volume !== false, scale, indicators };
+}
+
+/** A grid pane's instrument and timeframe; a click makes the pane the one the toolbar edits. */
+function PaneLabel({
+  symbol,
+  tf,
+  active = false,
+  onClick,
+}: {
+  symbol: string;
+  tf: string;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className="self-start rounded border border-border px-2 py-0.5 text-muted-foreground text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+    >
+      {symbol} · {tf}
+    </button>
   );
 }
