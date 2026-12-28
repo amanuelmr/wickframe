@@ -17,6 +17,9 @@ import (
 const (
 	SourceDown = "source.down"
 	SourceUp   = "source.up"
+	// AuthPrefix starts the type of an AuthEvent, followed by its audit
+	// action, such as auth.sign_in.
+	AuthPrefix = "auth."
 )
 
 // EventTypes are the event types a webhook channel can subscribe to.
@@ -28,6 +31,17 @@ type Event struct {
 	Type   string
 	At     int64 // Unix ms
 	Source SourceState
+	Auth   *AuthEvent // for an auth. event, in place of Source
+}
+
+// AuthEvent is a sign-in, or a change to how a user signs in, the subject of
+// the auth. events. It never holds a secret.
+type AuthEvent struct {
+	User    string            `json:"user,omitempty"`
+	Action  string            `json:"action"`
+	Outcome string            `json:"outcome"`
+	IP      string            `json:"ip"`
+	Detail  map[string]string `json:"detail,omitempty"`
 }
 
 // SourceState is a data source's state, the subject of source.down and
@@ -73,6 +87,17 @@ func (s *ChannelService) Emit(ctx context.Context, ev Event) error {
 	}
 	if err := s.repo.AddSystemEvent(ctx, ev, ds); err != nil {
 		return fmt.Errorf("emit %s: %w", ev.Type, err)
+	}
+	return nil
+}
+
+// Record stores an event delivered to no channel, such as an auth. event,
+// which only its user should see.
+func (s *ChannelService) Record(ctx context.Context, ev Event) error {
+	now := s.clock.Now()
+	ev.ID, ev.At = id.New(now), now.UnixMilli()
+	if err := s.repo.AddSystemEvent(ctx, ev, nil); err != nil {
+		return fmt.Errorf("record %s: %w", ev.Type, err)
 	}
 	return nil
 }

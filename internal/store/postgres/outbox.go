@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -61,7 +62,12 @@ func (s *Store) SystemEvent(ctx context.Context, event id.ID) (notify.Event, err
 		return notify.Event{}, fmt.Errorf("event %s: %w", event, err)
 	}
 	ev := notify.Event{ID: r.ID.Bytes, Type: r.Type, At: r.CreatedAt}
-	if err := json.Unmarshal(r.Data, &ev.Source); err != nil {
+	var payload any = &ev.Source
+	if strings.HasPrefix(ev.Type, notify.AuthPrefix) {
+		ev.Auth = &notify.AuthEvent{}
+		payload = ev.Auth
+	}
+	if err := json.Unmarshal(r.Data, payload); err != nil {
 		return notify.Event{}, fmt.Errorf("event %s: %w", event, err)
 	}
 	return ev, nil
@@ -69,7 +75,11 @@ func (s *Store) SystemEvent(ctx context.Context, event id.ID) (notify.Event, err
 
 // AddSystemEvent implements notify.Repository.
 func (s *Store) AddSystemEvent(ctx context.Context, ev notify.Event, deliveries []notify.Delivery) error {
-	data, err := json.Marshal(ev.Source)
+	var payload any = ev.Source
+	if ev.Auth != nil {
+		payload = ev.Auth
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("add event: %w", err)
 	}

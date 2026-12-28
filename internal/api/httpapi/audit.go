@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/amanuelmr/wickframe/internal/audit"
+	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
@@ -35,6 +36,18 @@ func (s Services) record(ctx context.Context, e audit.Entry) {
 	if err := s.Audit.Record(ctx, e); err != nil {
 		s.Log.ErrorContext(ctx, "record an audit entry", "action", e.Action, logx.KeyErr, err)
 	}
+	if !e.Action.Auth() || s.Channels == nil {
+		return
+	}
+	ev := &notify.AuthEvent{User: e.Actor.String(), Action: string(e.Action), Outcome: string(e.Outcome), IP: e.IP, Detail: e.Detail}
+	if u, ok := strings.CutPrefix(e.Target, "user:"); ok {
+		ev.User = u
+	} else if e.Actor == (id.ID{}) {
+		ev.User = ""
+	}
+	if err := s.Channels.Record(ctx, notify.Event{Type: notify.AuthPrefix + string(e.Action), Auth: ev}); err != nil {
+		s.Log.ErrorContext(ctx, "record an auth event", "action", e.Action, logx.KeyErr, err)
+	}
 }
 
 // secretNames lists the names of the secrets set, never their values.
@@ -46,7 +59,7 @@ type auditEntry struct {
 	ID        string            `json:"id" format:"uuid"`
 	At        time.Time         `json:"at"`
 	Actor     string            `json:"actor,omitempty" format:"uuid" doc:"The user who acted; absent for none, such as a failed sign-in or a command run on the host."`
-	Action    string            `json:"action" enum:"sign_in,sign_out,setup,password_change,password_reset,user_create,role_change,token_create,token_revoke,source_create,source_update,source_delete,channel_create,channel_update,channel_delete,candle_import,corporate_actions_import"`
+	Action    string            `json:"action" enum:"sign_in,sign_out,setup,password_change,password_reset,user_create,role_change,token_create,token_revoke,source_create,source_update,source_delete,channel_create,channel_update,channel_delete,candle_import,corporate_actions_import,reauth,passkey_add,passkey_remove,totp_enable,totp_disable,recovery_codes,oidc_link,oidc_unlink"`
 	Target    string            `json:"target" doc:"What it was done to, such as user:<id>, token:<id>, source:<id> or channel:<id>."`
 	IP        string            `json:"ip"`
 	UserAgent string            `json:"userAgent"`

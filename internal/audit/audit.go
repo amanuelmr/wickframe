@@ -34,7 +34,29 @@ const (
 	CandleImport   Action = "candle_import"
 	// CorporateActionsImport replaced an instrument's splits and dividends.
 	CorporateActionsImport Action = "corporate_actions_import"
+	// Reauth confirmed who a signed-in user is, for a change to how they
+	// sign in.
+	Reauth        Action = "reauth"
+	PasskeyAdd    Action = "passkey_add"
+	PasskeyRemove Action = "passkey_remove"
+	TOTPEnable    Action = "totp_enable"
+	TOTPDisable   Action = "totp_disable"
+	RecoveryCodes Action = "recovery_codes"
+	OIDCLink      Action = "oidc_link"
+	OIDCUnlink    Action = "oidc_unlink"
 )
+
+// Auth reports whether a is a sign-in, or a change to who may sign in as a
+// user or with what rights.
+func (a Action) Auth() bool {
+	switch a {
+	case SignIn, SignOut, Setup, PasswordChange, PasswordReset, RoleChange, TokenCreate, TokenRevoke,
+		Reauth, PasskeyAdd, PasskeyRemove, TOTPEnable, TOTPDisable, RecoveryCodes, OIDCLink, OIDCUnlink:
+		return true
+	case UserCreate, SourceCreate, SourceUpdate, SourceDelete, ChannelCreate, ChannelUpdate, ChannelDelete, CandleImport, CorporateActionsImport:
+	}
+	return false
+}
 
 // Outcome is whether it succeeded.
 type Outcome string
