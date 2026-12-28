@@ -7,7 +7,8 @@ import { type ChartIndicator, keptScale, parseIndicators } from '../indicators';
 /**
  * The chart's URL search params: ?symbol=<instrument key>&tf=<timeframe>, the chart type
  * and volume=false when they are not the default candles with volume, the price pane's
- * scale when not linear, and indicators, a JSON list of {id, params, scale} left out when empty.
+ * scale when not linear, adjust when prices are adjusted for splits or dividends, and
+ * indicators, a JSON list of {id, params, scale} left out when empty.
  */
 export interface ChartSearch {
   symbol: string;
@@ -15,8 +16,14 @@ export interface ChartSearch {
   type?: ChartType;
   volume?: false | undefined;
   scale?: Exclude<ScaleMode, 'linear'>;
+  adjust?: Adjust;
   indicators?: ChartIndicator[];
 }
+
+/** How prices are adjusted for corporate actions, when not raw. */
+export type Adjust = 'split' | 'split_div';
+
+const adjusts: Adjust[] = ['split', 'split_div'];
 
 export const chartTypes: ChartType[] = ['candles', 'bars', 'line', 'area'];
 
@@ -33,12 +40,14 @@ export function parseChartSearch(search: Record<string, unknown>): ChartSearch {
   const type = chartTypes.find((t) => t === search.type && t !== 'candles');
   const indicators = parseIndicators(search.indicators);
   const scale = keptScale(search.scale);
+  const adjust = adjusts.find((a) => a === search.adjust);
   return {
     symbol,
     tf,
     ...(type && { type }),
     ...(search.volume === false && { volume: false as const }),
     ...(scale && { scale }),
+    ...(adjust && { adjust }),
     ...(indicators.length > 0 && { indicators }),
   };
 }
@@ -51,6 +60,7 @@ export function searchFromPane(p: Pane): ChartSearch {
     type: p.type,
     volume: p.volume,
     scale: p.scale,
+    adjust: p.adjust,
     indicators: p.indicators,
   });
 }
@@ -64,6 +74,7 @@ export function paneFromSearch(s: ChartSearch, prev: Pane | undefined): Pane {
     type: s.type ?? 'candles',
     volume: s.volume !== false,
     ...(s.scale && { scale: s.scale }),
+    ...(s.adjust && { adjust: s.adjust }),
     indicators: s.indicators ?? [],
     ...(kept && { range: kept }),
   };

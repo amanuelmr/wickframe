@@ -45,12 +45,15 @@ export function AlertForm({
   symbol,
   tf,
   indicators,
+  adjusted = false,
   onDone,
   drawing,
 }: {
   symbol: string;
   tf: AlertSettingsTf;
   indicators: ChartIndicator[];
+  /** Whether the chart shows prices adjusted for corporate actions, which alerts do not use. */
+  adjusted?: boolean;
   onDone: () => void;
   /** The drawing the alert follows, and a func that saves it first. */
   drawing?: { layout: string; id: string; tool: string; save: () => Promise<void> } | undefined;
@@ -329,6 +332,11 @@ export function AlertForm({
       <button type="button" className="px-2 py-1 underline" onClick={onDone}>
         Cancel
       </button>
+      {adjusted && (
+        <p className="basis-full text-muted-foreground text-xs">
+          Alerts use raw prices, as the source sent them, not the adjusted prices on this chart.
+        </p>
+      )}
       {notice && (
         <p role="alert" className="basis-full font-medium">
           {notice}

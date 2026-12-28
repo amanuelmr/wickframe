@@ -400,6 +400,18 @@ export const LayoutDocGrid = {
 } as const;
 
 /**
+ * How prices and indicators are adjusted for corporate actions; raw when absent.
+ */
+export type PaneAdjust = typeof PaneAdjust[keyof typeof PaneAdjust];
+
+
+export const PaneAdjust = {
+  raw: 'raw',
+  split: 'split',
+  split_div: 'split_div',
+} as const;
+
+/**
  * The scale of the indicator's own pane; linear when absent.
  */
 export type IndicatorInstanceScale = typeof IndicatorInstanceScale[keyof typeof IndicatorInstanceScale];
@@ -480,6 +492,8 @@ export const PaneType = {
 } as const;
 
 export interface Pane {
+  /** How prices and indicators are adjusted for corporate actions; raw when absent. */
+  adjust?: PaneAdjust;
   /**
      * In the order they were added, which sets their colours.
      * @maxItems 10

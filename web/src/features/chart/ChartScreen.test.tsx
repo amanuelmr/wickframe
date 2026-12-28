@@ -206,6 +206,22 @@ test('the price scale is picked in the toolbar, linear leaving it out of the sea
   expect(onChange).toHaveBeenLastCalledWith({ symbol: 'binance:BTCUSDT', tf: '1h' });
 });
 
+test('prices are adjusted per chart, raw leaving it out, and the layout keeps it (FR-DATA-12)', () => {
+  stubAPI({ '/api/v1/sources': { items: [{ slug: 'alpaca', name: 'Alpaca' }] } });
+  const onChange = vi.fn();
+  const search = { symbol: 'alpaca:AAPL', tf: '1D' as const };
+  withQueries(<ChartScreen layout="l1" menu={null} {...search} onChange={onChange} />);
+  const select = screen.getByRole('combobox', { name: 'Price adjustment' });
+  fireEvent.change(select, { target: { value: 'split_div' } });
+  expect(onChange).toHaveBeenLastCalledWith({ ...search, adjust: 'split_div' });
+  fireEvent.change(select, { target: { value: 'raw' } });
+  expect(onChange).toHaveBeenLastCalledWith(search);
+
+  const adjusted = parseChartSearch({ ...search, adjust: 'split' });
+  expect(searchFromPane(paneFromSearch(adjusted, undefined))).toEqual(adjusted);
+  expect(parseChartSearch({ ...search, adjust: 'raw' })).not.toHaveProperty('adjust');
+});
+
 test('symbol search queries the catalogue and selects a result by key', async () => {
   const fetch = stubAPI({
     '/api/v1/instruments': {

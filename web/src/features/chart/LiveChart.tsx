@@ -9,6 +9,7 @@ import {
   batchUpdateDrawings,
   type DrawingConflict,
   type GetCandlesTf,
+  getExportCandlesUrl,
   getGetCandlesQueryOptions,
   getGetIndicatorSeriesQueryOptions,
   getListAlertsQueryKey,
@@ -46,6 +47,7 @@ import type { GridSync } from './grid-sync';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { attributionText } from './SourceAttribution';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
+import type { Adjust } from './search';
 import { attachSessionBreaks } from './sessions';
 import { composeSnapshot, downloadPNG, legendLines, libraryNotice, snapshotName } from './snapshot';
 import { barLength, type Staleness, staleAfter, staleLabels, staleness } from './staleness';
@@ -147,6 +149,7 @@ export function LiveChart({
   type = 'candles',
   volume = true,
   scale = 'linear',
+  adjust = 'raw',
   indicators = [],
   range,
   onView,
@@ -162,6 +165,8 @@ export function LiveChart({
   type?: ChartType;
   volume?: boolean;
   scale?: ScaleMode | undefined;
+  /** How prices and indicators are adjusted for corporate actions. */
+  adjust?: Adjust | 'raw' | undefined;
   indicators?: ChartIndicator[];
   /** The times to show once the bars load; the newest bars when absent. */
   range?: TimeRange | undefined;
@@ -183,6 +188,8 @@ export function LiveChart({
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<Notice | null>(null);
   const [older, setOlder] = useState<ScrollBackState>('idle');
+  // Bumped to load the chart anew when its bars would read adjusted for other actions.
+  const [epoch, setEpoch] = useState(0);
   const catalogue = useListIndicators({ query: { enabled: indicators.length > 0 } }).data;
   const listing = useGetInstrument(instrument).data;
   const tickSize = listing?.tickSize;
@@ -241,6 +248,7 @@ export function LiveChart({
     indicators.map((ind) => [indicatorKey(ind), ind.scale ?? 'linear']),
   ]);
   shown.current.scales = scales;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: epoch only loads the chart anew
   useEffect(() => {
     if (!el.current || !readout.current) return;
     const specs: IndicatorSpec[] = (JSON.parse(listed) as ChartIndicator[]).map((ind) => ({
@@ -330,7 +338,7 @@ export function LiveChart({
     if (shown.current.tickSize) chart.setTickSize(shown.current.tickSize);
     const candles = (params: { to: number; limit: number }, signal: AbortSignal) =>
       queryClient.fetchQuery(
-        getGetCandlesQueryOptions({ instrument, tf, ...params }, { request: { signal } }),
+        getGetCandlesQueryOptions({ instrument, tf, adjust, ...params }, { request: { signal } }),
       );
     const series = (
       s: IndicatorSpec,
@@ -340,16 +348,25 @@ export function LiveChart({
       queryClient.fetchQuery(
         getGetIndicatorSeriesQueryOptions(
           s.id,
-          { instrument, tf, ...params, params: JSON.stringify(s.params) },
+          { instrument, tf, adjust, ...params, params: JSON.stringify(s.params) },
           { request: { signal } },
         ),
       );
+    // The corporate actions the bars shown are adjusted for, and the next ex-date, from
+    // which they would read adjusted differently (04-market-data §9).
+    let adjusted: string | undefined;
+    let until = Number.POSITIVE_INFINITY;
+    const again = () => setEpoch((e) => e + 1);
     const scroll = new ScrollBack<Page>({
       load: async (to, limit, signal) => {
         const [page, ...pages] = await Promise.all([
           candles({ to, limit }, signal),
           ...drawn.map((s) => series(s, { to, limit }, signal)),
         ]);
+        if (page.adjusted !== adjusted || pages.some((p) => p.adjusted !== adjusted)) {
+          again();
+          throw new Error('the corporate actions changed');
+        }
         const first = page.bars[0]?.t;
         const points: Record<string, IndicatorPoint[]> = {};
         for (const [i, s] of drawn.entries()) {
@@ -420,6 +437,7 @@ export function LiveChart({
       instrument,
       tf,
       indicators: drawn,
+      adjust,
       loadHistory: async (to, signal) => {
         // One load at a time: this one replaces the newest bars.
         scroll.pause();
@@ -432,6 +450,15 @@ export function LiveChart({
           if (!signal.aborted) scroll.resume();
           throw err;
         });
+        if (
+          pages.some((p) => p.adjusted !== page.adjusted) ||
+          (adjusted !== undefined && page.adjusted !== adjusted)
+        ) {
+          again();
+          return [];
+        }
+        adjusted = page.adjusted;
+        until = page.adjustedUntil ?? Number.POSITIVE_INFINITY;
         const first = page.bars[0]?.t;
         // After an outage longer than a page, the page starts after the newest bar shown,
         // and keeping the older bars would join them with the bars between cut out. An
@@ -452,6 +479,10 @@ export function LiveChart({
         return chart.bars().map((b) => ({ t: b.t, rev: b.rev ?? 0 }));
       },
       onCandle: (c, historical) => {
+        if (c.t >= until) {
+          again();
+          return;
+        }
         updatedAt = Date.now();
         chart.update(c, historical);
       },
@@ -488,7 +519,7 @@ export function LiveChart({
       stop();
       chart.destroy();
     };
-  }, [layout, instrument, tf, listed, catalogue, queryClient]);
+  }, [layout, instrument, tf, adjust, listed, catalogue, queryClient, epoch]);
   useEffect(() => {
     if (tickSize) shown.current.chart?.setTickSize(tickSize);
   }, [tickSize]);
@@ -551,11 +582,46 @@ export function LiveChart({
     );
     await downloadPNG(canvas, snapshotName(instrument, tf, now));
   };
+  // Stored bars as the Wickframe CSV, which imports back as it is, or Parquet (FR-DATA-15).
+  const exportBars = (format: 'csv' | 'parquet', visible: boolean) => {
+    const chart = shown.current.chart;
+    const v = chart?.view() ?? undefined;
+    const bars = chart?.bars() ?? [];
+    const a = document.createElement('a');
+    a.href = getExportCandlesUrl({
+      instrument,
+      tf,
+      format,
+      ...(visible && { from: v?.from ?? bars[0]?.t ?? 0, to: v?.to ?? bars.at(-1)?.t ?? 0 }),
+    });
+    a.download = '';
+    a.click();
+  };
   return (
     <div className="flex flex-col gap-2">
       {tools && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DrawingToolbar layer={layer.current} state={drawing} onAlert={onAlert} />
+          <details className="relative ml-auto text-xs">
+            <summary className="cursor-pointer list-none rounded-md border border-border px-2 py-1 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2">
+              Export data
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex w-48 flex-col rounded-md border border-border bg-surface p-1 shadow">
+              {([true, false] as const).flatMap((visible) =>
+                (['csv', 'parquet'] as const).map((format) => (
+                  <button
+                    key={`${visible}-${format}`}
+                    type="button"
+                    onClick={() => exportBars(format, visible)}
+                    className="rounded px-2 py-1 text-left hover:bg-accent hover:text-accent-foreground"
+                  >
+                    {visible ? 'Visible bars' : 'All stored bars'} ·{' '}
+                    {format === 'csv' ? 'CSV' : 'Parquet'}
+                  </button>
+                )),
+              )}
+            </div>
+          </details>
           <button
             type="button"
             onClick={() => exportPNG().catch(() => setSaved('The PNG could not be made'))}

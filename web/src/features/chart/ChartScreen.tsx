@@ -74,7 +74,7 @@ export function ChartScreen({
   menu: ReactNode;
   grid?: ChartGrid | undefined;
 } & Pick<Parameters<typeof LiveChart>[0], 'range' | 'onView' | 'onLoaded'>) {
-  const { symbol, tf, type = 'candles', volume = true, scale, indicators = [] } = search;
+  const { symbol, tf, type = 'candles', volume = true, scale, adjust, indicators = [] } = search;
   const catalogue = useListIndicators().data?.indicators;
   // An indicator drawing volume replaces the volume under the price (10-frontend §2).
   const volumeShown = indicators.some((ind) =>
@@ -182,6 +182,21 @@ export function ChartScreen({
               </label>
             ))}
           </fieldset>
+          <select
+            aria-label="Price adjustment"
+            title="Adjust prices and indicators for splits, or for splits and dividends. Alerts use raw prices"
+            value={adjust ?? 'raw'}
+            onChange={(e) => {
+              const { adjust: _, ...rest } = search;
+              const a = e.target.value;
+              onChange(a === 'split' || a === 'split_div' ? { ...rest, adjust: a } : rest);
+            }}
+            className="rounded border px-2 py-1"
+          >
+            <option value="raw">Raw prices</option>
+            <option value="split">Split-adjusted</option>
+            <option value="split_div">Split and dividend-adjusted</option>
+          </select>
           <button
             type="button"
             aria-pressed={open}
@@ -240,6 +255,7 @@ export function ChartScreen({
             symbol={symbol}
             tf={tf}
             indicators={indicators}
+            adjusted={adjust !== undefined}
             onDone={() => setAlerting(false)}
             drawing={
               alerting.drawing && {
@@ -274,6 +290,7 @@ export function ChartScreen({
                     type={type}
                     volume={volume}
                     scale={scale}
+                    adjust={adjust}
                     indicators={indicators}
                     range={range}
                     height={height}
@@ -318,8 +335,8 @@ export function ChartScreen({
 
 /** How a pane is drawn, as its chart takes it. */
 function paneView(p: Pane) {
-  const { type = 'candles', volume, scale, indicators = [] } = searchFromPane(p);
-  return { type, volume: volume !== false, scale, indicators };
+  const { type = 'candles', volume, scale, adjust, indicators = [] } = searchFromPane(p);
+  return { type, volume: volume !== false, scale, adjust, indicators };
 }
 
 /** A grid pane's instrument and timeframe; a click makes the pane the one the toolbar edits. */

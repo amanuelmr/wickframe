@@ -177,7 +177,15 @@ const time = (i: number) => start + i * 60_000;
 const index = (t: number) => Math.floor((t - start) / 60_000);
 
 function source() {
-  const src = { newest: 5000, empty: false, fail: false, asked: [] as number[] };
+  const src = {
+    newest: 5000,
+    empty: false,
+    fail: false,
+    asked: [] as number[],
+    // The corporate actions adjusted bars are adjusted for.
+    actions: 'a',
+    adjusts: new Set<string | null>(),
+  };
   const page = (url: URL) => {
     const to = Number(url.searchParams.get('to'));
     const limit = Number(url.searchParams.get('limit'));
@@ -187,10 +195,14 @@ function source() {
     const times = src.empty
       ? []
       : Array.from({ length: last - first + 1 }, (_, i) => time(first + i));
+    const adjust = url.searchParams.get('adjust');
+    if (url.pathname === '/api/v1/candles' || url.pathname.endsWith('/series'))
+      src.adjusts.add(adjust);
     return {
       times,
       nextTo: first > 0 ? time(first) - 1 : undefined,
       historyComplete: first === 0,
+      ...(adjust !== 'raw' && { adjusted: src.actions }),
     };
   };
   const json = (body: unknown) =>
@@ -288,6 +300,24 @@ async function scrolledBack(props: Partial<Parameters<typeof LiveChart>[0]> = {}
   await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(1001, 5000)));
   return src;
 }
+
+test('adjusted bars come with adjusted indicators, and load anew when the actions change', async () => {
+  const src = await scrolledBack({ adjust: 'split' });
+  expect([...src.adjusts]).toEqual(['split']);
+  expect(FakeSocket.sent.findLast((m) => m.type === 'subscribe')).toMatchObject({
+    adjust: 'split',
+  });
+  const made = chart.made;
+
+  // An older page adjusted for other actions cannot join the bars shown.
+  src.actions = 'b';
+  chart.near = true;
+  chart.viewChanged();
+  chart.near = false;
+  await vi.waitFor(() => expect(chart.made).toBe(made + 1));
+  server({ type: 'subscribed', lastClosedT: time(5000) });
+  await vi.waitFor(() => expect(indexes(chart.bars)).toEqual(range(3001, 5000)));
+});
 
 test('switches the chart type without making the chart again or loading its bars', async () => {
   const src = await scrolledBack();
