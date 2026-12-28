@@ -269,6 +269,9 @@ func registerLayouts(api huma.API, s Services) {
 			s.Log.ErrorContext(ctx, "delete layout", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
 		}
+		if err := s.Alerts.Redraw(ctx, owner(ctx), lid, nil); err != nil {
+			s.Log.ErrorContext(ctx, "delete the alerts on a layout's drawings", logx.KeyErr, err)
+		}
 		return &struct{}{}, nil
 	})
 }

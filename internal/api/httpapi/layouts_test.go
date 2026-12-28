@@ -12,8 +12,10 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
@@ -97,7 +99,7 @@ func TestLayoutsAnOwnerStartsWithOneOpenOnAConfiguredSource(t *testing.T) {
 				t.Fatal(err)
 			}
 			mux := http.NewServeMux()
-			New(mux, Services{Instruments: store, Sources: newSources(t, store, slog.New(slog.DiscardHandler), tc.sources...), Workspace: workspace.NewService(store, clock.System{}), Log: slog.New(slog.DiscardHandler)})
+			New(mux, Services{Instruments: store, Sources: newSources(t, store, slog.New(slog.DiscardHandler), tc.sources...), Workspace: workspace.NewService(store, clock.System{}), Alerts: alert.NewService(store, clock.System{}, func(id.ID) {}), Log: slog.New(slog.DiscardHandler)})
 			for range 2 {
 				b := decode[struct{ Items []layoutBody }](t, request(t, mux, http.MethodGet, "/api/v1/layouts", "", nil))
 				if len(b.Items) != 1 || b.Items[0].Name != "Untitled" || !b.Items[0].Default ||

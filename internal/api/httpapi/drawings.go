@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -151,6 +152,17 @@ func registerDrawings(api huma.API, s Services) {
 		case err != nil:
 			s.Log.ErrorContext(ctx, "change drawings", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
+		}
+		shapes := make(map[id.ID]*alert.Shape, len(changes))
+		for _, c := range changes {
+			shapes[c.Drawing.ID] = nil
+			if !c.Delete {
+				sh := shape(c.Drawing)
+				shapes[c.Drawing.ID] = &sh
+			}
+		}
+		if err := s.Alerts.Redraw(ctx, owner(ctx), lid, shapes); err != nil {
+			s.Log.ErrorContext(ctx, "follow drawings with their alerts", logx.KeyErr, err)
 		}
 		return &struct{ Body drawingList }{drawingList{Items: toDrawings(ds)}}, nil
 	})

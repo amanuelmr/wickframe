@@ -99,6 +99,9 @@ components:
           description: How many closed bars back a move is measured from, 1 to 1000.
           format: int64
           type: integer
+        drawing:
+          $ref: "#/components/schemas/AlertDrawing"
+          description: "A drawing of the instrument that b and upper follow, set from it: a horizontal line, trend line or ray with a crossing or comparison, or a rectangle with enters_channel or exits_channel. Moving the drawing changes them and starts the evaluation over; deleting it deletes the alert."
         op:
           enum:
             - crosses_above
@@ -121,6 +124,19 @@ components:
       required:
         - op
         - a
+      type: object
+    AlertDrawing:
+      additionalProperties: false
+      properties:
+        id:
+          format: uuid
+          type: string
+        layout:
+          format: uuid
+          type: string
+      required:
+        - layout
+        - id
       type: object
     AlertEvent:
       additionalProperties: false
@@ -199,12 +215,19 @@ components:
           description: An indicator's ID, from GET /indicators.
           type: string
         kind:
-          description: "price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant."
+          description: "price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant; line: a straight line through two points, from the earlier one on."
           enum:
             - price
             - indicator
             - value
+            - line
           type: string
+        line:
+          description: A line's two points, the earlier first.
+          items:
+            $ref: "#/components/schemas/Anchor"
+          maxItems: 2
+          type: array
         output:
           description: An indicator's output ID.
           type: string
