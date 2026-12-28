@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +29,10 @@ import (
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 )
 
-func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *testing.T) {
+// serve runs the server until the test ends, and returns a func that calls
+// its API, decoding the answer into out if set, and returns the status.
+func serve(t *testing.T) func(method, path, body string, out any) int {
+	t.Helper()
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -36,15 +40,15 @@ func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *test
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), nil), slog.New(slog.DiscardHandler)) }()
-	defer func() {
+	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("Run = %v", err)
 		}
-	}()
+	})
 	base := "http://" + ln.Addr().String()
 	waitReady(t, ln.Addr().String())
-	call := func(method, path, body string, out any) int {
+	return func(method, path, body string, out any) int {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), method, base+path, strings.NewReader(body))
 		if err != nil {
@@ -64,6 +68,10 @@ func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *test
 		}
 		return res.StatusCode
 	}
+}
+
+func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *testing.T) {
+	call := serve(t)
 	var a struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`
@@ -89,6 +97,50 @@ func TestTheServerFiresAnAlertOnTheFakeMarketWithNoBrowserOpen_FRALERT09(t *test
 	call(http.MethodGet, "/api/v1/alerts/"+a.ID, "", &a)
 	if a.Status != "paused" {
 		t.Errorf("status after a once alert fired = %q, want paused", a.Status)
+	}
+}
+
+func TestAnAlertOnADrawingFollowsItAndIsDeletedWithIt_FRALERT03(t *testing.T) {
+	call := serve(t)
+	var layouts struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	call(http.MethodGet, "/api/v1/layouts", "", &layouts)
+	lay := layouts.Items[0].ID
+	const did = "019b3a00-0000-7000-8000-000000000003"
+	drawAt := func(version int, p string) {
+		t.Helper()
+		body := `{"layout":"` + lay + `","instrument":"fake:DEMO","upserts":[{"id":"` + did + `","tool":"horizontal_line",` +
+			`"anchors":[{"t":1767225600000,"p":` + p + `}],"style":{"color":"ink","width":1,"dash":false},"v":1,"z":0,"locked":false,"hidden":false,"version":` + strconv.Itoa(version) + `}]}`
+		if code := call(http.MethodPost, "/api/v1/drawings:batchUpdate", body, nil); code != http.StatusOK {
+			t.Fatalf("drawing at %s = %d", p, code)
+		}
+	}
+	drawAt(0, "1000")
+	var a struct {
+		ID        string `json:"id"`
+		Condition struct {
+			B struct {
+				Value float64 `json:"value"`
+			} `json:"b"`
+		} `json:"condition"`
+	}
+	if code := call(http.MethodPost, "/api/v1/alerts", `{"name":"over the line","instrument":"fake:DEMO","tf":"1m","policy":"once",
+		"condition":{"op":"crosses_above","a":{"kind":"price"},"drawing":{"layout":"`+lay+`","id":"`+did+`"}}}`, &a); code != http.StatusCreated || a.Condition.B.Value != 1000 {
+		t.Fatalf("POST /api/v1/alerts = %d with b %v, want 201 at the line's 1000", code, a.Condition.B.Value)
+	}
+	drawAt(1, "2000")
+	if call(http.MethodGet, "/api/v1/alerts/"+a.ID, "", &a); a.Condition.B.Value != 2000 {
+		t.Errorf("after moving the line to 2000 the alert compares with %v", a.Condition.B.Value)
+	}
+	del := `{"layout":"` + lay + `","instrument":"fake:DEMO","deletes":[{"id":"` + did + `","version":2}]}`
+	if code := call(http.MethodPost, "/api/v1/drawings:batchUpdate", del, nil); code != http.StatusOK {
+		t.Fatalf("deleting the line = %d", code)
+	}
+	if code := call(http.MethodGet, "/api/v1/alerts/"+a.ID, "", nil); code != http.StatusNotFound {
+		t.Errorf("the alert of a deleted line answers %d, want 404", code)
 	}
 }
 

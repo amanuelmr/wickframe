@@ -97,7 +97,7 @@ export const AlertBodyTf = {
 } as const;
 
 /**
- * price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant.
+ * price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant; line: a straight line through two points, from the earlier one on.
  */
 export type AlertOperandKind = typeof AlertOperandKind[keyof typeof AlertOperandKind];
 
@@ -106,7 +106,15 @@ export const AlertOperandKind = {
   price: 'price',
   indicator: 'indicator',
   value: 'value',
+  line: 'line',
 } as const;
+
+export interface Anchor {
+  /** Price. */
+  p: number;
+  /** Time, Unix ms UTC; never a bar index. */
+  t: number;
+}
 
 /**
  * An indicator's parameters; defaults where left out.
@@ -116,14 +124,24 @@ export type AlertOperandParams = {[key: string]: unknown};
 export interface AlertOperand {
   /** An indicator's ID, from GET /indicators. */
   indicator?: string;
-  /** price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant. */
+  /** price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant; line: a straight line through two points, from the earlier one on. */
   kind: AlertOperandKind;
+  /**
+     * A line's two points, the earlier first.
+     * @maxItems 2
+     */
+  line?: Anchor[];
   /** An indicator's output ID. */
   output?: string;
   /** An indicator's parameters; defaults where left out. */
   params?: AlertOperandParams;
   /** A value's number. */
   value?: number;
+}
+
+export interface AlertDrawing {
+  id: string;
+  layout: string;
 }
 
 export type AlertConditionOp = typeof AlertConditionOp[keyof typeof AlertConditionOp];
@@ -148,6 +166,8 @@ export interface AlertCondition {
   b?: AlertOperand;
   /** How many closed bars back a move is measured from, 1 to 1000. */
   bars?: number;
+  /** A drawing of the instrument that b and upper follow, set from it: a horizontal line, trend line or ray with a crossing or comparison, or a rectangle with enters_channel or exits_channel. Moving the drawing changes them and starts the evaluation over; deleting it deletes the alert. */
+  drawing?: AlertDrawing;
   op: AlertConditionOp;
   /** A move's size, in percent. */
   percent?: number;
@@ -289,13 +309,6 @@ export interface AlertSettings {
   /** every_time only: at least 10. */
   rearmSeconds?: number;
   tf: AlertSettingsTf;
-}
-
-export interface Anchor {
-  /** Price. */
-  p: number;
-  /** Time, Unix ms UTC; never a bar index. */
-  t: number;
 }
 
 export type ArchiveFormat = typeof ArchiveFormat[keyof typeof ArchiveFormat];

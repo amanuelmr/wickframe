@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -18,14 +19,21 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 type alertOperand struct {
-	Kind      string         `json:"kind" enum:"price,indicator,value" doc:"price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant."`
+	Kind      string         `json:"kind" enum:"price,indicator,value,line" doc:"price: the bar's close, or the last trade on a forming bar; indicator: an output, as the chart shows it; value: a constant; line: a straight line through two points, from the earlier one on."`
 	Value     *float64       `json:"value,omitempty" doc:"A value's number."`
 	Indicator string         `json:"indicator,omitempty" doc:"An indicator's ID, from GET /indicators."`
 	Params    map[string]any `json:"params,omitempty" doc:"An indicator's parameters; defaults where left out."`
 	Output    string         `json:"output,omitempty" doc:"An indicator's output ID."`
+	Line      []anchor       `json:"line,omitempty" maxItems:"2" doc:"A line's two points, the earlier first."`
+}
+
+type alertDrawing struct {
+	Layout string `json:"layout" format:"uuid"`
+	ID     string `json:"id" format:"uuid"`
 }
 
 type alertCondition struct {
@@ -35,6 +43,7 @@ type alertCondition struct {
 	Upper   *alertOperand `json:"upper,omitempty" doc:"A channel's upper bound."`
 	Percent float64       `json:"percent,omitempty" doc:"A move's size, in percent."`
 	Bars    int           `json:"bars,omitempty" doc:"How many closed bars back a move is measured from, 1 to 1000."`
+	Drawing *alertDrawing `json:"drawing,omitempty" doc:"A drawing of the instrument that b and upper follow, set from it: a horizontal line, trend line or ray with a crossing or comparison, or a rectangle with enters_channel or exits_channel. Moving the drawing changes them and starts the evaluation over; deleting it deletes the alert."`
 }
 
 // AlertSettings are what a user sets on an alert; exported so huma merges it
@@ -117,6 +126,9 @@ func pageToken(last id.ID) string { return base64.RawURLEncoding.EncodeToString(
 
 func fromOperand(o alertOperand) alert.Operand {
 	out := alert.Operand{Kind: alert.OperandKind(o.Kind), Indicator: o.Indicator, Params: o.Params, Output: o.Output}
+	for _, p := range o.Line {
+		out.Line = append(out.Line, alert.Point(p))
+	}
 	if o.Value != nil {
 		out.Value = *o.Value
 	}
@@ -125,6 +137,9 @@ func fromOperand(o alertOperand) alert.Operand {
 
 func toOperand(o alert.Operand) alertOperand {
 	out := alertOperand{Kind: string(o.Kind), Indicator: o.Indicator, Params: o.Params, Output: o.Output}
+	for _, p := range o.Line {
+		out.Line = append(out.Line, anchor(p))
+	}
 	if o.Kind == alert.Value {
 		v := o.Value
 		out.Value = &v
@@ -157,6 +172,11 @@ func fromSettings(ctx context.Context, s Services, in AlertSettings) (alert.Aler
 		u := fromOperand(*in.Condition.Upper)
 		a.Condition.Upper = &u
 	}
+	if d := in.Condition.Drawing; d != nil {
+		if err := drawAlert(ctx, s, &a.Condition, a.Instrument, *d); err != nil {
+			return alert.Alert{}, err
+		}
+	}
 	if in.ExpiresAt != nil {
 		a.ExpiresAt = in.ExpiresAt.UnixMilli()
 	}
@@ -171,6 +191,43 @@ func fromSettings(ctx context.Context, s Services, in AlertSettings) (alert.Aler
 	return a, nil
 }
 
+// drawAlert binds c to one of the owner's drawings of the instrument.
+func drawAlert(ctx context.Context, s Services, c *alert.Condition, instrument string, in alertDrawing) error {
+	notOne := invalidField("body.condition.drawing", "is not one of your drawings of the instrument", in)
+	layout, err1 := id.Parse(in.Layout)
+	did, err2 := id.Parse(in.ID)
+	if err1 != nil || err2 != nil {
+		return notOne
+	}
+	ds, err := s.Workspace.Drawings(ctx, owner(ctx), layout, instrument)
+	if errors.Is(err, workspace.ErrNotFound) {
+		return notOne
+	} else if err != nil {
+		return fmt.Errorf("drawings for an alert: %w", err)
+	}
+	i := slices.IndexFunc(ds, func(d workspace.Drawing) bool { return d.ID == did })
+	if i < 0 {
+		return notOne
+	}
+	c.Drawing = &alert.DrawingRef{Layout: layout, ID: did}
+	if err := c.Draw(shape(ds[i])); err != nil {
+		var v *alert.ValidationError
+		if errors.As(err, &v) {
+			return invalidField(v.Field, v.Message, in)
+		}
+		return err
+	}
+	return nil
+}
+
+func shape(d workspace.Drawing) alert.Shape {
+	s := alert.Shape{Tool: string(d.Tool)}
+	for _, a := range d.Anchors {
+		s.Points = append(s.Points, alert.Point(a))
+	}
+	return s
+}
+
 func toSettings(a alert.Alert) AlertSettings {
 	out := AlertSettings{
 		Name: a.Name, Instrument: a.Instrument, TF: a.TF.String(), Policy: string(a.Policy), RearmSeconds: int(a.Rearm.Seconds()),
@@ -183,6 +240,9 @@ func toSettings(a alert.Alert) AlertSettings {
 	if a.Condition.Upper != nil {
 		u := toOperand(*a.Condition.Upper)
 		out.Condition.Upper = &u
+	}
+	if d := a.Condition.Drawing; d != nil {
+		out.Condition.Drawing = &alertDrawing{Layout: d.Layout.String(), ID: d.ID.String()}
 	}
 	if a.ExpiresAt != 0 {
 		at := time.UnixMilli(a.ExpiresAt).UTC()
