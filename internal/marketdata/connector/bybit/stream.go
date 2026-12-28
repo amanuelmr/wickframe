@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -201,7 +200,7 @@ func (w *requests) write(ctx context.Context, r request) error {
 		return fmt.Errorf("%s: %w", r.Op, err)
 	}
 	if err := w.conn.Write(ctx, websocket.MessageText, msg); err != nil && ctx.Err() == nil {
-		return fmt.Errorf("%s: %w", strings.ToLower(r.Op), err)
+		return fmt.Errorf("%s: %w", r.Op, err)
 	}
 	return nil
 }
