@@ -49,7 +49,12 @@ func fixture(t *testing.T, name string) []byte {
 
 func streamLines(t *testing.T) [][]byte {
 	t.Helper()
-	return bytes.Split(bytes.TrimSpace(fixture(t, "candle_stream.jsonl")), []byte("\n"))
+	lines := bytes.Split(bytes.TrimSpace(fixture(t, "candle_stream.jsonl")), []byte("\n"))
+	// A Windows checkout ends lines with \r\n, which would break "pong".
+	for i := range lines {
+		lines[i] = bytes.TrimSpace(lines[i])
+	}
+	return lines
 }
 
 // source simulates OKX's REST host: GET /api/v5/market/history-candles over
