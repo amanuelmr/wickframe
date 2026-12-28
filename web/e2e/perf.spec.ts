@@ -115,13 +115,26 @@ test.describe('NFR-PERF-02', () => {
   test.use({ bars: 21_000 });
   const loadedBars = 19_999;
 
-  for (const rate of throttles) {
-    test(`pan and zoom with 20,000 bars, 5 indicators and 8 drawings, CPU ${rate}x`, async ({
+  for (const [rate, grid] of throttles.flatMap(
+    (r) =>
+      [
+        [r, '1'],
+        [r, '2x2'],
+      ] as const,
+  )) {
+    const in2x2 = grid === '2x2' ? ' in a 2x2 grid' : '';
+    test(`pan and zoom with 20,000 bars, 5 indicators and 8 drawings${in2x2}, CPU ${rate}x`, async ({
       page,
     }) => {
       test.setTimeout(180_000);
       await addIndicators(page, ['sma', 'ema', 'bbands', 'rsi', 'macd']);
       await addDrawings(page, loadedBars);
+      // The other three charts copy the first, with its indicators, and stream alongside it.
+      if (grid === '2x2') {
+        await page.getByLabel('Grid').selectOption('2x2');
+        await expect(page.locator('div[tabindex="-1"]:has(canvas)')).toHaveCount(4);
+        await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+      }
       const p = await openPage(page, rate);
       let loaded = 0;
       let inFlight = 0;
@@ -133,6 +146,9 @@ test.describe('NFR-PERF-02', () => {
           const body = (await (await r.response())?.json()) as { bars: unknown[] };
           loaded += body.bars.length;
         }
+        if (r.url().includes('/api/v1/')) inFlight--;
+      });
+      p.on('requestfailed', (r) => {
         if (r.url().includes('/api/v1/')) inFlight--;
       });
       await p.goto('/');
@@ -156,7 +172,8 @@ test.describe('NFR-PERF-02', () => {
           },
           { timeout: 120_000, intervals: [100] },
         )
-        .toBeGreaterThanOrEqual(loadedBars);
+        // Less one, as bars the stream brings during the load also count towards the cap.
+        .toBeGreaterThanOrEqual(loadedBars - 1);
       await expect.poll(() => inFlight, { timeout: 30_000 }).toBe(0);
 
       await p.evaluate(() => {
@@ -186,7 +203,7 @@ test.describe('NFR-PERF-02', () => {
       const fps = (1000 * gaps.length) / ((frames.at(-1) as number) - (frames[0] as number));
       report(
         'NFR-PERF-02',
-        `CPU ${rate}x: ${loaded} bars loaded, ${gaps.length} frames: ${fps.toFixed(1)} fps, p95 frame ${percentile(gaps, 95).toFixed(1)} ms`,
+        `CPU ${rate}x${in2x2}: ${loaded} bars loaded, ${gaps.length} frames: ${fps.toFixed(1)} fps, p95 frame ${percentile(gaps, 95).toFixed(1)} ms`,
       );
       expect(fps).toBeGreaterThanOrEqual(55);
     });
