@@ -199,18 +199,14 @@ func drawAlert(ctx context.Context, s Services, c *alert.Condition, instrument s
 	if err1 != nil || err2 != nil {
 		return notOne
 	}
-	ds, err := s.Workspace.Drawings(ctx, owner(ctx), layout, instrument)
-	if errors.Is(err, workspace.ErrNotFound) {
+	sh, err := DrawingShapes{s.Workspace}.Shape(ctx, owner(ctx), layout, did, instrument)
+	if errors.Is(err, alert.ErrNotFound) {
 		return notOne
 	} else if err != nil {
 		return fmt.Errorf("drawings for an alert: %w", err)
 	}
-	i := slices.IndexFunc(ds, func(d workspace.Drawing) bool { return d.ID == did })
-	if i < 0 {
-		return notOne
-	}
 	c.Drawing = &alert.DrawingRef{Layout: layout, ID: did}
-	if err := c.Draw(shape(ds[i])); err != nil {
+	if err := c.Draw(sh); err != nil {
 		var v *alert.ValidationError
 		if errors.As(err, &v) {
 			return invalidField(v.Field, v.Message, in)
@@ -226,6 +222,24 @@ func shape(d workspace.Drawing) alert.Shape {
 		s.Points = append(s.Points, alert.Point(a))
 	}
 	return s
+}
+
+// DrawingShapes gives the alert engine the shapes of drawings.
+type DrawingShapes struct{ Workspace *workspace.Service }
+
+// Shape implements alert.Drawings.
+func (d DrawingShapes) Shape(ctx context.Context, owner, layout, drawing id.ID, instrument string) (alert.Shape, error) {
+	ds, err := d.Workspace.Drawings(ctx, owner, layout, instrument)
+	if errors.Is(err, workspace.ErrNotFound) {
+		return alert.Shape{}, alert.ErrNotFound
+	} else if err != nil {
+		return alert.Shape{}, err
+	}
+	i := slices.IndexFunc(ds, func(x workspace.Drawing) bool { return x.ID == drawing })
+	if i < 0 {
+		return alert.Shape{}, alert.ErrNotFound
+	}
+	return shape(ds[i]), nil
 }
 
 func toSettings(a alert.Alert) AlertSettings {

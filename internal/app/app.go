@@ -34,6 +34,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/notify/channel"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 	"github.com/amanuelmr/wickframe/internal/platform/password"
 	"github.com/amanuelmr/wickframe/internal/platform/secret"
@@ -171,10 +172,16 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		return err
 	}
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
+	workspaces := workspace.NewService(store, clk)
+	drawings := httpapi.DrawingShapes{Workspace: workspaces}
+	var reconciler *alert.Reconciler
 	engine := alert.NewEngine(alert.EngineConfig{
 		Repo: store, Market: alertMarket{store, sources}, Indicators: alertIndicators{indicators}, Candles: hub, Gaps: backfills,
 		Metrics: newAlertMetrics(metrics), Clock: clk, Log: log,
+		Drawings: drawings, Stale: func(owner id.ID) { reconciler.Owner(owner) },
 	})
+	alerts := alert.NewService(store, clk, engine.Changed)
+	reconciler = alert.NewReconciler(alerts, drawings, log)
 	gateway := ws.New(ws.Config{
 		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: sources.Acquire,
 		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk, Metrics: metrics,
@@ -189,8 +196,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	dispatcher := notify.NewDispatcher(store, alertMessages{store, names.origins[0] + "/alerts"}, channels, notifiers, newNotifyMetrics(metrics), clk, log)
 	imports := marketdata.NewImportQueue(marketdata.NewImporter(store, store, clk), clk, log)
 	services := httpapi.Services{
-		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspace.NewService(store, clk),
-		Alerts: alert.NewService(store, clk, engine.Changed), Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
+		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspaces,
+		Alerts: alerts, Reconciler: reconciler, Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
 		Imports: imports, MaxImportBytes: -1,
 	}
 	for _, p := range opts.Server.TrustedProxies {
@@ -226,6 +233,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		{Name: "sources", Run: sources.Run},
 		{Name: "indicators", Run: indicators.Run},
 		{Name: "alerts", Run: engine.Run},
+		{Name: "alert drawings", Run: reconciler.Run},
 		{Name: "notifications", Run: dispatcher.Run},
 		{Name: "candle imports", Run: imports.Run},
 		{Name: "source events", Run: (&sourceWatch{sources: service, events: channels, clk: clk, log: log, down: map[string]bool{}, upSince: map[string]time.Time{}}).Run},

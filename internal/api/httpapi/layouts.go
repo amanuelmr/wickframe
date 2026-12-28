@@ -300,6 +300,7 @@ func registerLayouts(api huma.API, s Services) {
 		}
 		if err := s.Alerts.Redraw(ctx, owner(ctx), lid, nil); err != nil {
 			s.Log.ErrorContext(ctx, "delete the alerts on a layout's drawings", logx.KeyErr, err)
+			s.Reconciler.Owner(owner(ctx))
 		}
 		return &struct{}{}, nil
 	})

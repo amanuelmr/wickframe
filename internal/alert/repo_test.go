@@ -24,6 +24,10 @@ type memRepo struct {
 	failCommits int
 	// beforeCommit, if set, runs as a commit starts, before it is applied.
 	beforeCommit func()
+	// beforeUpdate, if set, runs as UpdateAlert starts.
+	beforeUpdate func()
+	// failWrites makes that many alert updates and deletes fail.
+	failWrites int
 }
 
 func newMemRepo() *memRepo { return &memRepo{alerts: map[id.ID]alert.Owned{}} }
@@ -59,8 +63,14 @@ func (m *memRepo) CreateAlert(_ context.Context, owner id.ID, a alert.Alert) err
 }
 
 func (m *memRepo) UpdateAlert(_ context.Context, owner id.ID, a alert.Alert, expected int32, reset bool) error {
+	if m.beforeUpdate != nil {
+		m.beforeUpdate()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failed() {
+		return errors.New("the update failed")
+	}
 	o, ok := m.alerts[a.ID]
 	switch {
 	case !ok || o.Owner != owner:
@@ -80,11 +90,22 @@ func (m *memRepo) UpdateAlert(_ context.Context, owner id.ID, a alert.Alert, exp
 func (m *memRepo) DeleteAlert(_ context.Context, owner, a id.ID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failed() {
+		return errors.New("the delete failed")
+	}
 	if o, ok := m.alerts[a]; !ok || o.Owner != owner {
 		return alert.ErrNotFound
 	}
 	delete(m.alerts, a)
 	return nil
+}
+
+func (m *memRepo) failed() bool {
+	if m.failWrites == 0 {
+		return false
+	}
+	m.failWrites--
+	return true
 }
 
 func (m *memRepo) Events(context.Context, id.ID, id.ID, id.ID, int) ([]alert.Event, error) {

@@ -217,11 +217,7 @@ func (s *Service) Redraw(ctx context.Context, owner, layout id.ID, shapes map[id
 			case shape == nil:
 				err = s.Delete(ctx, owner, a.ID)
 			default:
-				c := a.Condition
-				if err = c.Draw(*shape); err == nil && !sameCondition(c, a.Condition) {
-					a.Condition = c
-					_, err = s.store(ctx, owner, a, a.Version, true)
-				}
+				err = s.redraw(ctx, owner, a, *shape)
 			}
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return fmt.Errorf("redraw alert %s: %w", a.ID, err)
@@ -234,7 +230,85 @@ func (s *Service) Redraw(ctx context.Context, owner, layout id.ID, shapes map[id
 	}
 }
 
-const redrawPage = 200
+const (
+	redrawPage = 200
+	// redrawTries is how many times an alert is redrawn over the user's own
+	// edits of it before Redraw gives up and leaves it to Reconcile.
+	redrawTries = 3
+)
+
+// redraw stores a compared with shape, if that changes it, again on the
+// version stored if the user edited it in between.
+func (s *Service) redraw(ctx context.Context, owner id.ID, a Alert, shape Shape) error {
+	for try := 1; ; try++ {
+		c := a.Condition
+		if err := c.Draw(shape); err != nil || sameCondition(c, a.Condition) {
+			return err
+		}
+		a.Condition = c
+		_, err := s.store(ctx, owner, a, a.Version, true)
+		if !errors.Is(err, ErrVersionMismatch) || try == redrawTries {
+			return err
+		}
+		if a, err = s.Alert(ctx, owner, a.ID); err != nil {
+			return err
+		}
+	}
+}
+
+// Drawings looks up the drawings alerts are on.
+type Drawings interface {
+	// Shape returns the shape of an owner's drawing of an instrument on a
+	// layout, or ErrNotFound when it or its layout is gone.
+	Shape(ctx context.Context, owner, layout, drawing id.ID, instrument string) (Shape, error)
+}
+
+// Reconcile brings alerts on drawings in line with the drawings, as Redraw
+// would have: those on a drawing since moved compare with its shape, and
+// those on one since deleted are deleted. It covers every alert of owner, or
+// with owner zero every enabled alert of every owner, and running it again
+// changes nothing.
+func (s *Service) Reconcile(ctx context.Context, d Drawings, owner id.ID) error {
+	var owned []Owned
+	if owner == (id.ID{}) {
+		as, err := s.repo.Enabled(ctx)
+		if err != nil {
+			return fmt.Errorf("reconcile alerts: %w", err)
+		}
+		owned = as
+	} else {
+		for before := (id.ID{}); ; {
+			as, err := s.repo.Alerts(ctx, owner, before, redrawPage)
+			if err != nil {
+				return fmt.Errorf("reconcile alerts: %w", err)
+			}
+			for _, a := range as {
+				owned = append(owned, Owned{Owner: owner, Alert: a})
+			}
+			if len(as) < redrawPage {
+				break
+			}
+			before = as[len(as)-1].ID
+		}
+	}
+	for _, o := range owned {
+		ref := o.Condition.Drawing
+		if ref == nil {
+			continue
+		}
+		shape, err := d.Shape(ctx, o.Owner, ref.Layout, ref.ID, o.Instrument)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			err = s.Delete(ctx, o.Owner, o.ID)
+		case err == nil:
+			err = s.redraw(ctx, o.Owner, o.Alert, shape)
+		}
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("reconcile alert %s: %w", o.ID, err)
+		}
+	}
+	return nil
+}
 
 // Events returns a page of one of an owner's alert's firings, newest first.
 func (s *Service) Events(ctx context.Context, owner, alert, before id.ID, limit int) ([]Event, error) {

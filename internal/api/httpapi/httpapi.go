@@ -36,10 +36,12 @@ type Services struct {
 	Sources     *marketdata.SourceService
 	Workspace   *workspace.Service
 	Alerts      *alert.Service
-	Channels    *notify.ChannelService
-	Identity    *identity.Service
-	Audit       *audit.Service
-	Imports     *marketdata.ImportQueue
+	// Reconciler puts right alerts a failed Redraw left on old drawings.
+	Reconciler *alert.Reconciler
+	Channels   *notify.ChannelService
+	Identity   *identity.Service
+	Audit      *audit.Service
+	Imports    *marketdata.ImportQueue
 	// MaxImportBytes caps an uploaded candle file; -1 takes any size.
 	MaxImportBytes int64
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
