@@ -12,9 +12,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/parquet-go/parquet-go"
 
+	"github.com/amanuelmr/wickframe/internal/api/httpapi/export"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/marketdata/csvimport"
-	"github.com/amanuelmr/wickframe/internal/marketdata/export"
 )
 
 // bars returns awkward bars: prices that print long, tiny and huge ones, and
