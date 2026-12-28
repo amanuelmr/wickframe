@@ -57,6 +57,7 @@ func startServer(t *testing.T, set map[string]any) server {
 
 // runServer runs Wickframe in server mode, with a new secret key unless set
 // has one, until the test ends or stop is called, and returns its URL and logs.
+// A value of set "$BASE" is the URL, and "$LOCALHOST" the URL at localhost.
 func runServer(t *testing.T, set map[string]any) (base string, logs *syncBuffer, stop func()) {
 	t.Helper()
 	key := make([]byte, 32)
@@ -66,6 +67,14 @@ func runServer(t *testing.T, set map[string]any) (base string, logs *syncBuffer,
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for k, v := range all {
+		switch v {
+		case "$BASE":
+			all[k] = "http://" + ln.Addr().String()
+		case "$LOCALHOST":
+			all[k] = "http://" + strings.Replace(ln.Addr().String(), "127.0.0.1", "localhost", 1)
+		}
 	}
 	logs = new(syncBuffer)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -88,8 +97,13 @@ type client struct {
 	t      *testing.T
 	base   string
 	cookie *http.Cookie
-	bearer string // an API token to send
+	bearer string      // an API token to send
+	header http.Header // of the last response
 }
+
+// noRedirects answers a redirect, as the browser would follow it, rather than
+// following it.
+var noRedirects = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (s server) client(t *testing.T) *client { return &client{t: t, base: s.base} }
 
@@ -125,11 +139,12 @@ func (c *client) do(method, path string, body any, header ...string) (int, strin
 	if c.bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+c.bearer)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := noRedirects.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
 	defer func() { _ = res.Body.Close() }()
+	c.header = res.Header
 	for _, k := range res.Cookies() {
 		if k.Name == SessionCookie {
 			c.cookie = k

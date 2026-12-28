@@ -292,13 +292,10 @@ func registerPasskeys(api huma.API, s Services, h authHelpers) {
 		Summary:     "Start signing in with a passkey",
 		Description: "Returns the options to sign in with any passkey of this server with, which must verify the user.",
 		Tags:        []string{"Session"},
-		Errors:      []int{http.StatusNotFound, http.StatusTooManyRequests},
+		Errors:      []int{http.StatusNotFound},
 		Metadata:    allow(public),
 	}, func(ctx context.Context, _ *struct{}) (*webauthnOptions, error) {
 		if err := enabled(); err != nil {
-			return nil, err
-		}
-		if err := h.limited(ctx); err != nil {
 			return nil, err
 		}
 		opts, data, err := s.Passkeys.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
