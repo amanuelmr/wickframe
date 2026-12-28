@@ -16,6 +16,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/coinbase"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/kraken"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/okx"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
@@ -42,6 +43,7 @@ func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []market
 		plain(func() marketdata.Connector { return binance.New(binance.Options{Clock: clk, Limiters: limiters}) }),
 		plain(func() marketdata.Connector { return kraken.New(kraken.Options{Clock: clk, Limiters: limiters}) }),
 		plain(func() marketdata.Connector { return coinbase.New(coinbase.Options{Clock: clk, Limiters: limiters}) }),
+		plain(func() marketdata.Connector { return okx.New(okx.Options{Clock: clk, Limiters: limiters}) }),
 		{
 			Info: alpaca.New(alpaca.Options{}).Info(), Settings: alpaca.Settings,
 			New: func(settings, secrets map[string]string) (marketdata.Connector, error) {
