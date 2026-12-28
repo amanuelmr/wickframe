@@ -27,6 +27,7 @@ import {
 } from 'lightweight-charts';
 import { decimalsFromTick, formatPrice } from '../../lib/format';
 import {
+  indexAtOrBefore,
   indexOfTime,
   logicalToTime,
   prependOlder,
@@ -185,6 +186,10 @@ export interface CandleChart {
    * how they are shown does.
    */
   onReadout(f: (readout: Readout | undefined) => void): void;
+  /** Calls f with the open time under the crosshair as the user moves it, undefined off the chart. */
+  onCrosshair(f: (t: number | undefined) => void): void;
+  /** Puts the crosshair on the close of the bar open at t, or takes it off with undefined. */
+  setCrosshair(t: number | undefined): void;
   destroy(): void;
 }
 
@@ -397,6 +402,7 @@ function addSplit<T extends SeriesType>(
     createPriceLine: newest.createPriceLine.bind(newest),
     priceToCoordinate: (p: number) => newest.priceToCoordinate(p),
     coordinateToPrice: (y: number) => newest.coordinateToPrice(y),
+    setCrosshair: (p: number, t: Time) => chart.setCrosshairPosition(p, t, newest),
   };
 }
 
@@ -684,9 +690,11 @@ export function createCandleChart(
   // A resize moves the panes below the first.
   const resized = new ResizeObserver(changed);
   resized.observe(el);
+  let onCrosshair: (t: number | undefined) => void = () => {};
   chart.subscribeCrosshairMove((param) => {
     hovered = param.time === undefined ? undefined : (param.time as number) * 1000;
     changed();
+    onCrosshair(hovered);
   });
   const overlays = new Set<OverlayPrimitive>();
   // The candles keep most of the height.
@@ -893,6 +901,14 @@ export function createCandleChart(
     onReadout: (f) => {
       onReadout = f;
       changed();
+    },
+    onCrosshair: (f) => {
+      onCrosshair = f;
+    },
+    setCrosshair: (t) => {
+      const bar = t === undefined ? undefined : bars[indexAtOrBefore(bars, t)];
+      if (bar) series.setCrosshair(bar.c, time(bar.t));
+      else chart.clearCrosshairPosition();
     },
     destroy: () => {
       resized.disconnect();

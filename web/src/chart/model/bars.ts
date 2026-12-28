@@ -82,6 +82,12 @@ export function indexOfTime(items: readonly Timed[], t: number): number {
   return items[i]?.t === t ? i : -1;
 }
 
+/** The index of the last item opening at or before t, or -1. */
+export function indexAtOrBefore(items: readonly Timed[], t: number): number {
+  const i = indexAtOrAfter(items, t);
+  return items[i]?.t === t ? i : i - 1;
+}
+
 function indexAtOrAfter(items: readonly Timed[], t: number): number {
   let lo = 0;
   let hi = items.length;

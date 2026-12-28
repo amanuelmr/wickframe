@@ -35,6 +35,7 @@ import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
 import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
 import { attachDrawings, type DrawingState } from './drawings';
+import type { GridSync } from './grid-sync';
 import { type ReadoutIndicator, readoutView } from './readout';
 import { attributionText } from './SourceAttribution';
 import { type OlderPage, ScrollBack, type ScrollBackState } from './scroll-back';
@@ -95,6 +96,9 @@ function syncTabs(store: DrawingStore, key: string) {
   });
 }
 
+// The charts showing each store's drawings: more than one in a grid.
+const sharing = new WeakMap<DrawingStore, Set<DrawingLayer>>();
+
 /** Scales each pane as listed: the price pane's mode, then each indicator's by key. */
 function applyScales(chart: CandleChart, listed: string) {
   const [price, byKey] = JSON.parse(listed) as [ScaleMode, [string, ScaleMode][]];
@@ -140,6 +144,9 @@ export function LiveChart({
   range,
   onView,
   onLoaded,
+  sync,
+  height = 'h-[70vh]',
+  tools = true,
 }: {
   layout: string;
   instrument: string;
@@ -154,6 +161,12 @@ export function LiveChart({
   onView?: (range: TimeRange | undefined) => void;
   /** Called once the first bars are shown. */
   onLoaded?: () => void;
+  /** The grid's sync, and this chart's pane in it. */
+  sync?: { grid: GridSync; pane: number } | undefined;
+  /** The chart's height, as a class. */
+  height?: string;
+  /** Whether the drawing tools and PNG export are shown. */
+  tools?: boolean;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const readout = useRef<HTMLDivElement>(null);
@@ -187,8 +200,8 @@ export function LiveChart({
     staleAfter: number;
     source?: string | undefined;
   }>({ type, volume, scales: '', staleAfter: staleAfter(tf, freshness) });
-  const view = useRef({ range, onView, onLoaded });
-  view.current = { range, onView, onLoaded };
+  const view = useRef({ range, onView, onLoaded, sync });
+  view.current = { range, onView, onLoaded, sync };
   Object.assign(shown.current, {
     tickSize,
     sessionZone,
@@ -248,15 +261,25 @@ export function LiveChart({
     shown.current.chart = chart;
     applyScales(chart, shown.current.scales);
     const store = drawingStore(layout, instrument);
+    const peers = sharing.get(store) ?? new Set<DrawingLayer>();
+    sharing.set(store, peers);
     const drawings = attachDrawings(el.current, chart, {
-      onChange: (c) => store.apply(c),
+      onChange: (c) => {
+        store.apply(c);
+        // Another chart of the grid may show the same drawings.
+        for (const p of peers) if (p !== drawings.layer) p.load(store.drawings);
+      },
       onState: setDrawing,
       steps: () => ({ barMs: barLength(tf), tick: shown.current.tickSize ?? 0.01 }),
       formatPrice: (p) =>
         formatPrice(p, shown.current.tickSize ? decimalsFromTick(shown.current.tickSize) : 2),
     });
     layer.current = drawings.layer;
+    peers.add(drawings.layer);
     drawings.layer.load(store.drawings);
+    const joined = view.current.sync;
+    const leave = joined?.grid.join(joined.pane, chart);
+    chart.onCrosshair((t) => joined?.grid.crosshairAt(joined.pane, t));
     if (barLength(tf) < barLength('1D'))
       attachSessionBreaks(chart, () => shown.current.sessionZone);
     const unsubscribe = store.subscribe((ds, state, field) => {
@@ -332,6 +355,7 @@ export function LiveChart({
     let settle: ReturnType<typeof setTimeout> | undefined;
     chart.onViewChange(() => {
       scroll.check();
+      if (joined) joined.grid.viewed(joined.pane);
       if (reported === undefined) return;
       clearTimeout(settle);
       settle = setTimeout(() => {
@@ -419,6 +443,8 @@ export function LiveChart({
       },
     });
     return () => {
+      leave?.();
+      peers.delete(drawings.layer);
       unsubscribe();
       clearTimeout(settle);
       void store.flush();
@@ -470,17 +496,22 @@ export function LiveChart({
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <DrawingToolbar layer={layer.current} state={drawing} />
-        <button
-          type="button"
-          onClick={() => exportPNG().catch(() => setSaved('The PNG could not be made'))}
-          className="rounded-md border border-border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-        >
-          Export PNG
-        </button>
-      </div>
-      <div className="relative h-[70vh] w-full">
+      {tools && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DrawingToolbar layer={layer.current} state={drawing} />
+          <button
+            type="button"
+            onClick={() => exportPNG().catch(() => setSaved('The PNG could not be made'))}
+            className="rounded-md border border-border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          >
+            Export PNG
+          </button>
+        </div>
+      )}
+      <div
+        className={`relative w-full ${height}`}
+        onPointerEnter={() => sync?.grid.lead(sync.pane)}
+      >
         <div
           ref={el}
           // Takes focus on a click, so Delete, Escape and the arrow keys reach the drawings.
