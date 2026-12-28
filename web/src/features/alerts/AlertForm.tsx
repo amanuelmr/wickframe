@@ -15,9 +15,26 @@ import {
 } from '../../api/generated/wickframe';
 import { field, problemText } from '../auth/problem';
 import type { ChartIndicator } from '../indicators/spec';
-import { kindLabels, operandLabel, opLabels, policyLabels } from './labels';
+import { drawnOpLabel, kindLabels, operandLabel, opLabels, policyLabels } from './labels';
 
 const channel = (op: AlertConditionOp) => op === 'enters_channel' || op === 'exits_channel';
+
+/** A drawing an alert can follow (FR-ALERT-03), with the conditions it takes. */
+export const drawingAlerts: Partial<Record<string, { name: string; ops: AlertConditionOp[] }>> = {
+  horizontal_line: {
+    name: 'the horizontal line',
+    ops: ['crosses_above', 'crosses_below', 'crosses', 'greater_than', 'less_than'],
+  },
+  trend_line: {
+    name: 'the trend line',
+    ops: ['crosses_above', 'crosses_below', 'crosses', 'greater_than', 'less_than'],
+  },
+  ray: {
+    name: 'the ray',
+    ops: ['crosses_above', 'crosses_below', 'crosses', 'greater_than', 'less_than'],
+  },
+  rectangle: { name: 'the rectangle', ops: ['enters_channel', 'exits_channel'] },
+};
 const moves = (op: AlertConditionOp) => op === 'moves_up_pct' || op === 'moves_down_pct';
 
 /**
@@ -29,12 +46,16 @@ export function AlertForm({
   tf,
   indicators,
   onDone,
+  drawing,
 }: {
   symbol: string;
   tf: AlertSettingsTf;
   indicators: ChartIndicator[];
   onDone: () => void;
+  /** The drawing the alert follows, and a func that saves it first. */
+  drawing?: { layout: string; id: string; tool: string; save: () => Promise<void> } | undefined;
 }) {
+  const drawn = drawing && drawingAlerts[drawing.tool];
   const qc = useQueryClient();
   const catalogue = useListIndicators().data?.indicators ?? [];
   const channels = useListChannels().data?.items ?? [];
@@ -52,9 +73,9 @@ export function AlertForm({
         })),
     ),
   ];
-  const [name, setName] = useState(`${symbol} ${tf}`);
+  const [name, setName] = useState(`${symbol} ${tf}${drawn ? ` ${drawn.name}` : ''}`);
   const [subject, setSubject] = useState(0);
-  const [op, setOp] = useState<AlertConditionOp>('crosses_above');
+  const [op, setOp] = useState<AlertConditionOp>(drawn?.ops[0] ?? 'crosses_above');
   const [against, setAgainst] = useState(-1); // -1 is a value
   const [value, setValue] = useState('');
   const [upper, setUpper] = useState('');
@@ -75,11 +96,13 @@ export function AlertForm({
       instrument: symbol,
       tf,
       policy,
-      condition: moves(op)
-        ? { op, a, percent: Number(percent), bars: Number(bars) }
-        : channel(op)
-          ? { op, a, b: num(value), upper: num(upper) }
-          : { op, a, b: against < 0 ? num(value) : (operands[against] ?? num(value)) },
+      condition: drawing
+        ? { op, a, drawing: { layout: drawing.layout, id: drawing.id } }
+        : moves(op)
+          ? { op, a, percent: Number(percent), bars: Number(bars) }
+          : channel(op)
+            ? { op, a, b: num(value), upper: num(upper) }
+            : { op, a, b: against < 0 ? num(value) : (operands[against] ?? num(value)) },
       ...(policy === 'every_time' && { rearmSeconds: Number(rearm) }),
       ...(expires && { expiresAt: new Date(`${expires}T00:00:00Z`).toISOString() }),
       ...(notify.length > 0 && { channels: notify }),
@@ -87,6 +110,7 @@ export function AlertForm({
     };
     setNotice('');
     try {
+      await drawing?.save();
       await createAlert(body);
       await qc.invalidateQueries({ queryKey: getListAlertsQueryKey() });
       onDone();
@@ -134,14 +158,20 @@ export function AlertForm({
           value={op}
           onChange={(e) => setOp(e.target.value as AlertConditionOp)}
         >
-          {Object.entries(opLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {moves(k as AlertConditionOp) ? `Price ${v}` : v}
-            </option>
-          ))}
+          {Object.entries(opLabels)
+            .filter(([k]) => !drawn || drawn.ops.includes(k as AlertConditionOp))
+            .map(([k, v]) => (
+              <option key={k} value={k}>
+                {moves(k as AlertConditionOp)
+                  ? `Price ${v}`
+                  : drawn
+                    ? `${drawnOpLabel(k as AlertConditionOp)} ${drawn.name}`
+                    : v}
+              </option>
+            ))}
         </select>
       </label>
-      {moves(op) ? (
+      {drawn ? null : moves(op) ? (
         <>
           <label className={label}>
             Percent
