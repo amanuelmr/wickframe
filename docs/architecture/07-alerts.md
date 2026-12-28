@@ -43,6 +43,12 @@ flowchart LR
 * **Inputs per evaluation:** the candle event plus the indicator outputs required
   by the alerts on that series. These come from the shared indicator cache in the
   same process, so values are identical to what charts show (ADR-0010).
+* **Raw prices:** alerts evaluate raw bars, never bars adjusted for splits or
+  dividends (04-market-data §9). A threshold is a price that traded, an alert's
+  state is not rewritten when an action takes effect, and bars since the last
+  ex-date are the same raw or adjusted. The cost is that an indicator whose
+  lookback spans a split sees the jump; the alert form says so on an adjusted
+  chart.
 * **Conditions:** structured conditions (operands: the price, an indicator
   output, a value) are validated at save time, with field details in the 422, and
   evaluated by a pure state machine: `(state, update, values) → (state', fire)`.

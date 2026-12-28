@@ -328,6 +328,36 @@ bars are read**, so changing the setting needs no re-download. Sources default
 differently (for example Alpaca returns raw, Polygon/Massive returns adjusted), so
 connectors must request **raw** data and the corporate actions explicitly.
 
+* **Storage.** One row per instrument, ex-date and kind: a split's ratio (shares
+  after one share before, so 4 for 4-for-1 and 0.1 for 1-for-10) or a cash
+  dividend per share. Actions of the same date and kind are merged, splits
+  multiplied and dividends added. A fetch or an import replaces an instrument's
+  whole set.
+* **Sources.** A connector that provides actions implements `ActionSource`; the
+  Alpaca connector reads the splits and cash dividends of its corporate actions
+  API. They are fetched when an adjusted series is read, at most every 12 hours
+  per instrument and 10 minutes after a failure, which is logged while the stored
+  actions are used. For any instrument, an admin can import them as a CSV with the
+  columns `ex_date,kind,value`; a source that provides actions replaces an import
+  when it is next asked.
+* **Adjustment.** A bar opening before an ex-date is adjusted for it: for intraday
+  timeframes the ex-date starts at midnight in the instrument's time zone, and for
+  daily and longer bars, labelled with their trading date, on that date. A split
+  divides prices and multiplies volume by its ratio. With `split_div`, a dividend
+  also multiplies prices by `1 − dividend / close`, the close of the series' last
+  stored bar before the ex-date, kept once found so every page uses the same factor.
+  Only actions whose ex-date has come count.
+* **No mixing.** Each adjusted read carries a token naming the actions applied, and
+  the ex-date of the next action. Pages with different tokens are never shown
+  together: the chart loads anew instead, and also when a live bar reaches that
+  ex-date. Indicator series are cached per adjustment, so a raw and an adjusted
+  series never share an entry, and an adjusted one loads again when its actions
+  change or a bar reaches the next ex-date. Live candles are sent raw: bars since the
+  last ex-date read the same either way.
+* **Alerts** evaluate raw bars (07-alerts §2).
+* **Export** (FR-DATA-15) writes the stored raw bars, as the Wickframe CSV or
+  Parquet, streamed a page at a time.
+
 ## 10. Metrics (subset)
 
 | Metric | Type | Labels |

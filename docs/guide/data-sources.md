@@ -67,6 +67,10 @@ cover your account and the data you get with its key. Wickframe calls Alpaca's
 API with your key and keeps the bars in your own database; it does not pass them
 on to anyone.
 
+Wickframe also reads the splits and cash dividends of Alpaca's corporate actions,
+twice a day for a stock charted with adjusted prices
+([charts](charts.md#adjusted-prices)). Bars are always fetched raw.
+
 Weekends, nights and NYSE holidays are not gaps, and alerts on stocks do not
 wait over them. Extended hours apply to the whole source, so charts and alerts
 always use the same bars.

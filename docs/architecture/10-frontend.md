@@ -252,6 +252,13 @@ flowchart LR
   percentage from each series' own first bar shown, so a pane in percent keeps each
   of its series whole instead of split into its newest bars and the rest (§7), or the
   two parts would be drawn from two bases.
+* **Adjusted prices** (FR-DATA-12): each pane keeps an `adjust` in the layout, and
+  the chart asks for its candles, indicator series and live indicators with it. It
+  loads anew, with a new chart, when a page's `adjusted` token differs from the
+  bars shown or a live bar reaches `adjustedUntil`, so bars adjusted for different
+  corporate actions are never drawn together.
+* **Data export** (FR-DATA-15) links to `GET /candles:export` for the visible range
+  or every stored bar, as CSV or Parquet; the browser downloads the stream.
 * **PNG export** (FR-CHART-12) is made in the browser: the library's screenshot of
   the panes and axes with the drawings, at the device pixel ratio, with the
   instrument, timeframe and time and the legend above it, and the source attribution

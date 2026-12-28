@@ -39,6 +39,10 @@ the threshold; Ctrl+Z (Cmd+Z on a Mac) puts it back.
 | Once per bar, on its close | Only on closed bars, when the condition is true at the close. Matches the chart once the bar is final. |
 | Every time it becomes true | Each time the condition turns true, after it has been false and at least the re-arm time (10 s or more) has passed. |
 
+Alerts evaluate raw prices, as the source sent them, even when the chart shows
+prices [adjusted for splits or dividends](charts.md#adjusted-prices). An alert on an
+indicator whose lookback spans a split sees the split's jump.
+
 An alert with an expiry stops at that date. **Alerts** in the header lists your
 alerts: pause and resume them, delete them, and open each one's history.
 Resuming, or changing what an alert evaluates, starts its evaluation over.
