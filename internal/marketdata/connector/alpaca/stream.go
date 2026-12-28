@@ -138,11 +138,12 @@ func (c *Connector) expect(ctx context.Context, conn *websocket.Conn, want strin
 			return nil
 		}
 	}
-	return fmt.Errorf("got %.200q, want %s", data, want)
+	return fmt.Errorf("got %.200q, want %s", c.redact(data), want)
 }
 
 // refusal explains an error message of the stream.
 func (c *Connector) refusal(m message) error {
+	m.Msg = string(c.redact([]byte(m.Msg)))
 	switch m.Code {
 	case 401, 402:
 		return fmt.Errorf("%w: Alpaca refused the API key (%d %s)", marketdata.ErrRefused, m.Code, m.Msg)
