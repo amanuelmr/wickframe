@@ -18,12 +18,16 @@ import (
 const (
 	USEquities         = "us_equities"          // NYSE and Nasdaq regular hours
 	USEquitiesExtended = "us_equities_extended" // with pre- and post-market hours
+	// FX trades from Sunday 17:00 to Friday 17:00 New York; trading date D runs
+	// from 17:00 on D−1, the convention OANDA's daily candles follow.
+	FX = "fx"
 )
 
 // Calendar is a market's trading days and hours.
 type Calendar struct {
 	Zone     *time.Location
 	Extended bool // whether pre- and post-market hours are in session
+	fx       bool
 	days     func(year int) map[date]dayKind
 }
 
@@ -35,6 +39,8 @@ func Lookup(name string) (*Calendar, bool) {
 		return &usRegular, true
 	case USEquitiesExtended:
 		return &usExtended, true
+	case FX:
+		return &fx, true
 	}
 	return nil, false
 }
@@ -53,6 +59,9 @@ func (c *Calendar) Day(y int, m time.Month, d int) (Hours, bool) {
 		return Hours{}, false
 	}
 	at := func(hour, minute int) time.Time { return time.Date(y, m, d, hour, minute, 0, 0, c.Zone) }
+	if c.fx {
+		return Hours{time.Date(y, m, d-1, 17, 0, 0, 0, c.Zone), at(17, 0)}, true
+	}
 	h := Hours{c.Anchor(at(12, 0)), at(16, 0)}
 	if kind == earlyClose {
 		h.Close = at(13, 0)
@@ -63,19 +72,20 @@ func (c *Calendar) Day(y int, m time.Month, d int) (Hours, bool) {
 	return h, true
 }
 
-// Anchor returns the regular open, 9:30 local time, of t's local date, whether
-// or not the market trades that day: intraday bars of an hour or longer are
-// counted from it.
+// Anchor returns the regular open, 9:30 local time (17:00 for FX), of t's
+// local date, whether or not the market trades that day: intraday bars of an
+// hour or longer are counted from it.
 func (c *Calendar) Anchor(t time.Time) time.Time {
 	l := t.In(c.Zone)
+	if c.fx {
+		return time.Date(l.Year(), l.Month(), l.Day(), 17, 0, 0, 0, c.Zone)
+	}
 	return time.Date(l.Year(), l.Month(), l.Day(), 9, 30, 0, 0, c.Zone)
 }
 
 // Open reports whether the market is in session at t.
 func (c *Calendar) Open(t time.Time) bool {
-	l := t.In(c.Zone)
-	h, ok := c.Day(l.Date())
-	return ok && !t.Before(h.Open) && t.Before(h.Close)
+	return !t.Before(c.NextSession(t).Open)
 }
 
 // TradingDay reports whether the date of a daily bar's label t, its 00:00

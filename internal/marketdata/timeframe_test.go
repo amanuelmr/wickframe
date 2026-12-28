@@ -62,6 +62,12 @@ func TestNextBarTInASessionMarketSkipsWhenItIsClosed(t *testing.T) {
 		{"2027-03-12T20:30:00Z", TF2h, session.USEquities, "2027-03-15T13:30:00Z"},         // over the change to daylight time
 		{"2026-12-24T00:00:00Z", TF1D, session.USEquities, "2026-12-28T00:00:00Z"},         // trading dates
 		{"2027-03-22T00:00:00Z", TF1W, session.USEquities, "2027-03-29T00:00:00Z"},         // a week with Good Friday still trades
+		{"2027-01-01T21:59:00Z", TF1m, session.FX, "2027-01-03T22:00:00Z"},                 // Friday 17:00 New York, then Sunday 17:00
+		{"2027-07-09T20:59:00Z", TF1m, session.FX, "2027-07-11T21:00:00Z"},                 // the same in summer time
+		{"2027-01-01T21:00:00Z", TF1h, session.FX, "2027-01-03T22:00:00Z"},
+		{"2026-12-29T02:00:00Z", TF4h, session.FX, "2026-12-29T06:00:00Z"}, // 4-hour bars count from 17:00
+		{"2027-01-01T18:00:00Z", TF4h, session.FX, "2027-01-03T22:00:00Z"},
+		{"2027-01-01T00:00:00Z", TF1D, session.FX, "2027-01-04T00:00:00Z"}, // trading dates, Monday's opening on Sunday
 		{"2026-12-23T20:59:00Z", TF1m, "24x7", "2026-12-23T21:00:00Z"},
 	} {
 		if got := NextBarT(at(tc.t), tc.tf, tc.session); got != at(tc.want) {
