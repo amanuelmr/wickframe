@@ -6,6 +6,7 @@
 package oanda
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/v2"
@@ -355,7 +356,7 @@ func (c *Connector) get(ctx context.Context, path string, q url.Values, out any)
 			}
 			continue
 		case res.StatusCode >= 400:
-			return statusError(res.StatusCode, body)
+			return c.statusError(res.StatusCode, body)
 		}
 		if err := json.Unmarshal(body, out); err != nil {
 			return fmt.Errorf("decode response: %w", err)
@@ -381,8 +382,12 @@ func (c *Connector) send(ctx context.Context, client *http.Client, u string, q u
 	return res, nil
 }
 
-// statusError is the error of a 4xx or 5xx answer with OANDA's errorMessage.
-func statusError(status int, body []byte) error {
+// statusError is the error of a 4xx or 5xx answer with OANDA's errorMessage,
+// the token replaced, as the core logs and shows errors.
+func (c *Connector) statusError(status int, body []byte) error {
+	if c.token != "" {
+		body = bytes.ReplaceAll(body, []byte(c.token), []byte("[redacted]"))
+	}
 	var e struct {
 		ErrorMessage string `json:"errorMessage"`
 	}

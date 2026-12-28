@@ -82,7 +82,7 @@ func (c *Connector) run(ctx context.Context, account string, bars map[string]*mi
 	defer res.Body.Close() //nolint:errcheck // read to the end or cancelled
 	if res.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-		return nil, statusError(res.StatusCode, body)
+		return nil, c.statusError(res.StatusCode, body)
 	}
 
 	lines := make(chan []byte)

@@ -17,6 +17,7 @@
 package alpaca
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -172,6 +173,17 @@ func FromSettings(settings, secrets map[string]string) (Options, error) {
 		return o, fmt.Errorf("extendedHours %q is not on or off", settings["extendedHours"])
 	}
 	return o, nil
+}
+
+// redact replaces the key and secret in a source's answer, which errors quote
+// and the core logs and shows.
+func (c *Connector) redact(b []byte) []byte {
+	for _, s := range []string{c.key, c.secret} {
+		if s != "" {
+			b = bytes.ReplaceAll(b, []byte(s), []byte("[redacted]"))
+		}
+	}
+	return b
 }
 
 func host(rawURL string) string {
@@ -395,6 +407,9 @@ func (c *Connector) get(ctx context.Context, calls *marketdata.Limiter, rawURL s
 		_ = res.Body.Close()
 		if err != nil {
 			return nil, fmt.Errorf("read response: %w", err)
+		}
+		if res.StatusCode != http.StatusOK {
+			body = c.redact(body)
 		}
 		switch {
 		case res.StatusCode == http.StatusOK:

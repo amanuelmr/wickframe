@@ -3,10 +3,12 @@
 package oanda_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/oanda"
 	"github.com/amanuelmr/wickframe/internal/marketdata/session"
@@ -476,5 +479,54 @@ func TestLive(t *testing.T) {
 	err = c.Stream(ctx, []marketdata.StreamSub{eur1m}, nil, sinkFunc(func(marketdata.CandleUpdate) {}))
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Stream = %v, want it alive until the deadline", err)
+	}
+}
+
+func TestTheTokenStaysOutOfErrorsLogsAndStatus(t *testing.T) {
+	const token = "tok-0123456789abcdef"
+	echo := `{"errorMessage":"rejected Authorization: Bearer ` + token + `"}`
+	src := &source{}
+	c := oanda.New(oanda.Options{
+		Token: token, Account: "1", HTTPClient: &http.Client{Transport: src},
+		RESTURL: "https://rest.test", StreamURL: "https://stream.test",
+	})
+	req := marketdata.HistoryRequest{Symbol: "EUR_USD", TF: marketdata.TF1m, From: t0, To: t0 + minute}
+	errs := make([]error, 0, 4)
+	for _, status := range []int{http.StatusUnauthorized, http.StatusBadGateway} {
+		src.queue(status, echo)
+		_, err := c.History(t.Context(), req)
+		errs = append(errs, err)
+	}
+	src.queue(http.StatusUnauthorized, echo)
+	_, err := c.Instruments(t.Context())
+	errs = append(errs, err)
+
+	// The stream fails under the core, which logs the error and keeps it for
+	// the source's status.
+	src.queue(http.StatusUnauthorized, echo)
+	var logs bytes.Buffer
+	s := marketdata.NewStreams(c, sinkFunc(func(marketdata.CandleUpdate) {}), bus.New[marketdata.StreamState](), clock.System{},
+		slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	s.Acquire(marketdata.Instrument{Symbol: "EUR_USD", Session: session.FX, Status: marketdata.StatusActive}, marketdata.TF1m)
+	var status error
+	for deadline := time.Now().Add(10 * time.Second); status == nil && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		_, status = s.Failing()
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	errs = append(errs, status)
+	for _, err := range errs {
+		if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "[redacted]") {
+			t.Errorf("error %v, want OANDA's message with the token redacted", err)
+		}
+	}
+	if out := logs.String(); !strings.Contains(out, "[redacted]") || strings.Contains(out, token) {
+		t.Errorf("logs %s, want the stream's failure without the token", out)
 	}
 }

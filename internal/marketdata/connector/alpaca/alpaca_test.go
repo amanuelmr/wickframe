@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/amanuelmr/wickframe/internal/bus"
 
 	"github.com/coder/websocket"
 	"github.com/google/go-cmp/cmp"
@@ -614,4 +617,47 @@ func TestLive(t *testing.T) {
 		t.Errorf("no bar streamed in %v of the session", wait)
 	}
 	t.Logf("streamed %d updates in %v, session open %v", len(updates), wait, open)
+}
+
+func TestTheKeyAndSecretStayOutOfErrorsLogsAndStatus(t *testing.T) {
+	key, secret := "PKTESTKEY0000000", "test-secret-0000"
+	echo := `{"message":"rejected ` + key + ` ` + secret + `"}`
+	src := &source{}
+	sv := &streamServer{authReply: `[{"T":"error","code":402,"msg":"auth failed for ` + key + ` ` + secret + `"}]`}
+	c := newConnector(src, clock.NewFake(time.UnixMilli(0)), alpaca.Options{StreamURL: sv.start(t)})
+	errs := make([]error, 0, 4)
+	for _, status := range []int{http.StatusForbidden, http.StatusBadRequest, http.StatusBadGateway} {
+		src.queue(status, nil, echo)
+		_, err := c.History(t.Context(), marketdata.HistoryRequest{Symbol: "AAPL", TF: marketdata.TF1m, From: 0, To: minute})
+		errs = append(errs, err)
+	}
+
+	// The stream fails under the core, which logs the error and keeps it for
+	// the source's status.
+	var logs bytes.Buffer
+	s := marketdata.NewStreams(c, make(sink, 10), bus.New[marketdata.StreamState](), clock.System{},
+		slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	s.Acquire(marketdata.Instrument{Symbol: "AAPL", Session: session.USEquities, Status: marketdata.StatusActive}, marketdata.TF1D)
+	var status error
+	for deadline := time.Now().Add(10 * time.Second); status == nil && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		_, status = s.Failing()
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	errs = append(errs, status)
+
+	for _, err := range errs {
+		if err == nil || strings.Contains(err.Error(), key) || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[redacted]") {
+			t.Errorf("error %v, want Alpaca's message with the key and secret redacted", err)
+		}
+	}
+	if out := logs.String(); !strings.Contains(out, "[redacted]") || strings.Contains(out, key) || strings.Contains(out, secret) {
+		t.Errorf("logs %s, want the stream's failure without the key or secret", out)
+	}
 }
