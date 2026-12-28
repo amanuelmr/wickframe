@@ -3,10 +3,12 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -42,7 +44,28 @@ type pane struct {
 }
 
 type layoutDoc struct {
-	Panes []pane `json:"panes" minItems:"1" maxItems:"1" doc:"The layout's charts; one until grids exist."`
+	Panes []pane    `json:"panes" minItems:"1" maxItems:"4" doc:"The layout's charts, as many as its grid holds, left to right and top to bottom."`
+	Grid  string    `json:"grid,omitempty" enum:"1,2,3,4,2x2" doc:"How the charts are arranged: 1 to 4 side by side, or 2x2; 1 when absent."`
+	Sync  *gridSync `json:"sync,omitempty" doc:"What the grid's charts share; nothing when absent."`
+}
+
+type gridSync struct {
+	Crosshair bool `json:"crosshair,omitempty" doc:"The crosshair's time."`
+	Range     bool `json:"range,omitempty" doc:"The visible time range."`
+	Symbol    bool `json:"symbol,omitempty" doc:"The instrument."`
+	Interval  bool `json:"interval,omitempty" doc:"The timeframe."`
+}
+
+// check refuses a doc whose panes do not fill its grid (FR-CHART-09).
+func (d layoutDoc) check() error {
+	want := 4
+	if d.Grid != "2x2" {
+		want, _ = strconv.Atoi(cmp.Or(d.Grid, "1"))
+	}
+	if len(d.Panes) != want {
+		return invalidField("body.doc.panes", fmt.Sprintf("must be %d for the grid %s", want, cmp.Or(d.Grid, "1")), len(d.Panes))
+	}
+	return nil
 }
 
 type layout struct {
@@ -165,6 +188,9 @@ func registerLayouts(api huma.API, s Services) {
 			}
 			from = &f
 		}
+		if err := in.Body.Doc.check(); err != nil {
+			return nil, err
+		}
 		doc, err := json.Marshal(in.Body.Doc)
 		if err != nil {
 			return nil, err
@@ -222,6 +248,9 @@ func registerLayouts(api huma.API, s Services) {
 		}
 		p := workspace.LayoutPatch{Name: in.Body.Name, Default: in.Body.Default}
 		if in.Body.Doc != nil {
+			if err := in.Body.Doc.check(); err != nil {
+				return nil, err
+			}
 			if p.Doc, err = json.Marshal(in.Body.Doc); err != nil {
 				return nil, err
 			}

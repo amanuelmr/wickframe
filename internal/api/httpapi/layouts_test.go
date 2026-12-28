@@ -277,3 +277,22 @@ func TestLayoutsKeepEachPanesScale(t *testing.T) {
 		t.Fatalf("patch = %d %s, want both scales kept", rec.Code, rec.Body)
 	}
 }
+
+func TestLayoutsKeepAGridOfChartsAndWhatTheyShare_FRCHART09(t *testing.T) {
+	h := serve(t)
+	createLayout(t, h, swingID, "Grid", "")
+	patch := func(doc string) *httptest.ResponseRecorder {
+		header := map[string]string{"Content-Type": "application/merge-patch+json", "If-Match": `"1"`}
+		return request(t, h, http.MethodPatch, "/api/v1/layouts/"+swingID, `{"doc":`+doc+`}`, header)
+	}
+	p := `{"instrument":"binance:ETHUSDT","tf":"1h","type":"candles","volume":true,"indicators":[]}`
+	if code := patch(`{"grid":"2x2","panes":[` + p + `,` + p + `]}`).Code; code != http.StatusUnprocessableEntity {
+		t.Errorf("a 2x2 grid of two charts = %d, want 422", code)
+	}
+	rec := patch(`{"grid":"2x2","sync":{"crosshair":true,"interval":true},"panes":[` + strings.Repeat(p+`,`, 3) + p + `]}`)
+	b := decode[layoutBody](t, rec)
+	if rec.Code != http.StatusOK || !strings.Contains(string(b.Doc), `"grid":"2x2"`) ||
+		!strings.Contains(string(b.Doc), `"sync":{"crosshair":true,"interval":true}`) || strings.Count(string(b.Doc), `"instrument"`) != 4 {
+		t.Fatalf("patch = %d %s, want the 2x2 grid of four charts and its sync kept", rec.Code, rec.Body)
+	}
+}
