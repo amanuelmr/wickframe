@@ -480,6 +480,33 @@ func TestStreamChangesSubscriptionsOnTheOpenConnection(t *testing.T) {
 // TestLive asks Alpaca itself, when WICKFRAME_TEST_ALPACA_KEY and
 // WICKFRAME_TEST_ALPACA_SECRET hold a paper account's key. It sends five
 // requests and opens one connection.
+func TestCorporateActionsAreTheSplitsAndCashDividends_FRDATA12(t *testing.T) {
+	src := &source{}
+	src.queue(http.StatusOK, nil, `{"corporate_actions":{"cash_dividends":[]},"next_page_token":"p2"}`)
+	src.queue(http.StatusOK, nil, string(fixture(t, "corporate_actions.json")))
+	c := newConnector(src, clock.NewFake(at(t, "2026-12-23T21:30:00Z")), alpaca.Options{})
+	got, err := c.CorporateActions(t.Context(), "AAPL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []marketdata.CorporateAction{
+		{ExDate: "2020-08-31", Kind: marketdata.Split, Value: 4},
+		{ExDate: "2023-03-01", Kind: marketdata.Split, Value: 0.1},
+		{ExDate: "2020-08-07", Kind: marketdata.Dividend, Value: 0.205},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("actions (-want +got):\n%s", diff)
+	}
+	first, second := src.requests[0], src.requests[1]
+	if first.URL.Path != "/v1/corporate-actions" || first.Header.Get("APCA-API-KEY-ID") == "" {
+		t.Errorf("asked %s with %v, want /v1/corporate-actions with the key", first.URL.Path, first.Header)
+	}
+	wantQuery := "end=2027-12-23&limit=1000&sort=asc&start=1990-01-01&symbols=AAPL&types=forward_split%2Creverse_split%2Ccash_dividend"
+	if first.URL.RawQuery != wantQuery || second.URL.Query().Get("page_token") != "p2" {
+		t.Errorf("queries %s and %s, want %s, then the next page", first.URL.RawQuery, second.URL.RawQuery, wantQuery)
+	}
+}
+
 func TestLive(t *testing.T) {
 	key, secret := os.Getenv("WICKFRAME_TEST_ALPACA_KEY"), os.Getenv("WICKFRAME_TEST_ALPACA_SECRET")
 	if key == "" || secret == "" {
@@ -546,6 +573,23 @@ func TestLive(t *testing.T) {
 		}
 	}
 	t.Logf("%d minutes, %d days and %d hours from %s", len(minutes), len(days), len(hours), time.UnixMilli(from).UTC().Format(time.DateOnly))
+
+	// AAPL split 4-for-1 on 2020-08-31 and pays a dividend every quarter.
+	actions, err := c.CorporateActions(t.Context(), "AAPL")
+	if err != nil {
+		t.Fatalf("CorporateActions: %v", err)
+	}
+	split := marketdata.CorporateAction{ExDate: "2020-08-31", Kind: marketdata.Split, Value: 4}
+	dividends := 0
+	for _, a := range actions {
+		if a.Kind == marketdata.Dividend && a.ExDate >= "2024-01-01" && a.ExDate < "2025-01-01" {
+			dividends++
+		}
+	}
+	if !slices.Contains(actions, split) || dividends != 4 {
+		t.Errorf("AAPL's %d actions lack the 2020 4-for-1 split, or have %d dividends in 2024, want 4", len(actions), dividends)
+	}
+	t.Logf("%d corporate actions of AAPL", len(actions))
 
 	// Outside the session Alpaca sends nothing after the subscription, so
 	// running until the deadline is its acceptance of the key and the

@@ -1,0 +1,15 @@
+{
+  "corporate_actions": {
+    "forward_splits": [
+      {"id": "00000000-0000-4000-8000-000000000001", "symbol": "AAPL", "cusip": "000000001", "new_rate": 4, "old_rate": 1, "process_date": "2020-08-31", "ex_date": "2020-08-31", "record_date": "2020-08-24", "payable_date": "2020-08-28"}
+    ],
+    "reverse_splits": [
+      {"id": "00000000-0000-4000-8000-000000000002", "symbol": "AAPL", "old_cusip": "000000001", "new_cusip": "000000002", "new_rate": 1, "old_rate": 10, "process_date": "2023-03-01", "ex_date": "2023-03-01"}
+    ],
+    "cash_dividends": [
+      {"id": "00000000-0000-4000-8000-000000000003", "symbol": "AAPL", "cusip": "000000001", "rate": 0.205, "special": false, "foreign": false, "process_date": "2020-08-07", "ex_date": "2020-08-07", "record_date": "2020-08-10", "payable_date": "2020-08-13"},
+      {"id": "00000000-0000-4000-8000-000000000004", "symbol": "AAPL", "cusip": "000000001", "rate": 0, "special": true, "foreign": false, "process_date": "2021-01-04", "ex_date": "2021-01-04"}
+    ]
+  },
+  "next_page_token": null
+}
