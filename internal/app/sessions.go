@@ -4,13 +4,17 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/amanuelmr/wickframe/internal/api/httpapi"
 	"github.com/amanuelmr/wickframe/internal/config"
+	"github.com/amanuelmr/wickframe/internal/identity"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
 )
@@ -82,4 +86,30 @@ func crossOrigin(origins []string, next http.Handler) http.Handler {
 		}
 	}
 	return p.Handler(next)
+}
+
+// signInMethods returns the passkey relying party and single sign-on issuer
+// the configuration sets up, if any.
+func signInMethods(c config.Config) (*webauthn.WebAuthn, *httpapi.OIDC, error) {
+	var passkeys *webauthn.WebAuthn
+	if rpID, origins := c.Passkeys(); rpID != "" {
+		enforced := webauthn.TimeoutConfig{Enforce: true, Timeout: 5 * time.Minute}
+		var err error
+		passkeys, err = webauthn.New(&webauthn.Config{
+			RPID: rpID, RPDisplayName: "Wickframe", RPOrigins: origins,
+			Timeouts: webauthn.TimeoutsConfig{Login: enforced, Registration: enforced},
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("auth.passkeys: %w", err)
+		}
+	}
+	o := c.Auth.OIDC
+	if o.Issuer == "" {
+		return passkeys, nil, nil
+	}
+	return passkeys, &httpapi.OIDC{
+		Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: o.ClientSecret, Name: o.Name, Scopes: o.Scopes, RedirectURLs: c.RedirectURLs(),
+		Policy: identity.OIDCPolicy{CreateUsers: o.CreateUsers, AllowedDomains: o.AllowedDomains},
+		Client: &http.Client{Timeout: 10 * time.Second},
+	}, nil
 }
