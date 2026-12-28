@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -91,7 +92,10 @@ type Connector struct {
 	tick               time.Duration
 }
 
-var _ marketdata.Connector = (*Connector)(nil)
+var (
+	_ marketdata.Connector    = (*Connector)(nil)
+	_ marketdata.ActionSource = (*Connector)(nil)
+)
 
 // New returns a Connector.
 func New(o Options) *Connector {
@@ -296,6 +300,62 @@ func (c *Connector) History(ctx context.Context, req marketdata.HistoryRequest) 
 		}
 		q.Set("page_token", *page.NextPageToken)
 	}
+}
+
+// actionsFrom is the first ex-date asked for.
+const actionsFrom = "1990-01-01"
+
+// maxActionsSize caps a page of corporate actions.
+const maxActionsSize = 4 << 20
+
+// CorporateActions implements marketdata.ActionSource with the splits and
+// cash dividends of Alpaca's corporate actions, those announced included.
+func (c *Connector) CorporateActions(ctx context.Context, symbol string) ([]marketdata.CorporateAction, error) {
+	q := url.Values{
+		"symbols": {symbol}, "types": {"forward_split,reverse_split,cash_dividend"}, "sort": {"asc"}, "limit": {"1000"},
+		"start": {actionsFrom}, "end": {c.clk.Now().AddDate(1, 0, 0).UTC().Format(time.DateOnly)},
+	}
+	type split struct {
+		ExDate  string  `json:"ex_date"`
+		NewRate float64 `json:"new_rate"`
+		OldRate float64 `json:"old_rate"`
+	}
+	var out []marketdata.CorporateAction
+	for {
+		body, err := c.get(ctx, c.calls, c.data+"/v1/corporate-actions", q, maxActionsSize)
+		if err != nil {
+			return nil, fmt.Errorf("alpaca corporate actions %s: %w", symbol, err)
+		}
+		var page struct {
+			CorporateActions struct {
+				ForwardSplits []split `json:"forward_splits"`
+				ReverseSplits []split `json:"reverse_splits"`
+				CashDividends []struct {
+					ExDate string  `json:"ex_date"`
+					Rate   float64 `json:"rate"`
+				} `json:"cash_dividends"`
+			} `json:"corporate_actions"`
+			NextPageToken *string `json:"next_page_token"`
+		}
+		if err := json.Unmarshal(body, &page); err != nil {
+			return nil, fmt.Errorf("alpaca corporate actions %s: %w", symbol, err)
+		}
+		ca := page.CorporateActions
+		for _, sp := range slices.Concat(ca.ForwardSplits, ca.ReverseSplits) {
+			if sp.OldRate > 0 {
+				out = append(out, marketdata.CorporateAction{ExDate: sp.ExDate, Kind: marketdata.Split, Value: sp.NewRate / sp.OldRate})
+			}
+		}
+		for _, d := range ca.CashDividends {
+			out = append(out, marketdata.CorporateAction{ExDate: d.ExDate, Kind: marketdata.Dividend, Value: d.Rate})
+		}
+		if page.NextPageToken == nil || *page.NextPageToken == "" {
+			break
+		}
+		q.Set("page_token", *page.NextPageToken)
+	}
+	// One without an ex-date or with a zero rate cannot adjust anything.
+	return slices.DeleteFunc(out, func(a marketdata.CorporateAction) bool { return a.Check() != nil }), nil
 }
 
 // label returns the open time of an Alpaca bar opening at t, with a daily
