@@ -184,6 +184,9 @@ func registerOIDC(api huma.API, s Services, h authHelpers) {
 		}
 		flow := oidcFlow{State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Redirect: redirect, Expires: s.Clock.Now().Add(oidcFlowTTL).Unix()}
 		if in.Link {
+			if actor(ctx).ID == (id.ID{}) {
+				return nil, huma.Error401Unauthorized("sign in first, to link an identity to your account")
+			}
 			if err := h.recent(ctx); err != nil {
 				return nil, err
 			}
