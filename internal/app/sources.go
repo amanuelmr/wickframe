@@ -12,6 +12,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/alpaca"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/binance"
+	"github.com/amanuelmr/wickframe/internal/marketdata/connector/bybit"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/coinbase"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/kraken"
@@ -50,6 +51,17 @@ func connectorTypes(clk clock.Clock, limiters *marketdata.HostLimiters) []market
 				}
 				o.Clock, o.Limiters = clk, limiters
 				return alpaca.New(o), nil
+			},
+		},
+		{
+			Info: bybit.New(bybit.Options{}).Info(), Settings: bybit.Settings,
+			New: func(settings, _ map[string]string) (marketdata.Connector, error) {
+				o, err := bybit.FromSettings(settings)
+				if err != nil {
+					return nil, fmt.Errorf("bybit: %w", err)
+				}
+				o.Clock, o.Limiters = clk, limiters
+				return bybit.New(o), nil
 			},
 		},
 	}

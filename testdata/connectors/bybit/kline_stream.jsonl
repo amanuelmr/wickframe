@@ -1,0 +1,6 @@
+{"success":true,"ret_msg":"","conn_id":"00000000-0000-4000-8000-000000000001","req_id":"","op":"subscribe"}
+{"success":true,"ret_msg":"pong","conn_id":"00000000-0000-4000-8000-000000000001","op":"ping"}
+{"topic":"kline.1.BTCUSDT","data":[{"start":1767225600000,"end":1767225659999,"interval":"1","open":"100","close":"100.5","high":"100.5","low":"100","volume":"1.25","turnover":"125.3","confirm":false,"timestamp":1767225610000}],"ts":1767225610000,"type":"snapshot"}
+{"topic":"kline.1.BTCUSDT","data":[{"start":1767225600000,"end":1767225659999,"interval":"1","open":"100","close":"99.75","high":"100.5","low":"99.5","volume":"3","turnover":"299.9","confirm":false,"timestamp":1767225640000}],"ts":1767225640000,"type":"snapshot"}
+{"topic":"kline.1.BTCUSDT","data":[{"start":1767225600000,"end":1767225659999,"interval":"1","open":"100","close":"100.25","high":"100.5","low":"99.5","volume":"4","turnover":"400.1","confirm":true,"timestamp":1767225659000}],"ts":1767225660050,"type":"snapshot"}
+{"topic":"kline.1.BTCUSDT","data":[{"start":1767225660000,"end":1767225719999,"interval":"1","open":"100.25","close":"100.25","high":"100.25","low":"100.25","volume":"0.1","turnover":"10.025","confirm":false,"timestamp":1767225661000}],"ts":1767225661000,"type":"snapshot"}
