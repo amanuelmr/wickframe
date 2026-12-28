@@ -69,6 +69,8 @@ vi.mock('../../chart/engine/candle-chart', async () => {
           chart.stale = stale;
         },
         onReadout() {},
+        onCrosshair() {},
+        setCrosshair() {},
         clear: () => {
           chart.bars = [];
           chart.points = [];
