@@ -3,6 +3,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
@@ -78,6 +79,49 @@ type Auth struct {
 		IdleTimeout string `koanf:"idleTimeout"`
 		Lifetime    string `koanf:"lifetime"`
 	} `koanf:"session"`
+	OIDC struct {
+		Issuer       string   `koanf:"issuer"`
+		ClientID     string   `koanf:"clientID"`
+		ClientSecret string   `koanf:"clientSecret"`
+		Name         string   `koanf:"name"`
+		Scopes       []string `koanf:"scopes"`
+		// RedirectURLs are the only callback URLs sent to the issuer.
+		RedirectURLs   []string `koanf:"redirectURLs"`
+		CreateUsers    bool     `koanf:"createUsers"`
+		AllowedDomains []string `koanf:"allowedDomains"`
+	} `koanf:"oidc"`
+	Passkeys struct {
+		RPID    string   `koanf:"rpID"`
+		Origins []string `koanf:"origins"`
+	} `koanf:"passkeys"`
+}
+
+// OIDCCallback is the path of the OpenID Connect redirect URL.
+const OIDCCallback = "/api/v1/session/oidc/callback"
+
+// RedirectURLs returns auth.oidc.redirectURLs, or the callback at
+// server.publicURL when none are set.
+func (c Config) RedirectURLs() []string {
+	if len(c.Auth.OIDC.RedirectURLs) > 0 || c.Server.PublicURL == "" {
+		return c.Auth.OIDC.RedirectURLs
+	}
+	return []string{strings.TrimSuffix(c.Server.PublicURL, "/") + OIDCCallback}
+}
+
+// Passkeys returns the WebAuthn relying party ID and origins: those set, or
+// else server.publicURL's host and origin. An empty ID turns passkeys off.
+func (c Config) Passkeys() (string, []string) {
+	rpID, origins := c.Auth.Passkeys.RPID, c.Auth.Passkeys.Origins
+	if u, err := url.Parse(c.Server.PublicURL); err == nil && u.Host != "" {
+		rpID = cmp.Or(rpID, u.Hostname())
+		if len(origins) == 0 {
+			origins = []string{u.Scheme + "://" + u.Host}
+		}
+	}
+	if c.Mode != ModeServer || len(origins) == 0 {
+		return "", nil
+	}
+	return rpID, origins
 }
 
 // Notify configures notification delivery.
@@ -137,6 +181,16 @@ var keys = []key{
 	{name: "security.secretKeyFile", def: "", doc: "A file holding the secret key, instead of `security.secretKey`."},
 	{name: "auth.session.idleTimeout", def: "168h", doc: "Server mode: a session unused this long ends."},
 	{name: "auth.session.lifetime", def: "720h", doc: "Server mode: a session ends this long after sign-in, used or not."},
+	{name: "auth.oidc.issuer", def: "", doc: "Server mode: the OpenID Connect issuer URL to offer single sign-on with, such as `https://accounts.example.com`; none turns it off."},
+	{name: "auth.oidc.clientID", def: "", doc: "The client ID registered at the issuer."},
+	{name: "auth.oidc.clientSecret", def: "", secret: true, file: true, doc: "The client secret registered at the issuer."},
+	{name: "auth.oidc.name", def: "single sign-on", doc: "What the sign-in button calls the issuer, such as `Google`."},
+	{name: "auth.oidc.scopes", def: []string{"openid", "email", "profile"}, doc: "The scopes asked for, comma-separated; `openid` is always asked for."},
+	{name: "auth.oidc.redirectURLs", def: []string{}, doc: "The callback URLs registered at the issuer, comma-separated, each ending in `" + OIDCCallback + "`; by default the one at `server.publicURL`. A sign-in uses the one of the request's origin, exactly."},
+	{name: "auth.oidc.createUsers", def: false, doc: "Makes a member on the first sign-in of an identity linked to no user; otherwise an admin or the user links it."},
+	{name: "auth.oidc.allowedDomains", def: []string{}, doc: "With `auth.oidc.createUsers`, makes members only of verified emails at these domains, comma-separated."},
+	{name: "auth.passkeys.rpID", def: "", doc: "Server mode: the WebAuthn relying party ID, a domain; by default the host of `server.publicURL`. Passkeys stay off without one."},
+	{name: "auth.passkeys.origins", def: []string{}, doc: "The origins passkeys are used from, comma-separated; by default that of `server.publicURL`."},
 	{name: "notify.allowPrivateHosts", def: []string{}, doc: "The CIDRs, comma-separated, such as `192.168.1.20/32`, that notification channels may reach though they are not public; cloud metadata addresses never."},
 	{name: "log.level", def: "info", doc: "`debug`, `info`, `warn` or `error`."},
 	{name: "log.format", def: "auto", doc: "`json`, `text`, or `auto`: text on a terminal, JSON otherwise."},
@@ -430,6 +484,26 @@ func (c Config) validate(o Origins) error {
 	if life, err := time.ParseDuration(c.Auth.Session.Lifetime); err != nil || life <= 0 || errIdle == nil && life < idle {
 		errs = append(errs, bad("auth.session.lifetime", c.Auth.Session.Lifetime, "want a positive duration no shorter than auth.session.idleTimeout, such as 720h"))
 	}
+	if oc := c.Auth.OIDC; oc.Issuer != "" {
+		if c.Mode != ModeServer {
+			errs = append(errs, bad("auth.oidc.issuer", oc.Issuer, "server mode only: personal mode has no sign-in"))
+		}
+		if !webURL(oc.Issuer, true) {
+			errs = append(errs, bad("auth.oidc.issuer", oc.Issuer, "want an https URL"))
+		}
+		if oc.ClientID == "" {
+			errs = append(errs, fmt.Errorf("auth.oidc.clientID (from %s): required with auth.oidc.issuer", o.from["auth.oidc.clientID"]))
+		}
+		urls := c.RedirectURLs()
+		if len(urls) == 0 {
+			errs = append(errs, fmt.Errorf("auth.oidc.redirectURLs (from %s): required with auth.oidc.issuer when server.publicURL is not set", o.from["auth.oidc.redirectURLs"]))
+		}
+		for _, u := range urls {
+			if p, err := url.Parse(u); err != nil || !webURL(u, false) || p.Path != OIDCCallback || p.RawQuery != "" || p.Fragment != "" {
+				errs = append(errs, bad("auth.oidc.redirectURLs", u, "want an http or https URL ending in "+OIDCCallback))
+			}
+		}
+	}
 	switch c.Database.Driver {
 	case "sqlite":
 	case "postgres":
@@ -446,6 +520,17 @@ func (c Config) validate(o Origins) error {
 		errs = append(errs, bad("log.format", c.Log.Format, "want auto, text or json"))
 	}
 	return errors.Join(errs...)
+}
+
+// webURL reports whether u is an absolute http or https URL without
+// credentials; if secure, http only for a loopback host.
+func webURL(u string, secure bool) bool {
+	p, err := url.Parse(u)
+	if err != nil || p.Host == "" || p.User != nil {
+		return false
+	}
+	ip := net.ParseIP(p.Hostname())
+	return p.Scheme == "https" || p.Scheme == "http" && (!secure || p.Hostname() == "localhost" || ip != nil && ip.IsLoopback())
 }
 
 // Reference returns the configuration reference page, in Markdown, which

@@ -30,6 +30,16 @@ shows each value and where it came from, but never a secret's value.
 | `security.secretKeyFile` | `WICKFRAME_SECURITY_SECRET_KEY_FILE` |  |  | A file holding the secret key, instead of `security.secretKey`. |
 | `auth.session.idleTimeout` | `WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT` |  | `168h` | Server mode: a session unused this long ends. |
 | `auth.session.lifetime` | `WICKFRAME_AUTH_SESSION_LIFETIME` |  | `720h` | Server mode: a session ends this long after sign-in, used or not. |
+| `auth.oidc.issuer` | `WICKFRAME_AUTH_OIDC_ISSUER` |  |  | Server mode: the OpenID Connect issuer URL to offer single sign-on with, such as `https://accounts.example.com`; none turns it off. |
+| `auth.oidc.clientID` | `WICKFRAME_AUTH_OIDC_CLIENT_ID` |  |  | The client ID registered at the issuer. |
+| `auth.oidc.clientSecret` | `WICKFRAME_AUTH_OIDC_CLIENT_SECRET`, or a file named by `WICKFRAME_AUTH_OIDC_CLIENT_SECRET_FILE` |  |  | The client secret registered at the issuer. Secret: never printed. |
+| `auth.oidc.name` | `WICKFRAME_AUTH_OIDC_NAME` |  | `single sign-on` | What the sign-in button calls the issuer, such as `Google`. |
+| `auth.oidc.scopes` | `WICKFRAME_AUTH_OIDC_SCOPES` |  | `openid,email,profile` | The scopes asked for, comma-separated; `openid` is always asked for. |
+| `auth.oidc.redirectURLs` | `WICKFRAME_AUTH_OIDC_REDIRECT_URLS` |  |  | The callback URLs registered at the issuer, comma-separated, each ending in `/api/v1/session/oidc/callback`; by default the one at `server.publicURL`. A sign-in uses the one of the request's origin, exactly. |
+| `auth.oidc.createUsers` | `WICKFRAME_AUTH_OIDC_CREATE_USERS` |  | `false` | Makes a member on the first sign-in of an identity linked to no user; otherwise an admin or the user links it. |
+| `auth.oidc.allowedDomains` | `WICKFRAME_AUTH_OIDC_ALLOWED_DOMAINS` |  |  | With `auth.oidc.createUsers`, makes members only of verified emails at these domains, comma-separated. |
+| `auth.passkeys.rpID` | `WICKFRAME_AUTH_PASSKEYS_RP_ID` |  |  | Server mode: the WebAuthn relying party ID, a domain; by default the host of `server.publicURL`. Passkeys stay off without one. |
+| `auth.passkeys.origins` | `WICKFRAME_AUTH_PASSKEYS_ORIGINS` |  |  | The origins passkeys are used from, comma-separated; by default that of `server.publicURL`. |
 | `notify.allowPrivateHosts` | `WICKFRAME_NOTIFY_ALLOW_PRIVATE_HOSTS` |  |  | The CIDRs, comma-separated, such as `192.168.1.20/32`, that notification channels may reach though they are not public; cloud metadata addresses never. |
 | `log.level` | `WICKFRAME_LOG_LEVEL` |  | `info` | `debug`, `info`, `warn` or `error`. |
 | `log.format` | `WICKFRAME_LOG_FORMAT` |  | `auto` | `json`, `text`, or `auto`: text on a terminal, JSON otherwise. |
