@@ -119,3 +119,50 @@ holes.
 An import loads one timeframe. Timeframes Wickframe derives from it, such as 4h
 from 1h, are not built from imported bars yet, so import each timeframe you
 chart.
+
+## Splits and dividends
+
+Charts can show prices adjusted for splits, or for splits and dividends
+([charts](charts.md#adjusted-prices)). Alpaca's splits and cash dividends are
+fetched by themselves. For any other instrument, an admin imports them as a CSV:
+
+```csv
+ex_date,kind,value
+2020-08-31,split,4
+2023-03-01,split,0.1
+2024-05-10,dividend,0.25
+```
+
+`ex_date` is the first trading day without the action, as `YYYY-MM-DD`. A split's
+`value` is the shares after one share before: 4 for a 4-for-1 split, 0.1 for a
+1-for-10 reverse split. A dividend's is the cash per share, in the instrument's
+currency. The file replaces the instrument's actions, so it lists all of them; a
+bad row refuses the whole file and names its line.
+
+Import it over the API with `POST /api/v1/instruments/{key}/corporate-actions:import`,
+a `multipart/form-data` body with `file`; `GET /api/v1/instruments/{key}/corporate-actions`
+lists an instrument's actions. Each import is recorded in the audit log as
+`corporate_actions_import`. For an instrument whose source provides actions, the
+source's replace the file's when they are next fetched, twice a day.
+
+Stored bars stay as imported or fetched: adjustment happens as bars are read.
+
+## Exporting candles
+
+**Export data** above the chart downloads its instrument and timeframe's stored
+bars, the visible ones or all of them, as a Wickframe CSV, which imports back as
+it is, or as Parquet (FR-DATA-15). Any signed-in user can export, and the file
+holds raw bars, as stored, whatever adjustment the chart shows.
+
+Over the API, `GET /api/v1/candles:export?instrument=…&tf=…&format=csv` streams
+them, oldest first; `from` and `to`, Unix ms and both inclusive, limit the range,
+and `format=parquet` gives Parquet. Only stored bars are exported: scroll a chart
+back or import a file to store older ones. An export of more than
+`server.maxExportBars` bars, 5,000,000 by default ([configuration](configuration.md)),
+is refused; export it in parts with `from` and `to`.
+
+The Parquet file has the columns `time` (a millisecond UTC timestamp), `open`,
+`high`, `low`, `close` and `volume`, and `quote_volume` and `trades`, which are
+null where the source gave none. It is written with
+[parquet-go](https://github.com/parquet-go/parquet-go) (Apache-2.0) and
+compressed with Zstandard.

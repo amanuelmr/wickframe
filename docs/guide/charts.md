@@ -47,6 +47,21 @@ indicator in a pane of its own has its own scale, in its settings. Percent shows
 each price as its change from the first bar on screen, so the axis changes as you
 pan; drawings, price lines and alert lines keep their prices in every scale.
 
+## Adjusted prices
+
+The price menu next to the scales shows **Raw prices** as the source sent them,
+**Split-adjusted** prices, or **Split and dividend-adjusted** prices, for each chart;
+the layout keeps it. Adjusted, every bar before a split's ex-date is divided by its
+ratio, so a 4-for-1 split no longer shows as a 75% drop, and before a dividend's
+ex-date prices are lowered by its share of the close the day before. Indicators are
+computed on the bars the chart shows. Splits and dividends come from Alpaca for US
+stocks, or from a [file an admin imports](importing.md#splits-and-dividends); an
+instrument with none looks the same either way.
+
+Alerts use raw prices, whatever the chart shows, so an alert's level is a price
+that traded. When an action takes effect, or new ones are imported, an adjusted
+chart loads its bars again.
+
 ## Exporting a PNG
 
 **Export PNG** saves the chart as shown, at your screen's pixel density: every pane,

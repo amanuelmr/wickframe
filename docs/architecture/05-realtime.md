@@ -78,7 +78,7 @@ the last closed bar, or it has the same `t` with a lower `rev`.
 
 | `type` | Fields | Description |
 |---|---|---|
-| `subscribe` | `sub` (client-chosen subscription id), `channel` (`candles`), `instrument` (`binance:BTCUSDT`), `tf` (`1m`…`1M`), `indicators` (optional list of `{key, id, params}`) | Starts streaming. The server first replies `subscribed`, then sends updates. |
+| `subscribe` | `sub` (client-chosen subscription id), `channel` (`candles`), `instrument` (`binance:BTCUSDT`), `tf` (`1m`…`1M`), `indicators` (optional list of `{key, id, params}`), `adjust` (optional: `raw`, `split` or `split_div`, the bars the indicators are computed on; candles are sent raw) | Starts streaming. The server first replies `subscribed`, then sends updates. |
 | `unsubscribe` | `sub` | Stops a subscription. |
 | `subscribe` | `sub`, `channel: "summary"`, `instruments` (1 to 100 instrument keys) | Low-rate summaries of many instruments, for watchlists: each one's last price, the price its UTC day opened at and its stream's state. The server first replies `subscribed`, then sends `summary` messages. |
 | `subscribe` | `sub`, `channel: "status"` | Source and system status updates. |

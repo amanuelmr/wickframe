@@ -77,7 +77,10 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 - Signed archives on [GitHub Releases](https://github.com/amanuelmr/wickframe/releases),
   a signed container image and Docker Compose files ([install guide](docs/guide/install.md)).
 - Candle files (CSV or ZIP) import into any instrument, or into a new `csv:` one
-  that no source has ([importing guide](docs/guide/importing.md)).
+  that no source has, and stored candles export as CSV or Parquet
+  ([importing guide](docs/guide/importing.md)).
+- Charts show raw prices or prices adjusted for splits and dividends, from Alpaca
+  or an imported file ([charts guide](docs/guide/charts.md#adjusted-prices)).
 - Prometheus metrics at `/metrics`, with alerting rules and four Grafana
   dashboards that the Compose files start under an `observability` profile
   ([observability](docs/architecture/12-observability.md#31-dashboards-and-alerting-rules)).
