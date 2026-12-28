@@ -47,6 +47,8 @@ export interface Drawing {
   z: number;
   locked: boolean;
   hidden: boolean;
+  /** The alert threshold a horizontal line shows, which is dragged but neither styled nor deleted. */
+  alert?: { id: string; side: 'b' | 'upper' };
 }
 
 /** How many anchors each tool is placed with. */

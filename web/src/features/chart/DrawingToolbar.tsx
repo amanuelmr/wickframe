@@ -41,7 +41,8 @@ export function DrawingToolbar({
   /** Makes an alert on the selected drawing, for the drawings that take one. */
   onAlert?: ((d: Drawing) => void) | undefined;
 }) {
-  const d = state.selected;
+  // An alert line is dragged, but styled and deleted with its alert.
+  const d = state.selected?.alert ? undefined : state.selected;
   const edit = (patch: Partial<Drawing>) => d && layer?.edit(d.id, patch);
   return (
     <div role="toolbar" aria-label="Drawing tools" className="flex flex-wrap items-center gap-1">
