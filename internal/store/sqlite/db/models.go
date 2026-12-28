@@ -208,12 +208,39 @@ type NotificationOutbox struct {
 	UpdatedAt      int64
 }
 
+type OidcIdentity struct {
+	ID        []byte
+	UserID    []byte
+	Issuer    string
+	Subject   string
+	Email     string
+	CreatedAt int64
+}
+
+type Passkey struct {
+	ID           []byte
+	UserID       []byte
+	CredentialID []byte
+	Credential   string
+	SignCount    int64
+	Name         string
+	CreatedAt    int64
+	LastUsedAt   int64
+}
+
 type PasswordCredential struct {
 	UserID      []byte
 	Hash        string
 	Failures    int64
 	LockedUntil int64
 	UpdatedAt   int64
+}
+
+type RecoveryCode struct {
+	UserID    []byte
+	Hash      []byte
+	UsedAt    int64
+	CreatedAt int64
 }
 
 type Session struct {
@@ -232,6 +259,14 @@ type SystemEvent struct {
 	Type      string
 	Data      string
 	CreatedAt int64
+}
+
+type TotpCredential struct {
+	UserID    []byte
+	Secret    string
+	Enabled   int64
+	LastStep  int64
+	UpdatedAt int64
 }
 
 type User struct {

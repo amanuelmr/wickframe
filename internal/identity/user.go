@@ -17,6 +17,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/password"
+	"github.com/amanuelmr/wickframe/internal/platform/secret"
 )
 
 // Errors the identity use cases can fail with.
@@ -94,6 +95,7 @@ type Password struct {
 // Repository stores users, their passwords and their API tokens.
 type Repository interface {
 	TokenRepository
+	FactorRepository
 	// User returns one, or ErrNotFound.
 	User(ctx context.Context, user id.ID) (User, error)
 	// UserByName returns the user with a username key and their password, or
@@ -125,6 +127,7 @@ type Service struct {
 	repo   Repository
 	clock  clock.Clock
 	params password.Params
+	keys   *secret.Keyring // seals TOTP secrets
 	// dummy is checked against for an unknown username, so its sign-in takes
 	// as long as a wrong password.
 	dummy string
@@ -133,13 +136,15 @@ type Service struct {
 	setup []byte // SHA-256 of the setup token, while setup is required
 }
 
-// NewService returns a Service hashing new passwords with params.
-func NewService(repo Repository, clk clock.Clock, params password.Params) (*Service, error) {
+// NewService returns a Service hashing new passwords with params and sealing
+// TOTP secrets with keys, which may be nil for a Service that never sets up
+// or checks TOTP.
+func NewService(repo Repository, clk clock.Clock, params password.Params, keys *secret.Keyring) (*Service, error) {
 	dummy, err := password.Hash("unknown user's password", params)
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
-	return &Service{repo: repo, clock: clk, params: params, dummy: dummy}, nil
+	return &Service{repo: repo, clock: clk, params: params, keys: keys, dummy: dummy}, nil
 }
 
 // UsernameKey folds a username for uniqueness and lookup. Usernames are ASCII,

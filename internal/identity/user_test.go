@@ -14,6 +14,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/password"
+	"github.com/amanuelmr/wickframe/internal/platform/secret"
 )
 
 // cheap keeps the tests fast; the tests that need DefaultParams say so.
@@ -26,6 +27,7 @@ type memRepo struct {
 	users     map[id.ID]User
 	passwords map[id.ID]Password
 	tokens    map[id.ID]memToken
+	memFactors
 }
 
 type memToken struct {
@@ -36,9 +38,10 @@ type memToken struct {
 
 func newMemRepo() *memRepo {
 	return &memRepo{
-		users:     map[id.ID]User{PersonalOwner: {ID: PersonalOwner, Role: RoleAdmin, Status: StatusSetup, Epoch: 1, Version: 1}},
-		passwords: map[id.ID]Password{},
-		tokens:    map[id.ID]memToken{},
+		users:      map[id.ID]User{PersonalOwner: {ID: PersonalOwner, Role: RoleAdmin, Status: StatusSetup, Epoch: 1, Version: 1}},
+		passwords:  map[id.ID]Password{},
+		tokens:     map[id.ID]memToken{},
+		memFactors: newMemFactors(),
 	}
 }
 
@@ -163,7 +166,11 @@ const pw = "correct horse battery"
 
 func newService(t *testing.T, repo Repository, clk clock.Clock, p password.Params) *Service {
 	t.Helper()
-	s, err := NewService(repo, clk, p)
+	keys, err := secret.NewKeyring(secret.GenerateKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(repo, clk, p, keys)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,7 @@ func Accounts(ctx context.Context, c config.Config) (*identity.Service, *audit.S
 	if err := migrate(ctx, store, c.Database.Migrate); err != nil {
 		return nil, nil, nil, errors.Join(err, closeStore())
 	}
-	ids, err := identity.NewService(store, clk, password.DefaultParams)
+	ids, err := identity.NewService(store, clk, password.DefaultParams, nil)
 	if err != nil {
 		return nil, nil, nil, errors.Join(err, closeStore())
 	}
