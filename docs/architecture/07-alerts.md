@@ -50,6 +50,15 @@ flowchart LR
   shifted from its bar (Ichimoku's spans) is refused. A move (`moves_up_pct`,
   `moves_down_pct`) compares the price with the close `bars` closed bars back, as
   "Moving Up %" does in other tools; its window is in bars, not time.
+* **Drawings** (FR-ALERT-03): a condition may name a drawing of its layout and
+  instrument, and the drawing then gives what the price is compared with. A
+  horizontal line is a value; a trend line or ray is a `line` operand, the straight
+  line through its two anchors, not ready before its first; a rectangle is a band
+  between its low and high from its left edge on, for entering and leaving. The
+  drawings API rewrites the conditions of the alerts on a drawing it saves, and
+  deletes them with the drawing or its layout. A rewrite is an edit, so it bumps
+  the alert's generation and starts its state over, and an evaluation in flight at
+  the old generation is dropped.
 
 ### 2.1 Trigger policies
 

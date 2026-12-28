@@ -240,6 +240,11 @@ flowchart LR
   Undo (Ctrl/Cmd+Z) and redo (Shift+Ctrl/Cmd+Z) step through the last 100 creates,
   moves, edits and deletes on a chart. Each step is saved as any other change, so an
   undone delete is created again with the same id.
+* **Alert lines** (FR-ALERT-11). The value thresholds of the chart's alerts on its
+  instrument and timeframe show as dashed horizontal lines in the drawing layer, so
+  they drag and undo as drawings do; they cannot be styled or deleted there. A drag
+  or an undo saves the alert with `PUT` and `If-Match`, one at a time, so the next
+  goes at the version the last stored. An alert on a drawing shows as its drawing.
 * **Scales** (FR-CHART-10). Each pane, the price pane and each indicator's own, is
   linear, logarithmic or percent, saved in the layout (`scale` on the pane and on an
   indicator, linear when absent). Drawings, price lines and alert lines map prices
@@ -294,6 +299,14 @@ flowchart LR
   "Not saved". It opens the other layouts, and saves, saves as, renames, makes the
   default and deletes, the last after a confirm that counts the drawings. One store
   per layout keeps unsaved changes across a switch to another.
+* **Grids** (FR-CHART-09). A layout's `grid` (`1`, `2`, `3`, `4` or `2x2`) shows
+  as many charts, one per entry of `panes`, each with its own instrument,
+  timeframe and indicators. The URL is the active chart's; a click on another makes
+  it active. `sync` shares the crosshair and the time range, through the chart
+  under the pointer so they do not echo, and the symbol and the timeframe, written
+  into every pane. Charts of one instrument share their drawings in the tab. On a
+  `412` each chart's changes go on top of the layout as stored, so two tabs may
+  each change a different chart.
 * A layout whose instrument's source is not configured shows a notice and the
   symbol search instead of a chart; its drawings stay stored.
 * Style per indicator (colour, width, visibility) is not in a layout yet: v2 of the

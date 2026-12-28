@@ -32,6 +32,14 @@ Drawings are anchored to time and price, not to the screen, so they stay in plac
 across reloads, timeframes and scales. They are saved on the server and are part of
 an export and a backup.
 
+## Grids
+
+**Grid** above the chart shows two, three or four charts side by side, or four in a
+2×2 grid, each with its own instrument, timeframe and indicators. Click a chart to
+make it the one the toolbar changes. Under **Sync**, Crosshair and Time range
+follow the chart under the pointer in the others, and Symbol and Interval set the
+same instrument or timeframe on every chart. The grid is saved with the layout.
+
 ## Scales
 
 The Linear, Log and % buttons next to the chart type set the price pane's scale. An
