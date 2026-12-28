@@ -74,7 +74,25 @@ const (
 	Price     OperandKind = "price"     // the bar's close, or the last trade on a forming bar
 	Indicator OperandKind = "indicator" // an indicator output, from the engine charts use (ADR-0010)
 	Value     OperandKind = "value"     // a constant
+	// Line is a straight line through two points, from the earlier one on,
+	// as a condition on a drawing compares with (FR-ALERT-03).
+	Line OperandKind = "line"
 )
+
+// Point is a point in time (Unix ms UTC) and price.
+type Point struct {
+	T int64   `json:"t"`
+	P float64 `json:"p"`
+}
+
+// At returns the line's value at t, or NA before its first point.
+func (o Operand) At(t int64) Num {
+	a, b := o.Line[0], o.Line[1]
+	if t < a.T {
+		return NA
+	}
+	return Num(a.P + (b.P-a.P)*float64(t-a.T)/float64(b.T-a.T))
+}
 
 // Operand is one side of a condition.
 type Operand struct {
@@ -83,6 +101,13 @@ type Operand struct {
 	Indicator string         `json:"indicator,omitempty"`
 	Params    map[string]any `json:"params,omitempty"`
 	Output    string         `json:"output,omitempty"`
+	Line      []Point        `json:"line,omitempty"`
+}
+
+// DrawingRef names a drawing of a layout.
+type DrawingRef struct {
+	Layout id.ID `json:"layout"`
+	ID     id.ID `json:"id"`
 }
 
 // Condition is a structured condition, as the UI builds it (03 §4).
@@ -93,6 +118,48 @@ type Condition struct {
 	Upper   *Operand `json:"upper,omitempty"` // the channel's upper bound
 	Percent float64  `json:"percent,omitempty"`
 	Bars    int      `json:"bars,omitempty"` // how many closed bars back a move is measured from
+	// Drawing is the drawing B and Upper follow: they change when it moves,
+	// and the alert is deleted with it.
+	Drawing *DrawingRef `json:"drawing,omitempty"`
+}
+
+// Shape is a drawing's tool and anchors.
+type Shape struct {
+	Tool   string
+	Points []Point
+}
+
+// Draw sets c's B and Upper to compare with a drawing of shape s: a
+// horizontal line's price, a trend line or ray from its first anchor on, or
+// a rectangle's band from its left edge on.
+func (c *Condition) Draw(s Shape) error {
+	bad := func(msg string) error { return &ValidationError{Field: "body.condition.drawing", Message: msg} }
+	line := func(a, b Point) *Operand {
+		if b.T < a.T {
+			a, b = b, a
+		}
+		return &Operand{Kind: Line, Line: []Point{a, b}}
+	}
+	switch s.Tool {
+	case "horizontal_line", "trend_line", "ray":
+		if c.Op != CrossesAbove && c.Op != CrossesBelow && c.Op != Crosses && c.Op != GreaterThan && c.Op != LessThan {
+			return bad("a line takes a crossing or a comparison")
+		}
+		c.B = &Operand{Kind: Value, Value: s.Points[0].P}
+		if s.Tool != "horizontal_line" {
+			c.B = line(s.Points[0], s.Points[1])
+		}
+	case "rectangle":
+		if c.Op != EntersChannel && c.Op != ExitsChannel {
+			return bad("a rectangle takes entering or exiting it")
+		}
+		a, b := s.Points[0], s.Points[1]
+		lo, hi := min(a.P, b.P), max(a.P, b.P)
+		c.B, c.Upper = line(Point{a.T, lo}, Point{b.T, lo}), line(Point{a.T, hi}, Point{b.T, hi})
+	default:
+		return bad("must be a horizontal line, trend line, ray or rectangle")
+	}
+	return nil
 }
 
 // MaxBars is the longest window of a percentage move, in bars.
@@ -221,8 +288,15 @@ func validOperand(o *Operand, at string) error {
 			return &ValidationError{Field: at + ".output", Message: "is drawn shifted from its bar, so an alert cannot use it"}
 		}
 		*o = Operand{Kind: Indicator, Indicator: o.Indicator, Params: o.Params, Output: o.Output}
+	case Line:
+		if len(o.Line) != 2 || o.Line[0].T >= o.Line[1].T || !finite(o.Line[0].P) || !finite(o.Line[1].P) {
+			return &ValidationError{Field: at + ".line", Message: "must be two points of finite prices, the earlier first"}
+		}
+		*o = Operand{Kind: Line, Line: o.Line}
 	default:
-		return &ValidationError{Field: at + ".kind", Message: "must be price, indicator or value"}
+		return &ValidationError{Field: at + ".kind", Message: "must be price, indicator, value or line"}
 	}
 	return nil
 }
+
+func finite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }

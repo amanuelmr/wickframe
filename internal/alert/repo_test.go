@@ -3,6 +3,7 @@
 package alert_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -21,11 +22,24 @@ type memRepo struct {
 	events      []alert.Event
 	outbox      []string // idempotency keys
 	failCommits int
+	// beforeCommit, if set, runs as a commit starts, before it is applied.
+	beforeCommit func()
 }
 
 func newMemRepo() *memRepo { return &memRepo{alerts: map[id.ID]alert.Owned{}} }
 
-func (m *memRepo) Alerts(context.Context, id.ID, id.ID, int) ([]alert.Alert, error) { return nil, nil }
+func (m *memRepo) Alerts(_ context.Context, owner, before id.ID, limit int) ([]alert.Alert, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []alert.Alert
+	for _, o := range m.alerts {
+		if o.Owner == owner && (before == id.ID{} || bytes.Compare(o.ID[:], before[:]) < 0) {
+			out = append(out, o.Alert)
+		}
+	}
+	slices.SortFunc(out, func(a, b alert.Alert) int { return bytes.Compare(b.ID[:], a.ID[:]) })
+	return out[:min(limit, len(out))], nil
+}
 
 func (m *memRepo) Alert(_ context.Context, owner, a id.ID) (alert.Alert, error) {
 	m.mu.Lock()
@@ -100,6 +114,9 @@ func (m *memRepo) OwnedAlert(_ context.Context, a id.ID) (alert.Owned, error) {
 }
 
 func (m *memRepo) Commit(_ context.Context, c alert.Commit) error {
+	if m.beforeCommit != nil {
+		m.beforeCommit()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failCommits > 0 {

@@ -92,3 +92,33 @@ func TestAShiftedOutputCannotBeAlertedOn(t *testing.T) {
 		t.Errorf("Ichimoku's span A = %v, want refused as shifted", err)
 	}
 }
+
+func TestADrawingSetsWhatTheConditionComparesWith_FRALERT03(t *testing.T) {
+	trend := Shape{Tool: "trend_line", Points: []Point{{T: 2000, P: 120}, {T: 1000, P: 110}}}
+	c := Condition{Op: Crosses, A: Operand{Kind: Price}}
+	if err := c.Draw(trend); err != nil {
+		t.Fatal(err)
+	}
+	if got := []Num{c.B.At(999), c.B.At(1500), c.B.At(3000)}; got[0].ok() || got[1] != 115 || got[2] != 130 {
+		t.Errorf("the line is %v at 999, 1500 and 3000, want none, then 115 and 130 on from its earlier anchor", got)
+	}
+	for _, bad := range []struct {
+		op    Op
+		shape Shape
+	}{
+		{EntersChannel, trend},
+		{CrossesAbove, Shape{Tool: "rectangle", Points: trend.Points}},
+		{CrossesAbove, Shape{Tool: "text", Points: trend.Points[:1]}},
+	} {
+		c := Condition{Op: bad.op, A: Operand{Kind: Price}}
+		var v *ValidationError
+		if err := c.Draw(bad.shape); !errors.As(err, &v) || v.Field != "body.condition.drawing" {
+			t.Errorf("%s on a %s = %v, want it refused", bad.op, bad.shape.Tool, err)
+		}
+	}
+	a := valid()
+	a.Condition.B = &Operand{Kind: Line, Line: []Point{{T: 1000, P: 1}, {T: 1000, P: 2}}}
+	if err := validate(&a, now); err == nil {
+		t.Error("a vertical line was taken")
+	}
+}

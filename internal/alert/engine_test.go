@@ -4,6 +4,7 @@ package alert_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"slices"
@@ -427,6 +428,81 @@ func TestATickAnIndicatorHasNoValueForChangesNothing(t *testing.T) {
 		h.close(t0, 101)
 		if got := h.firings(a); !slices.Equal(got, []string{"00:00"}) {
 			t.Errorf("crossing above the SMA fired on %q, want 00:00, from the tick at 99", got)
+		}
+	})
+}
+
+// line is a line operand from 100 at 00:00, rising a point a minute.
+func line() *alert.Operand {
+	return &alert.Operand{Kind: alert.Line, Line: []alert.Point{{T: t0, P: 100}, {T: t0 + 10*minute, P: 110}}}
+}
+
+func TestAPriceCrossingATrendLineFires_FRALERT03(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		a := h.add(alert.OncePerBarClose, alert.Condition{Op: alert.CrossesAbove, A: price(), B: line()})
+		h.start()
+		h.close(t0-minute, 120) // before the line starts
+		h.close(t0, 99)
+		h.close(t0+minute, 100.5) // the line is at 101
+		h.close(t0+2*minute, 102.5)
+		if got := h.firings(a); !slices.Equal(got, []string{"00:02"}) {
+			t.Errorf("crossing above the line fired on %q, want 00:02, where 102.5 passed 102", got)
+		}
+	})
+}
+
+func TestARectangleFiresOnEnteringItsBand_FRALERT03(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		c := alert.Condition{Op: alert.EntersChannel, A: price()}
+		if err := c.Draw(alert.Shape{Tool: "rectangle", Points: []alert.Point{{T: t0 + 2*minute, P: 105}, {T: t0, P: 100}}}); err != nil {
+			t.Fatal(err)
+		}
+		a := h.add(alert.OncePerBarClose, c)
+		h.start()
+		h.close(t0, 99)
+		h.close(t0+minute, 106)
+		h.close(t0+5*minute, 104) // past the rectangle's right edge
+		if got := h.firings(a); !slices.Equal(got, []string{"00:05"}) {
+			t.Errorf("entering the rectangle fired on %q, want 00:05", got)
+		}
+	})
+}
+
+func TestMovingTheDrawingWhileItsEvaluationCommitsStartsItOver_FRALERT03(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		layout, drawing := id.New(h.clk.Now()), id.New(h.clk.Now())
+		c := alert.Condition{Op: alert.CrossesAbove, A: price(), B: level(100), Drawing: &alert.DrawingRef{Layout: layout, ID: drawing}}
+		a := h.add(alert.OncePerBar, c)
+		e := h.start()
+		svc := alert.NewService(h.repo, h.clk, e.Changed)
+		h.tick(t0, 99)
+		// The tick at 101 crosses 100, but the line moves to 110 as its
+		// firing commits.
+		h.repo.beforeCommit = func() {
+			h.repo.beforeCommit = nil
+			moved := map[id.ID]*alert.Shape{drawing: {Tool: "horizontal_line", Points: []alert.Point{{T: t0, P: 110}}}}
+			if err := svc.Redraw(t.Context(), h.owner, layout, moved); err != nil {
+				t.Error(err)
+			}
+		}
+		h.tick(t0, 101)
+		synctest.Wait()
+		h.tick(t0, 109)
+		h.tick(t0, 111)
+		if got := h.firings(a); !slices.Equal(got, []string{"00:00"}) || h.repo.fired()[0].Values.B != 110 {
+			t.Errorf("fired on %q with %v, want once at 00:00, crossing the moved line at 110", got, h.repo.fired())
+		}
+		if err := svc.Redraw(t.Context(), h.owner, id.New(h.clk.Now()), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Redraw(t.Context(), h.owner, layout, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.repo.OwnedAlert(t.Context(), a.ID); !errors.Is(err, alert.ErrNotFound) {
+			t.Errorf("the alert on a drawing of a deleted layout is still there: %v", err)
 		}
 	})
 }

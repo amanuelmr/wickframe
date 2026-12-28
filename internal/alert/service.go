@@ -195,6 +195,47 @@ func (s *Service) Delete(ctx context.Context, owner, alert id.ID) error {
 	return nil
 }
 
+// Redraw follows a change to drawings of an owner's layout: an alert on a
+// drawing in shapes compares with its new shape from then on, starting its
+// evaluation over, and one on a drawing whose shape is nil, deleted, is
+// deleted too. With shapes nil, as when the layout is deleted, every alert on
+// its drawings is deleted.
+func (s *Service) Redraw(ctx context.Context, owner, layout id.ID, shapes map[id.ID]*Shape) error {
+	for before := (id.ID{}); ; {
+		as, err := s.repo.Alerts(ctx, owner, before, redrawPage)
+		if err != nil {
+			return fmt.Errorf("redraw alerts: %w", err)
+		}
+		for _, a := range as {
+			ref := a.Condition.Drawing
+			if ref == nil || ref.Layout != layout {
+				continue
+			}
+			shape, in := shapes[ref.ID]
+			switch {
+			case shapes != nil && !in:
+			case shape == nil:
+				err = s.Delete(ctx, owner, a.ID)
+			default:
+				c := a.Condition
+				if err = c.Draw(*shape); err == nil && !sameCondition(c, a.Condition) {
+					a.Condition = c
+					_, err = s.store(ctx, owner, a, a.Version, true)
+				}
+			}
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return fmt.Errorf("redraw alert %s: %w", a.ID, err)
+			}
+		}
+		if len(as) < redrawPage {
+			return nil
+		}
+		before = as[len(as)-1].ID
+	}
+}
+
+const redrawPage = 200
+
 // Events returns a page of one of an owner's alert's firings, newest first.
 func (s *Service) Events(ctx context.Context, owner, alert, before id.ID, limit int) ([]Event, error) {
 	es, err := s.repo.Events(ctx, owner, alert, before, limit)
