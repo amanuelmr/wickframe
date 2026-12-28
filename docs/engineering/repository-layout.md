@@ -14,7 +14,7 @@ is **not** an official standard, and we don't follow it wholesale.)
 ```text
 wickframe/
 ├── .github/
-│   ├── workflows/            # ci.yml, nightly.yml, alpaca-live.yml, release.yml, codeql.yml, scorecard.yml
+│   ├── workflows/            # ci.yml, nightly.yml, live-connectors.yml, release.yml, codeql.yml, scorecard.yml
 │   ├── ISSUE_TEMPLATE/       # bug, feature, indicator-mismatch, connector-request (YAML forms)
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   ├── CODEOWNERS
