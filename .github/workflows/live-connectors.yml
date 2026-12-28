@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The connectors against the sources themselves (14-quality §2.2), nightly and
+# on pull requests that could change what they send or how they read the
+# answers.
+name: Live connectors
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/live-connectors.yml
+      - internal/marketdata/connector/alpaca/**
+      - internal/marketdata/connector/bybit/**
+      - internal/marketdata/connector/oanda/**
+      - internal/marketdata/connector/okx/**
+      - internal/marketdata/session/**
+
+permissions:
+  contents: read
+
+jobs:
+  alpaca-live:
+    name: Alpaca against its live API
+    # Forks get no secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # The paper key allows one stream connection at a time.
+    concurrency:
+      group: alpaca-live
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: TestLive, skipped without the key
+        env:
+          WICKFRAME_TEST_ALPACA_KEY: ${{ secrets.WICKFRAME_TEST_ALPACA_KEY }}
+          WICKFRAME_TEST_ALPACA_SECRET: ${{ secrets.WICKFRAME_TEST_ALPACA_SECRET }}
+        run: go test -count=1 -v -run TestLive ./internal/marketdata/connector/alpaca/...
+
+  public:
+    name: Bybit, OKX and OANDA against their live APIs
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Bybit and OKX may refuse the runner's country; their tests then skip
+      # and say so. OANDA's skips without the token.
+      - name: TestLive
+        env:
+          WICKFRAME_TEST_LIVE: "1"
+          WICKFRAME_TEST_OANDA_TOKEN: ${{ secrets.WICKFRAME_TEST_OANDA_TOKEN }}
+        run: go test -count=1 -v -run TestLive ./internal/marketdata/connector/bybit/... ./internal/marketdata/connector/okx/... ./internal/marketdata/connector/oanda/...

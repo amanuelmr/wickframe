@@ -15,7 +15,9 @@ machine or server, using market data you connect yourself.
 What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 
 - Live and historical candles from Binance spot, out of the box with no account,
-  and from Kraken and Coinbase spot when you turn them on. US stocks and ETFs from
+  and from Kraken and Coinbase spot, and Bybit and OKX spot and perpetuals, when you
+  turn them on. Currency pairs from OANDA with a free practice token, Sunday to
+  Friday 17:00 New York. US stocks and ETFs from
   Alpaca with a free API key, IEX-only on the free plan, with NYSE sessions,
   holidays and early closes, optional extended hours, and breaks between trading
   days on intraday charts. A built-in fake market
@@ -109,7 +111,7 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
 | Drawings | Trend lines, rays, horizontal and vertical lines, rectangles, Fibonacci tools, channels, measures, text |
 | Indicators | 20+ verified built-ins (MA family, RSI, MACD, Bollinger, ATR, ADX, Ichimoku, VWAP, …); custom scripts later |
 | Alerts | Price and indicator conditions, 24/7 in server mode, via webhook (signed), email, Telegram, Discord, ntfy |
-| Data | Binance, Kraken and Coinbase at launch; Alpaca (US stocks), CSV import, and more to follow |
+| Data | Binance, Kraken and Coinbase at launch; Alpaca (US stocks), OANDA (FX), Bybit, OKX, CSV import, and more to follow |
 | Platform | REST API (OpenAPI 3.1), WebSocket streaming, multi-user server mode, desktop app |
 
 See the [roadmap](docs/product/roadmap.md) for milestones.

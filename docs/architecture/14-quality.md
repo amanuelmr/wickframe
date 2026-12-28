@@ -66,10 +66,12 @@ Real connectors are tested against HTTP and WebSocket fixtures
 made-up values, because market data in the repo must be synthetic (§4). Each
 fixture directory's README says which documentation the format follows. A nightly,
 non-blocking **live smoke test** checks real public endpoints (crypto, no
-keys) to detect upstream API changes early. Alpaca's `TestLive` runs in the Alpaca
-live workflow (`.github/workflows/alpaca-live.yml`), nightly with a paper account's
-key from the repository secrets, and on pull requests from the repository that
-touch the Alpaca connector or the session calendar; without the key it skips.
+keys) to detect upstream API changes early. Each connector's `TestLive` runs in the
+live workflow (`.github/workflows/live-connectors.yml`), nightly and on pull requests
+that touch the connector or the session calendar. Alpaca's uses a paper account's key
+from the repository secrets and OANDA's a practice token; without them they skip.
+Bybit's and OKX's need no key and run when `WICKFRAME_TEST_LIVE` is set; when the
+source refuses the runner's country they skip and say so.
 
 ## 3. Coverage and quality gates
 
