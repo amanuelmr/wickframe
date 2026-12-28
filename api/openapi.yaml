@@ -1823,6 +1823,13 @@ components:
     Pane:
       additionalProperties: false
       properties:
+        adjust:
+          description: How prices and indicators are adjusted for corporate actions; raw when absent.
+          enum:
+            - raw
+            - split
+            - split_div
+          type: string
         indicators:
           description: In the order they were added, which sets their colours.
           items:

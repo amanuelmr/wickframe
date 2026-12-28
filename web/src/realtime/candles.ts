@@ -101,6 +101,8 @@ export interface SeriesOptions {
   tf: string;
   /** Indicators computed by the server and sent with each candle. */
   indicators?: IndicatorSpec[];
+  /** How the indicators' bars are adjusted for corporate actions; raw when absent. */
+  adjust?: string | undefined;
   /**
    * Loads and shows the closed bars up to lastClosedT, or the newest if it is
    * 0, with the indicators' series, after every subscribe, after the server
@@ -317,6 +319,7 @@ export class CandleConnection {
             instrument: o.instrument,
             tf: o.tf,
             indicators: o.indicators,
+            adjust: o.adjust,
           }
         : { type: 'subscribe', sub: sub.id, channel: 'summary', instruments: o.instruments },
     );

@@ -39,6 +39,7 @@ type pane struct {
 	Type       string              `json:"type" enum:"candles,bars,line,area" doc:"Chart type."`
 	Volume     bool                `json:"volume"`
 	Scale      string              `json:"scale,omitempty" enum:"linear,log,percent" doc:"The price pane's scale; linear when absent."`
+	Adjust     string              `json:"adjust,omitempty" enum:"raw,split,split_div" doc:"How prices and indicators are adjusted for corporate actions; raw when absent."`
 	Indicators []indicatorInstance `json:"indicators" maxItems:"10" doc:"In the order they were added, which sets their colours."`
 	Range      *timeRange          `json:"range,omitempty" doc:"The visible time range; the newest bars when absent."`
 }
