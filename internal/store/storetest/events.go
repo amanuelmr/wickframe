@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
@@ -90,5 +92,13 @@ func TestSystemEvents(t *testing.T, newStore func(t *testing.T) OutboxStore) {
 	ups, err := s.Claim(ctx, T0+99, T0+300, 10) // within the retried delivery's lease
 	if err != nil || len(ups) != 2 {
 		t.Fatalf("claimed %+v, %v, want source.up to both webhooks subscribed to it", ups, err)
+	}
+
+	auth := notify.Event{ID: id.New(time.UnixMilli(T0 + 40)), Type: notify.AuthPrefix + "sign_in", At: T0 + 40, Auth: &notify.AuthEvent{User: admin.String(), Action: "sign_in", Outcome: "success", IP: "192.0.2.1", Detail: map[string]string{"method": "passkey"}}}
+	if err := s.AddSystemEvent(ctx, auth, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SystemEvent(ctx, auth.ID); err != nil || !cmp.Equal(got, auth) {
+		t.Errorf("auth event = %+v, %v, want %+v", got, err, auth)
 	}
 }
