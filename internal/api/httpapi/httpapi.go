@@ -44,6 +44,9 @@ type Services struct {
 	Imports    *marketdata.ImportQueue
 	// MaxImportBytes caps an uploaded candle file; -1 takes any size.
 	MaxImportBytes int64
+	Exports        marketdata.CandleExportRepository
+	// MaxExportBars caps the bars of one export.
+	MaxExportBars int
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
 	Sessions *scs.SessionManager
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
@@ -71,6 +74,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerAlerts(api, s)
 	registerChannels(api, s)
 	registerCandles(api, s)
+	registerExports(api, s)
 	registerImports(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)

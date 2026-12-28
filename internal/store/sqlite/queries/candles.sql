@@ -25,3 +25,17 @@ FROM candles
 WHERE instrument_id = sqlc.arg(instrument_id) AND tf = sqlc.arg(tf)
 ORDER BY t DESC
 LIMIT 1;
+
+-- name: CandlesFrom :many
+SELECT instrument_id, tf, t, o, h, l, c, v, qv, n, rev, derived, imported
+FROM candles
+WHERE instrument_id = sqlc.arg(instrument_id) AND tf = sqlc.arg(tf)
+    AND t >= sqlc.arg(from_t) AND t < sqlc.arg(to_t)
+ORDER BY t
+LIMIT sqlc.arg(row_limit);
+
+-- name: CountCandles :one
+SELECT count(*)
+FROM candles
+WHERE instrument_id = sqlc.arg(instrument_id) AND tf = sqlc.arg(tf)
+    AND t >= sqlc.arg(from_t) AND t < sqlc.arg(to_t);

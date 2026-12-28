@@ -3188,6 +3188,99 @@ paths:
       summary: Candle history
       tags:
         - Candles
+  /api/v1/candles:export:
+    get:
+      description: "Streams the stored closed bars of a range, oldest first, as a file: the Wickframe CSV, which imports back as it is, or Parquet. Only bars already stored are exported, and a range of more than server.maxExportBars bars is refused."
+      operationId: exportCandles
+      parameters:
+        - description: Instrument key, such as binance:BTCUSDT.
+          explode: false
+          in: query
+          name: instrument
+          required: true
+          schema:
+            description: Instrument key, such as binance:BTCUSDT.
+            examples:
+              - fake:DEMO
+            type: string
+        - description: Timeframe.
+          explode: false
+          in: query
+          name: tf
+          required: true
+          schema:
+            description: Timeframe.
+            enum:
+              - 1m
+              - 3m
+              - 5m
+              - 15m
+              - 30m
+              - 1h
+              - 2h
+              - 4h
+              - 6h
+              - 12h
+              - 1D
+              - 1W
+              - 1M
+            type: string
+        - description: Oldest open time to include, Unix ms; by default the oldest bar stored.
+          explode: false
+          in: query
+          name: from
+          schema:
+            description: Oldest open time to include, Unix ms; by default the oldest bar stored.
+            format: int64
+            minimum: 0
+            type: integer
+        - description: Newest open time to include, Unix ms; by default the newest bar stored.
+          explode: false
+          in: query
+          name: to
+          schema:
+            description: Newest open time to include, Unix ms; by default the newest bar stored.
+            format: int64
+            minimum: 0
+            type: integer
+        - description: csv, the Wickframe CSV that imports back, or parquet.
+          explode: false
+          in: query
+          name: format
+          schema:
+            default: csv
+            description: csv, the Wickframe CSV that imports back, or parquet.
+            enum:
+              - csv
+              - parquet
+            type: string
+      responses:
+        "200":
+          content:
+            application/vnd.apache.parquet: {}
+            text/csv: {}
+          description: The file.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Export stored candles
+      tags:
+        - Candles
   /api/v1/connectors:
     get:
       description: The connector types a source can use, with their settings' schemas.
