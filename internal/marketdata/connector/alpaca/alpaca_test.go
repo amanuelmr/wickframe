@@ -543,6 +543,11 @@ func TestLive(t *testing.T) {
 	}
 	for day, s := range sessions {
 		h, _ := cal.Day(day.Date())
+		// A session still trading has neither all its minutes nor its daily bar.
+		if h.Close.After(now) {
+			delete(sessions, day)
+			continue
+		}
 		if !s.first.Equal(h.Open) || !s.last.Equal(h.Close.Add(-time.Minute)) {
 			t.Errorf("%s has minutes from %v to %v, want the session's %v to %v", day.Format(time.DateOnly), s.first, s.last, h.Open, h.Close)
 		}
