@@ -163,6 +163,7 @@ func registerDrawings(api huma.API, s Services) {
 		}
 		if err := s.Alerts.Redraw(ctx, owner(ctx), lid, shapes); err != nil {
 			s.Log.ErrorContext(ctx, "follow drawings with their alerts", logx.KeyErr, err)
+			s.Reconciler.Owner(owner(ctx))
 		}
 		return &struct{ Body drawingList }{drawingList{Items: toDrawings(ds)}}, nil
 	})

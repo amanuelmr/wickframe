@@ -86,6 +86,10 @@ type EngineConfig struct {
 	Metrics    Metrics
 	Clock      clock.Clock
 	Log        *slog.Logger
+	// Drawings, if set, is checked before an alert on a drawing fires, and
+	// Stale told of an alert that has drifted from its drawing.
+	Drawings Drawings
+	Stale    func(owner id.ID)
 }
 
 // Engine evaluates every enabled alert on every update of its series, in
@@ -774,6 +778,13 @@ func (w *worker) evaluate(ctx context.Context, u marketdata.CandleUpdate, late b
 			next[a] = st
 		}
 		if r.Fire {
+			stale, err := w.stale(ctx, en.Owned)
+			if err != nil {
+				return err
+			}
+			if stale {
+				continue
+			}
 			c.Events = append(c.Events, Event{ID: id.New(start), Alert: a, BarT: u.T, FiredAt: now, Values: v, Late: r.Late})
 			if en.Policy == Once {
 				c.Disable = append(c.Disable, a)
@@ -840,6 +851,29 @@ func (w *worker) evaluate(ctx context.Context, u marketdata.CandleUpdate, late b
 	}
 	w.e.cfg.Metrics.Evaluated(end.Sub(start), lag)
 	return nil
+}
+
+// stale reports whether an alert on a drawing compares with a shape the
+// drawing no longer has, or is on one since deleted, as after a failed
+// Redraw, and if so asks for the alert to be reconciled; it must not fire.
+func (w *worker) stale(ctx context.Context, o Owned) (bool, error) {
+	ref, d := o.Condition.Drawing, w.e.cfg.Drawings
+	if ref == nil || d == nil {
+		return false, nil
+	}
+	shape, err := d.Shape(ctx, o.Owner, ref.Layout, ref.ID, o.Instrument)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return false, fmt.Errorf("drawing of alert %s: %w", o.ID, err)
+	}
+	c := o.Condition
+	if err == nil && c.Draw(shape) == nil && sameCondition(c, o.Condition) {
+		return false, nil
+	}
+	w.e.cfg.Log.WarnContext(ctx, "an alert on a drawing did not fire, as it has drifted from the drawing", "alert", o.ID.String())
+	if w.e.cfg.Stale != nil {
+		w.e.cfg.Stale(o.Owner)
+	}
+	return true, nil
 }
 
 // operands returns a condition's operands.

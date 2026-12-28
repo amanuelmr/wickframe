@@ -58,7 +58,14 @@ flowchart LR
   drawings API rewrites the conditions of the alerts on a drawing it saves, and
   deletes them with the drawing or its layout. A rewrite is an edit, so it bumps
   the alert's generation and starts its state over, and an evaluation in flight at
-  the old generation is dropped.
+  the old generation is dropped. A rewrite that meets the user's own edit of the
+  alert is tried again on the version stored, up to three times. As the drawing
+  is saved before its alerts, a failed rewrite or a crash between the two can
+  leave an alert on a shape no longer drawn: such an alert does not fire, as the
+  engine checks the drawing before an alert on one fires, and a reconciliation
+  pass puts it right, redrawing it or deleting it with its drawing. The pass runs
+  at start for every enabled alert, and for the owner after a failed rewrite or a
+  firing held back, again with backoff until it succeeds.
 
 ### 2.1 Trigger policies
 

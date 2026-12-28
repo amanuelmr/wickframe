@@ -111,6 +111,10 @@ type harness struct {
 	gaps    *bus.Hub[marketdata.Gap]
 	clk     *clock.Fake
 	owner   id.ID
+	// drawings, if set, is what the engine checks alerts on drawings with,
+	// and stale gets the owners it reports drifted.
+	drawings *fakeDrawings
+	stale    []id.ID
 }
 
 func newHarness(t *testing.T) *harness {
@@ -146,10 +150,15 @@ func (h *harness) start() *alert.Engine {
 
 // run starts an engine as start does, and returns a func that stops it.
 func (h *harness) run() (*alert.Engine, func()) {
-	e := alert.NewEngine(alert.EngineConfig{
+	cfg := alert.EngineConfig{
 		Repo: h.repo, Market: h.market, Indicators: h.inds, Candles: h.candles, Gaps: h.gaps,
 		Metrics: noMetrics{}, Clock: h.clk, Log: slog.New(slog.DiscardHandler),
-	})
+		Stale: func(owner id.ID) { h.stale = append(h.stale, owner) },
+	}
+	if h.drawings != nil {
+		cfg.Drawings = h.drawings
+	}
+	e := alert.NewEngine(cfg)
 	ctx, cancel := context.WithCancel(h.t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -635,6 +644,130 @@ func TestAStopLongerThanAPageOfBarsIsEvaluatedWhole(t *testing.T) {
 		h.start()
 		if got := h.firings(a); len(got) != missed || got[0] != "00:01 late" {
 			t.Errorf("fired on %d bars from %q, want all %d from 00:01, late", len(got), got[:min(1, len(got))], missed)
+		}
+	})
+}
+
+// fakeDrawings holds drawings' shapes by id; a drawing not there is gone.
+type fakeDrawings struct {
+	mu     sync.Mutex
+	shapes map[id.ID]alert.Shape
+}
+
+func (f *fakeDrawings) Shape(_ context.Context, _, _, drawing id.ID, _ string) (alert.Shape, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.shapes[drawing]
+	if !ok {
+		return alert.Shape{}, alert.ErrNotFound
+	}
+	return s, nil
+}
+
+func horizontal(p float64) alert.Shape {
+	return alert.Shape{Tool: "horizontal_line", Points: []alert.Point{{T: t0, P: p}}}
+}
+
+// onDrawing adds an alert crossing above a horizontal line at 100, held by
+// h.drawings, which it returns with the drawing's layout and id.
+func (h *harness) onDrawing(policy alert.Policy) (a alert.Alert, layout, drawing id.ID) {
+	layout, drawing = id.New(h.clk.Now()), id.New(h.clk.Now())
+	h.drawings = &fakeDrawings{shapes: map[id.ID]alert.Shape{drawing: horizontal(100)}}
+	c := alert.Condition{Op: alert.CrossesAbove, A: price(), Drawing: &alert.DrawingRef{Layout: layout, ID: drawing}}
+	if err := c.Draw(horizontal(100)); err != nil {
+		h.t.Fatal(err)
+	}
+	return h.add(policy, c), layout, drawing
+}
+
+func TestAnAlertEditedAsItsDrawingMovesEndsOnTheMovedDrawing_FRALERT03(t *testing.T) {
+	h := newHarness(t)
+	a, layout, drawing := h.onDrawing(alert.OncePerBar)
+	svc := alert.NewService(h.repo, h.clk, func(id.ID) {})
+	// The user renames the alert just as the drawing's move redraws it.
+	h.repo.beforeUpdate = func() {
+		h.repo.beforeUpdate = nil
+		renamed := a
+		renamed.Name = "renamed"
+		if _, err := svc.Update(t.Context(), h.owner, a.ID, a.Version, renamed); err != nil {
+			t.Error(err)
+		}
+	}
+	moved := horizontal(110)
+	if err := svc.Redraw(t.Context(), h.owner, layout, map[id.ID]*alert.Shape{drawing: &moved}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Alert(t.Context(), h.owner, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "renamed" || got.Condition.B.Value != 110 {
+		t.Errorf("got %q comparing with %v, want the rename kept and the moved line at 110", got.Name, got.Condition.B.Value)
+	}
+}
+
+func TestAnAlertOnADrawingDeletedWhileRedrawFailedNeverFiresAndIsDeleted_FRALERT03(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		a, layout, drawing := h.onDrawing(alert.OncePerBar)
+		e := h.start()
+		svc := alert.NewService(h.repo, h.clk, e.Changed)
+		h.drawings.mu.Lock()
+		delete(h.drawings.shapes, drawing)
+		h.drawings.mu.Unlock()
+		h.repo.failWrites = 1
+		if err := svc.Redraw(t.Context(), h.owner, layout, map[id.ID]*alert.Shape{drawing: nil}); err == nil {
+			t.Fatal("Redraw did not fail")
+		}
+		h.tick(t0, 99)
+		h.tick(t0, 101)
+		if got := h.firings(a); len(got) != 0 || !slices.Equal(h.stale, []id.ID{h.owner}) {
+			t.Errorf("the orphaned alert fired on %q and reported %v as drifted, want no firing and its owner", got, h.stale)
+		}
+		// The first pass fails as well; the next, after a second, deletes it.
+		h.repo.failWrites = 1
+		r := alert.NewReconciler(svc, h.drawings, slog.New(slog.DiscardHandler))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() { _ = r.Run(ctx) }()
+		synctest.Wait()
+		if _, err := h.repo.OwnedAlert(t.Context(), a.ID); err != nil {
+			t.Fatalf("the alert is gone before the retry: %v", err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if _, err := h.repo.OwnedAlert(t.Context(), a.ID); !errors.Is(err, alert.ErrNotFound) {
+			t.Errorf("the alert on the deleted drawing is still there: %v", err)
+		}
+	})
+}
+
+func TestAnAlertOnADrawingMovedWhileRedrawFailedFollowsItOnceReconciled_FRALERT03(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		a, layout, drawing := h.onDrawing(alert.OncePerBar)
+		e := h.start()
+		svc := alert.NewService(h.repo, h.clk, e.Changed)
+		moved := horizontal(110)
+		h.drawings.mu.Lock()
+		h.drawings.shapes[drawing] = moved
+		h.drawings.mu.Unlock()
+		h.repo.failWrites = 1
+		if err := svc.Redraw(t.Context(), h.owner, layout, map[id.ID]*alert.Shape{drawing: &moved}); err == nil {
+			t.Fatal("Redraw did not fail")
+		}
+		h.tick(t0, 99)
+		h.tick(t0, 101) // crosses the old line at 100, which is no longer drawn
+		for range 2 {
+			if err := svc.Reconcile(t.Context(), h.drawings, id.ID{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		synctest.Wait()
+		h.tick(t0+minute, 109)
+		h.tick(t0+minute, 111)
+		if got := h.firings(a); !slices.Equal(got, []string{"00:01"}) || h.repo.fired()[0].Values.B != 110 {
+			t.Errorf("fired on %q with %v, want once at 00:01, crossing the moved line at 110", got, h.repo.fired())
 		}
 	})
 }
