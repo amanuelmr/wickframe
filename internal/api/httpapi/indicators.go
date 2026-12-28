@@ -68,6 +68,7 @@ type seriesInput struct {
 	To         int64  `query:"to" minimum:"0" doc:"Newest open time to include, Unix ms. Defaults to the newest bar."`
 	Limit      int    `query:"limit" minimum:"1" maximum:"5000" default:"2000" doc:"Maximum number of bars."`
 	Params     string `query:"params" doc:"The params as a JSON object, such as {\"length\":14}; those left out take their defaults." example:"{\"length\":14}"`
+	Adjust     string `query:"adjust" enum:"raw,split,split_div" default:"raw" doc:"How the bars it is computed on are adjusted for corporate actions, as for the candles."`
 }
 
 type seriesOutput struct {
@@ -78,6 +79,7 @@ type indicatorSeries struct {
 	Points          []point `json:"points" doc:"One per closed bar, oldest first: the newest ones in the range, up to limit."`
 	NextTo          *int64  `json:"nextTo,omitempty" doc:"The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one."`
 	HistoryComplete bool    `json:"historyComplete" doc:"Whether the source keeps no bars, or has none, before the first one returned."`
+	Adjusted        string  `json:"adjusted,omitempty" doc:"For adjusted bars, names the corporate actions applied, as for the candles."`
 }
 
 type point struct {
@@ -141,7 +143,8 @@ func registerIndicators(api huma.API, s Services) {
 			end = in.To + 1
 		}
 		// One bar more than asked for tells whether older bars remain.
-		page, outs, d, err := s.Indicators.Series(ctx, instrument, tf, in.ID, params, marketdata.Range{From: in.From, To: end}, in.Limit+1)
+		adj, _ := marketdata.ParseAdjustment(in.Adjust) // validated by the enum
+		page, outs, d, err := s.Indicators.Series(ctx, instrument, tf, adj, in.ID, params, marketdata.Range{From: in.From, To: end}, in.Limit+1)
 		if pe := (*indicator.ParamError)(nil); errors.As(err, &pe) {
 			return nil, huma.Error422UnprocessableEntity("invalid param "+pe.Param, &huma.ErrorDetail{
 				Location: "query.params." + pe.Param, Message: pe.Err.Error(), Value: params[pe.Param],
@@ -160,7 +163,7 @@ func registerIndicators(api huma.API, s Services) {
 		}
 		out := &seriesOutput{}
 		skip, next, complete := paged(page, in.Limit, in.From)
-		out.Body.NextTo, out.Body.HistoryComplete = next, complete
+		out.Body.NextTo, out.Body.HistoryComplete, out.Body.Adjusted = next, complete, page.Adjusted
 		bars, outs := page.Candles[skip:], outs[skip:]
 		out.Body.Points = make([]point, len(bars))
 		for i, b := range bars {

@@ -36,7 +36,7 @@ type chartClient struct {
 
 func (cl *chartClient) reload() {
 	for _, spec := range cl.specs {
-		page, outs, _, err := cl.c.Series(cl.ctx, demoInstrument, marketdata.TF1m, spec.ID, spec.Params,
+		page, outs, _, err := cl.c.Series(cl.ctx, demoInstrument, marketdata.TF1m, marketdata.Raw, spec.ID, spec.Params,
 			marketdata.Range{To: math.MaxInt64}, 2000)
 		if err != nil {
 			cl.t.Errorf("reload %s: %v", spec.Key, err)
@@ -105,7 +105,7 @@ func TestAClientEndsWithTheReplayedValuesAfterABackfillRacesALiveClose(t *testin
 		}
 		inds := make([]subIndicator, 0, len(specs))
 		for _, spec := range specs {
-			h, err := c.Acquire(ctx, demoInstrument, marketdata.TF1m, spec.ID, spec.Params)
+			h, err := c.Acquire(ctx, demoInstrument, marketdata.TF1m, marketdata.Raw, spec.ID, spec.Params)
 			if err != nil {
 				t.Fatal(err)
 			}

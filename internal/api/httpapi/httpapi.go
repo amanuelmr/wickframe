@@ -45,6 +45,7 @@ type Services struct {
 	// MaxImportBytes caps an uploaded candle file; -1 takes any size.
 	MaxImportBytes int64
 	Exports        marketdata.CandleExportRepository
+	Adjuster       *marketdata.Adjuster
 	// MaxExportBars caps the bars of one export.
 	MaxExportBars int
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
@@ -75,6 +76,7 @@ func New(mux *http.ServeMux, s Services) huma.API {
 	registerChannels(api, s)
 	registerCandles(api, s)
 	registerExports(api, s)
+	registerActions(api, s)
 	registerImports(api, s)
 	registerDrawings(api, s)
 	registerIndicators(api, s)

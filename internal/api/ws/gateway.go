@@ -259,9 +259,14 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			reject("limit_exceeded", "at most 10 indicators per subscription")
 			continue
 		}
+		adj, ok := marketdata.ParseAdjustment(m.Adjust)
+		if !ok {
+			reject("invalid_message", "unknown adjustment "+m.Adjust)
+			continue
+		}
 		// Acquired before the candle subscription, so each series has seen
 		// every bar the client is sent.
-		inds, err := g.acquireIndicators(conn, in, tf, m.Indicators)
+		inds, err := g.acquireIndicators(conn, in, tf, adj, m.Indicators)
 		if err != nil {
 			reject("invalid_message", err.Error())
 			continue
@@ -440,7 +445,7 @@ type subIndicator struct {
 
 // acquireIndicators holds the series of specs, or none and an error naming
 // the spec that is invalid.
-func (g *Gateway) acquireIndicators(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, specs []indicatorSpec) ([]subIndicator, error) {
+func (g *Gateway) acquireIndicators(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, specs []indicatorSpec) ([]subIndicator, error) {
 	inds := make([]subIndicator, 0, len(specs))
 	fail := func(err error) ([]subIndicator, error) {
 		for _, ind := range inds {
@@ -452,7 +457,7 @@ func (g *Gateway) acquireIndicators(ctx context.Context, in marketdata.Instrumen
 		if spec.Key == "" || slices.ContainsFunc(inds, func(ind subIndicator) bool { return ind.key == spec.Key }) {
 			return fail(errors.New("each indicator needs a unique key"))
 		}
-		h, err := g.cfg.Indicators.Acquire(ctx, in, tf, spec.ID, spec.Params)
+		h, err := g.cfg.Indicators.Acquire(ctx, in, tf, adj, spec.ID, spec.Params)
 		if err != nil {
 			return fail(fmt.Errorf("indicator %s: %w", spec.Key, err))
 		}
@@ -505,6 +510,10 @@ type clientMessage struct {
 	Instruments []string        `json:"instruments"`
 	TF          string          `json:"tf"`
 	Indicators  []indicatorSpec `json:"indicators"`
+	// Adjust is how the indicators' bars are adjusted for corporate
+	// actions: raw, the default, split or split_div. Candles are sent raw,
+	// as bars since the last ex-date read the same either way.
+	Adjust string `json:"adjust"`
 }
 
 type indicatorSpec struct {

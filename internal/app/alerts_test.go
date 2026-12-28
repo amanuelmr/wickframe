@@ -21,6 +21,8 @@ import (
 
 	"github.com/amanuelmr/wickframe/internal/alert"
 	"github.com/amanuelmr/wickframe/internal/bus"
+	"github.com/amanuelmr/wickframe/internal/indicator"
+	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/marketdata/connector/fake"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
@@ -236,4 +238,18 @@ func TestAnOutagesBarsAreBackfilledAndFireLateInOrder_QS3(t *testing.T) {
 			t.Errorf("outbox = %d rows, %v; want one for each of the 3 firings", len(due), err)
 		}
 	})
+}
+
+// Alerts evaluate raw bars, whatever adjustment a chart shows (07-alerts §2),
+// so a split never moves an alert's threshold or replays its state.
+func TestAlertIndicatorsReadRawBars_FRDATA12(t *testing.T) {
+	c := cache.New(indicator.Builtins, nil, nil, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), slog.New(slog.DiscardHandler))
+	h, err := alertIndicators{c}.Acquire(t.Context(), marketdata.Instrument{ID: 1}, marketdata.TF1D, "sma", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	if adj := h.(*cache.Handle).Key().Adjust; adj != marketdata.Raw {
+		t.Errorf("an alert's indicator reads bars adjusted %q, want raw", adj)
+	}
 }

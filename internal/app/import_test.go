@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,15 +17,21 @@ import (
 // upload posts a file of candles to import as a same-origin page would.
 func (c *client) upload(file, instrument, tf string) (int, string) {
 	c.t.Helper()
+	return c.postFile("/api/v1/candle-imports", file, map[string]string{"instrument": instrument, "tf": tf, "layout": "wickframe"})
+}
+
+// postFile posts a form with file and fields as a same-origin page would.
+func (c *client) postFile(path, file string, fields map[string]string) (int, string) {
+	c.t.Helper()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
-	for k, v := range map[string]string{"instrument": instrument, "tf": tf, "layout": "wickframe"} {
+	for k, v := range fields {
 		_ = w.WriteField(k, v)
 	}
-	f, _ := w.CreateFormFile("file", "bars.csv")
+	f, _ := w.CreateFormFile("file", "file.csv")
 	_, _ = io.WriteString(f, file)
 	_ = w.Close()
-	req, err := http.NewRequestWithContext(c.t.Context(), http.MethodPost, c.base+"/api/v1/candle-imports", &body)
+	req, err := http.NewRequestWithContext(c.t.Context(), http.MethodPost, c.base+path, &body)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -159,5 +166,54 @@ func TestAnExportImportsBackAsTheSameBars_FRDATA15(t *testing.T) {
 	}
 	if code, body := ann.do(http.MethodGet, three+"csv:EURUSD&format=parquet", nil); code != http.StatusOK || !strings.HasPrefix(body, "PAR1") {
 		t.Errorf("parquet export = %d, starting %.8q, want 200 and a Parquet file", code, body)
+	}
+}
+
+func TestImportedSplitsAdjustTheBarsReadAdjusted_FRDATA12(t *testing.T) {
+	s := startServer(t, nil)
+	admin := s.setUp(t)
+	addAnn(admin)
+	ann := s.signIn(t, "ann", "ann password")
+	admin.importFile("time,open,high,low,close,volume,quote_volume,trades\n"+
+		"2025-06-02T00:00:00Z,10,12,8,10,100,,\n"+
+		"2025-06-03T00:00:00Z,10,12,8,11,100,,\n"+
+		"2025-06-04T00:00:00Z,5,6,4,5,200,,\n", "csv:ACME", "1D")
+	const path = "/api/v1/instruments/csv:ACME/corporate-actions"
+	const file = "ex_date,kind,value\n2025-06-04,split,2\n"
+
+	if code, body := ann.postFile(path+":import", file, nil); code != http.StatusForbidden {
+		t.Errorf("a member's import = %d %s, want 403", code, body)
+	}
+	if code, body := admin.postFile(path+":import", "ex_date,kind,value\n2025-06-04,split,0\n", nil); code != http.StatusUnprocessableEntity || !strings.Contains(body, "line 2") {
+		t.Errorf("a zero split = %d %s, want 422 naming line 2", code, body)
+	}
+	if code, body := admin.postFile(path+":import", file, nil); code != http.StatusOK {
+		t.Fatalf("import = %d %s, want 200", code, body)
+	}
+	if code, body := ann.do(http.MethodGet, path, nil); code != http.StatusOK || !strings.Contains(body, `"exDate":"2025-06-04","kind":"split","value":2`) {
+		t.Errorf("list = %d %s, want the split", code, body)
+	}
+
+	type page struct {
+		Bars []struct {
+			C float64 `json:"c"`
+			V float64 `json:"v"`
+		} `json:"bars"`
+		Adjusted string `json:"adjusted"`
+	}
+	closes := func(p page) (cs []float64) {
+		for _, b := range p.Bars {
+			cs = append(cs, b.C, b.V)
+		}
+		return cs
+	}
+	var raw, split page
+	ann.must(http.StatusOK, http.MethodGet, "/api/v1/candles?instrument=csv:ACME&tf=1D", nil, &raw)
+	ann.must(http.StatusOK, http.MethodGet, "/api/v1/candles?instrument=csv:ACME&tf=1D&adjust=split", nil, &split)
+	if got, want := closes(raw), []float64{10, 100, 11, 100, 5, 200}; !slices.Equal(got, want) || raw.Adjusted != "" {
+		t.Errorf("raw closes and volumes %v, token %q, want %v and none", got, raw.Adjusted, want)
+	}
+	if got, want := closes(split), []float64{5, 200, 5.5, 200, 5, 200}; !slices.Equal(got, want) || split.Adjusted == "" {
+		t.Errorf("split-adjusted closes and volumes %v, token %q, want %v and a token", got, split.Adjusted, want)
 	}
 }

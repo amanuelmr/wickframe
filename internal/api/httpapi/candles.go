@@ -20,6 +20,7 @@ type candlesInput struct {
 	From       int64  `query:"from" minimum:"0" doc:"Oldest open time to include, Unix ms."`
 	To         int64  `query:"to" minimum:"0" doc:"Newest open time to include, Unix ms. Defaults to the newest bar."`
 	Limit      int    `query:"limit" minimum:"1" maximum:"5000" default:"2000" doc:"Maximum number of bars."`
+	Adjust     string `query:"adjust" enum:"raw,split,split_div" default:"raw" doc:"How bars are adjusted for corporate actions: raw as the source sent them, for splits, or for splits and dividends."`
 }
 
 type candlesOutput struct {
@@ -31,6 +32,8 @@ type candlePage struct {
 	NextTo          *int64 `json:"nextTo,omitempty" doc:"The to of the next older page, unless no older bars exist in the range. A page may be short, or empty, and still have one."`
 	HistoryComplete bool   `json:"historyComplete" doc:"Whether the source keeps no bars, or has none, before the first one returned."`
 	Gaps            []gap  `json:"gaps,omitempty" doc:"Ranges from the first bar on that should hold bars and do not, because the source lacks them for good, oldest first. A chart shows them as gaps, not joined across."`
+	Adjusted        string `json:"adjusted,omitempty" doc:"For adjusted bars, names the corporate actions applied. Pages with different names were adjusted for different actions and must not be shown together."`
+	AdjustedUntil   *int64 `json:"adjustedUntil,omitempty" doc:"For adjusted bars, the ex-date of the next corporate action, Unix ms: from a bar opening then on, every older bar reads adjusted differently and must be loaded again."`
 }
 
 type gap struct {
@@ -84,7 +87,8 @@ func registerCandles(api huma.API, s Services) {
 			end = in.To + 1
 		}
 		// One bar more than asked for tells whether older bars remain.
-		page, err := s.History.Candles(ctx, instrument, tf, marketdata.Range{From: in.From, To: end}, in.Limit+1)
+		adj, _ := marketdata.ParseAdjustment(in.Adjust) // validated by the enum
+		page, err := s.History.Adjusted(ctx, instrument, tf, adj, marketdata.Range{From: in.From, To: end}, in.Limit+1)
 		if source := (*marketdata.SourceError)(nil); errors.As(err, &source) {
 			s.Log.WarnContext(ctx, "load history from the source", logx.KeyErr, err)
 			return nil, huma.Error502BadGateway("source " + source.Source + " failed")
@@ -95,7 +99,10 @@ func registerCandles(api huma.API, s Services) {
 		}
 		out := &candlesOutput{}
 		skip, next, complete := paged(page, in.Limit, in.From)
-		out.Body.NextTo, out.Body.HistoryComplete = next, complete
+		out.Body.NextTo, out.Body.HistoryComplete, out.Body.Adjusted = next, complete, page.Adjusted
+		if page.Until < math.MaxInt64 {
+			out.Body.AdjustedUntil = &page.Until
+		}
 		cs := page.Candles[skip:]
 		out.Body.Bars = make([]bar, len(cs))
 		for i, c := range cs {

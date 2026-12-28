@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type History struct {
 	store      HistoryStore
 	clk        clock.Clock
 	connectors Connectors
+	adjuster   *Adjuster
 
 	mu      sync.Mutex
 	flights map[Series]*flight
@@ -48,12 +50,23 @@ type HistoryStore interface {
 	GapRepository
 }
 
+// HistoryOption configures a History.
+type HistoryOption func(*History)
+
+// WithAdjuster has Adjusted adjust bars for corporate actions with a; without
+// it, Adjusted reads every adjustment raw.
+func WithAdjuster(a *Adjuster) HistoryOption { return func(h *History) { h.adjuster = a } }
+
 // NewHistory returns a History that fetches from connectors by source slug.
-func NewHistory(candles CandleRepository, store HistoryStore, clk clock.Clock, connectors Connectors) *History {
+func NewHistory(candles CandleRepository, store HistoryStore, clk clock.Clock, connectors Connectors, opts ...HistoryOption) *History {
 	if connectors == nil {
 		connectors = ConnectorMap{}
 	}
-	return &History{candles: candles, store: store, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
+	h := &History{candles: candles, store: store, clk: clk, connectors: connectors, flights: make(map[Series]*flight)}
+	for _, o := range opts {
+		o(h)
+	}
+	return h
 }
 
 // maxRequests caps the windows and probes one Candles call asks the source
@@ -71,6 +84,38 @@ type Page struct {
 	// Gaps are the unrecoverable gaps from the first of Candles on, oldest
 	// first.
 	Gaps []Range
+	// Adjusted and Until are those of Adjusted.Token and Adjusted.Until for a
+	// page read adjusted.
+	Adjusted string
+	Until    int64
+}
+
+// Adjusted returns Candles adjusted as adj for corporate actions
+// (04-market-data §9).
+func (h *History) Adjusted(ctx context.Context, in Instrument, tf Timeframe, adj Adjustment, r Range, limit int) (Page, error) {
+	p, err := h.Candles(ctx, in, tf, r, limit)
+	if err != nil {
+		return p, err
+	}
+	a, err := h.Adjust(ctx, in, tf, adj, p.Candles)
+	p.Candles, p.Adjusted, p.Until = a.Candles, a.Token, a.Until
+	return p, err
+}
+
+// Adjust adjusts bars read otherwise, as Adjusted does.
+func (h *History) Adjust(ctx context.Context, in Instrument, tf Timeframe, adj Adjustment, bars []Candle) (Adjusted, error) {
+	if h.adjuster == nil {
+		return Adjusted{Candles: bars, Until: math.MaxInt64}, nil
+	}
+	return h.adjuster.Adjust(ctx, in, tf, adj, bars)
+}
+
+// ActionsVersion is the Adjuster's Version, 0 without one.
+func (h *History) ActionsVersion() int64 {
+	if h.adjuster == nil {
+		return 0
+	}
+	return h.adjuster.Version()
 }
 
 // Candles returns the newest limit candles of an instrument with

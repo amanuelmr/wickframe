@@ -122,9 +122,10 @@ type Adjusted struct {
 
 // Adjust adjusts bars of an instrument's timeframe, oldest first, for the
 // actions in effect by now: a bar opening before an ex-date, midnight in the
-// instrument's time zone, or for daily and longer bars their trading date, has its prices divided by the split ratio and its
-// volume multiplied by it, and for SplitDividends its prices multiplied by
-// 1 − dividend / the close of the series' last stored bar before the ex-date.
+// instrument's time zone, or for daily and longer bars their trading date,
+// has its prices divided by the split ratio and its volume multiplied by it,
+// and for SplitDividends its prices multiplied by 1 − dividend / the close of
+// the series' last stored bar before the ex-date.
 // Raw returns them as they are.
 func (a *Adjuster) Adjust(ctx context.Context, in Instrument, tf Timeframe, adj Adjustment, bars []Candle) (Adjusted, error) {
 	out := Adjusted{Candles: bars, Until: math.MaxInt64}

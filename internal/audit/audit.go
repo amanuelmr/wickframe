@@ -32,6 +32,8 @@ const (
 	ChannelUpdate  Action = "channel_update"
 	ChannelDelete  Action = "channel_delete"
 	CandleImport   Action = "candle_import"
+	// CorporateActionsImport replaced an instrument's splits and dividends.
+	CorporateActionsImport Action = "corporate_actions_import"
 )
 
 // Outcome is whether it succeeded.

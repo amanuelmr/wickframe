@@ -8,6 +8,7 @@ package cache
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -45,10 +46,17 @@ type Key struct {
 	ID           string
 	Version      int
 	Params       string // the resolved params as a sorted query string
+	// Adjust is how the series' bars are adjusted for corporate actions; a
+	// series reads all its bars one way (04-market-data §9).
+	Adjust marketdata.Adjustment
 }
 
 func (k Key) String() string {
-	return fmt.Sprintf("%d.%s.%s.v%d.%s", k.InstrumentID, k.TF, k.ID, k.Version, k.Params)
+	s := fmt.Sprintf("%d.%s.%s.v%d.%s", k.InstrumentID, k.TF, k.ID, k.Version, k.Params)
+	if k.Adjust != marketdata.Raw {
+		s += ".adjust=" + string(k.Adjust)
+	}
+	return s
 }
 
 // Topic is the bus topic of a series' events.
@@ -118,7 +126,7 @@ func (c *Cache) start(runCtx context.Context, s *series) {
 
 // Resolve returns the key of indicator id with params on an instrument's
 // series, and its descriptor.
-func (c *Cache) Resolve(in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any) (Key, indicator.Descriptor, indicator.Params, error) {
+func (c *Cache) Resolve(in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any) (Key, indicator.Descriptor, indicator.Params, error) {
 	d, ok := c.reg.Lookup(id)
 	if !ok {
 		return Key{}, d, nil, fmt.Errorf("%w: %q", indicator.ErrUnknown, id)
@@ -131,14 +139,14 @@ func (c *Cache) Resolve(in marketdata.Instrument, tf marketdata.Timeframe, id st
 	for k, v := range p {
 		q.Set(k, fmt.Sprint(v))
 	}
-	return Key{InstrumentID: in.ID, TF: tf, ID: id, Version: d.Version, Params: q.Encode()}, d, p, nil
+	return Key{InstrumentID: in.ID, TF: tf, ID: id, Version: d.Version, Params: q.Encode(), Adjust: adj}, d, p, nil
 }
 
 // Acquire adds a user of a series, starting it if it is not live, and returns
 // the handle the user reads it through. IdleTimeout after its last user
 // releases it, the series is evicted.
-func (c *Cache) Acquire(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any) (*Handle, error) {
-	key, d, p, err := c.Resolve(in, tf, id, params)
+func (c *Cache) Acquire(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any) (*Handle, error) {
+	key, d, p, err := c.Resolve(in, tf, adj, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -201,14 +209,14 @@ func (c *Cache) Users(key Key) (int, bool) {
 // with r.From <= T < r.To, with the page of bars. Bars a live series holds past their
 // settle period come from it; the others are computed by replay from WarmUp
 // plus Settle bars earlier, which are loaded cache-first.
-func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, id string, params map[string]any,
+func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any,
 	r marketdata.Range, limit int,
 ) (marketdata.Page, []indicator.Output, indicator.Descriptor, error) {
-	key, d, p, err := c.Resolve(in, tf, id, params)
+	key, d, p, err := c.Resolve(in, tf, adj, id, params)
 	if err != nil {
 		return marketdata.Page{}, nil, d, err
 	}
-	page, err := c.history.Candles(ctx, in, tf, r, limit)
+	page, err := c.history.Adjusted(ctx, in, tf, adj, r, limit)
 	bars := page.Candles
 	if err != nil || len(bars) == 0 {
 		return page, nil, d, err //nolint:wrapcheck // History's own errors, such as a *marketdata.SourceError
@@ -229,11 +237,11 @@ func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketd
 		if !ok {
 			bar = 24 * time.Hour
 		}
-		if warm, err = c.history.Candles(ctx, in, tf, marketdata.Range{From: from, To: bars[0].T}, int((bars[0].T-from)/bar.Milliseconds())+1); err != nil {
+		if warm, err = c.history.Adjusted(ctx, in, tf, adj, marketdata.Range{From: from, To: bars[0].T}, int((bars[0].T-from)/bar.Milliseconds())+1); err != nil {
 			return marketdata.Page{}, nil, d, err //nolint:wrapcheck // as above
 		}
 	} else if n := d.WarmUp(p) + d.Settle(p); n > 0 {
-		if warm, err = c.history.Candles(ctx, in, tf, marketdata.Range{From: 0, To: bars[0].T}, n); err != nil {
+		if warm, err = c.history.Adjusted(ctx, in, tf, adj, marketdata.Range{From: 0, To: bars[0].T}, n); err != nil {
 			return marketdata.Page{}, nil, d, err //nolint:wrapcheck // as above
 		}
 	}
@@ -343,6 +351,11 @@ type series struct {
 	first   int64 // the open time of the first loaded bar, or MinInt64 if the source keeps none older
 	snaps   []snapshot
 	pos     int64 // open time of the newest bar processed, closed or forming
+	// An adjusted series loads again once an update reaches until, the next
+	// ex-date, or the corporate actions change from version.
+	until   int64
+	version int64
+	stale   bool
 }
 
 type entry struct {
@@ -415,7 +428,11 @@ func (s *series) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		s.c.log.Error("an indicator series lost its candles; loading it again", "series", s.key.String(), logx.KeyErr, err)
+		if errors.Is(err, errAdjustedAgain) {
+			s.c.log.Info("loading an indicator series again, as the corporate actions its bars are adjusted for changed", "series", s.key.String())
+		} else {
+			s.c.log.Error("an indicator series lost its candles; loading it again", "series", s.key.String(), logx.KeyErr, err)
+		}
 		s.mu.Lock()
 		s.ready = false
 		s.notify()
@@ -444,6 +461,12 @@ func (s *series) follow(ctx context.Context) error {
 			return err
 		case u := <-candles:
 			s.apply(u)
+			s.mu.Lock()
+			stale := s.stale
+			s.mu.Unlock()
+			if stale {
+				return errAdjustedAgain
+			}
 		case g := <-gaps:
 			if err := s.backfill(ctx, g); err != nil && ctx.Err() == nil {
 				s.c.log.Warn("apply a backfill to an indicator series", "series", s.key.String(), logx.KeyErr, err)
@@ -451,6 +474,10 @@ func (s *series) follow(ctx context.Context) error {
 		}
 	}
 }
+
+// errAdjustedAgain ends following an adjusted series whose bars now read
+// adjusted for other corporate actions.
+var errAdjustedAgain = errors.New("the corporate actions changed")
 
 func forward[T any](ctx context.Context, sub *bus.Sub[T], to chan<- T) error {
 	for {
@@ -474,12 +501,14 @@ func (s *series) load(ctx context.Context) error {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
 	limit := RingSize + s.d.WarmUp(s.p) + s.d.Settle(s.p)
-	page, err := s.c.history.Candles(ctx, s.in, s.key.TF, marketdata.Range{From: 0, To: math.MaxInt64}, limit)
+	version := s.c.history.ActionsVersion()
+	page, err := s.c.history.Adjusted(ctx, s.in, s.key.TF, s.key.Adjust, marketdata.Range{From: 0, To: math.MaxInt64}, limit)
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
 	bars := page.Candles
 	s.mu.Lock()
+	s.until, s.version, s.stale = page.Until, version, false
 	s.ind, s.fresh = ind, ind.Snapshot()
 	s.ring, s.base = nil, 0
 	s.snaps = []snapshot{{0, s.fresh}}
@@ -522,6 +551,11 @@ func (s *series) waitReady(ctx context.Context) error {
 // apply processes a candle update of the series.
 func (s *series) apply(u marketdata.CandleUpdate) {
 	s.mu.Lock()
+	if s.key.Adjust != marketdata.Raw && (u.T >= s.until || s.c.history.ActionsVersion() != s.version) {
+		s.stale = true
+		s.mu.Unlock()
+		return
+	}
 	var events []Event
 	if u.Closed {
 		events = s.merge([]marketdata.Candle{candle(u)})
@@ -542,6 +576,11 @@ func (s *series) backfill(ctx context.Context, g marketdata.Gap) error {
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
+	adjusted, err := s.c.history.Adjust(ctx, s.in, s.key.TF, s.key.Adjust, bars)
+	if err != nil {
+		return fmt.Errorf("indicator series %s: %w", s.key, err)
+	}
+	bars = adjusted.Candles
 	s.mu.Lock()
 	events := s.merge(bars)
 	if g.Status == marketdata.GapUnrecoverable {
