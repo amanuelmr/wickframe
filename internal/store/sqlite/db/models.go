@@ -104,6 +104,13 @@ type CandleGap struct {
 	UpdatedAt    int64
 }
 
+type CorporateAction struct {
+	InstrumentID int64
+	ExDate       string
+	Kind         string
+	Value        float64
+}
+
 type DataSource struct {
 	ID          []byte
 	Connector   string
