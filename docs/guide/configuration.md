@@ -30,7 +30,7 @@ shows each value and where it came from, but never a secret's value.
 | `security.secretKeyFile` | `WICKFRAME_SECURITY_SECRET_KEY_FILE` |  |  | A file holding the secret key, instead of `security.secretKey`. |
 | `auth.session.idleTimeout` | `WICKFRAME_AUTH_SESSION_IDLE_TIMEOUT` |  | `168h` | Server mode: a session unused this long ends. |
 | `auth.session.lifetime` | `WICKFRAME_AUTH_SESSION_LIFETIME` |  | `720h` | Server mode: a session ends this long after sign-in, used or not. |
-| `auth.oidc.issuer` | `WICKFRAME_AUTH_OIDC_ISSUER` |  |  | Server mode: the OpenID Connect issuer URL to offer single sign-on with, such as `https://accounts.example.com`; none turns it off. |
+| `auth.oidc.issuer` | `WICKFRAME_AUTH_OIDC_ISSUER` |  |  | Server mode: the URL of the OpenID Connect issuer to offer single sign-on with, exactly as its ID tokens name it; none turns it off. |
 | `auth.oidc.clientID` | `WICKFRAME_AUTH_OIDC_CLIENT_ID` |  |  | The client ID registered at the issuer. |
 | `auth.oidc.clientSecret` | `WICKFRAME_AUTH_OIDC_CLIENT_SECRET`, or a file named by `WICKFRAME_AUTH_OIDC_CLIENT_SECRET_FILE` |  |  | The client secret registered at the issuer. Secret: never printed. |
 | `auth.oidc.name` | `WICKFRAME_AUTH_OIDC_NAME` |  | `single sign-on` | What the sign-in button calls the issuer, such as `Google`. |

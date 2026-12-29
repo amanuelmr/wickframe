@@ -183,7 +183,7 @@ var keys = []key{
 	{name: "security.secretKeyFile", def: "", doc: "A file holding the secret key, instead of `security.secretKey`."},
 	{name: "auth.session.idleTimeout", def: "168h", doc: "Server mode: a session unused this long ends."},
 	{name: "auth.session.lifetime", def: "720h", doc: "Server mode: a session ends this long after sign-in, used or not."},
-	{name: "auth.oidc.issuer", def: "", doc: "Server mode: the OpenID Connect issuer URL to offer single sign-on with, such as `https://accounts.example.com`; none turns it off."},
+	{name: "auth.oidc.issuer", def: "", doc: "Server mode: the URL of the OpenID Connect issuer to offer single sign-on with, exactly as its ID tokens name it; none turns it off."},
 	{name: "auth.oidc.clientID", def: "", doc: "The client ID registered at the issuer."},
 	{name: "auth.oidc.clientSecret", def: "", secret: true, file: true, doc: "The client secret registered at the issuer."},
 	{name: "auth.oidc.name", def: "single sign-on", doc: "What the sign-in button calls the issuer, such as `Google`."},
