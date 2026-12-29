@@ -53,6 +53,21 @@ type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
 } : DistributeReadOnlyOverUnions<T>;
 
 /**
+ * The new PublicKeyCredential, as its toJSON() gives it.
+ */
+export type AddPasskeyInputBodyCredential = {[key: string]: unknown};
+
+export interface AddPasskeyInputBody {
+  /** The new PublicKeyCredential, as its toJSON() gives it. */
+  credential: AddPasskeyInputBodyCredential;
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+}
+
+/**
  * once disables the alert when it fires; once_per_bar fires once a bar; once_per_bar_close on closed bars only; every_time on each edge, re-arming after rearmSeconds once the condition has been false.
  */
 export type AlertBodyPolicy = typeof AlertBodyPolicy[keyof typeof AlertBodyPolicy];
@@ -694,6 +709,14 @@ export const AuditEntryAction = {
   channel_delete: 'channel_delete',
   candle_import: 'candle_import',
   corporate_actions_import: 'corporate_actions_import',
+  reauth: 'reauth',
+  passkey_add: 'passkey_add',
+  passkey_remove: 'passkey_remove',
+  totp_enable: 'totp_enable',
+  totp_disable: 'totp_disable',
+  recovery_codes: 'recovery_codes',
+  oidc_link: 'oidc_link',
+  oidc_unlink: 'oidc_unlink',
 } as const;
 
 /**
@@ -1053,6 +1076,15 @@ export interface ChannelTest {
   status?: number;
 }
 
+export interface CodeInputBody {
+  /**
+     * A code from the authenticator app.
+     * @minLength 6
+     * @maxLength 8
+     */
+  code: string;
+}
+
 /**
  * JSON Schema of the settings, the secret ones marked writeOnly: a source sets those in credentials.
  */
@@ -1234,6 +1266,11 @@ export interface CreateWatchlistInputBody {
 }
 
 export interface Credentials {
+  /**
+     * A code from the user's authenticator app, or a recovery code, if they set one up: without it their sign-in is refused with a 401 naming body.code.
+     * @maxLength 32
+     */
+  code?: string;
   /**
      * @minLength 1
      * @maxLength 128
@@ -1462,6 +1499,15 @@ export interface LayoutPage {
   nextPageToken?: string;
 }
 
+export interface LinkUserInputBody {
+  /**
+     * The issuer's sub claim of the person.
+     * @minLength 1
+     * @maxLength 255
+     */
+  subject: string;
+}
+
 export interface ListChannelKindsResponse {
   /** By kind. */
   items: ChannelKind[];
@@ -1475,6 +1521,31 @@ export interface ListChannelsResponse {
 export interface ListConnectorsResponse {
   /** By ID. */
   items: ConnectorType[];
+}
+
+export interface OidcLink {
+  createdAt: string;
+  email?: string;
+  id: string;
+  issuer: string;
+}
+
+export interface Passkey {
+  createdAt: string;
+  id: string;
+  /** Absent if it was never used to sign in. */
+  lastUsedAt?: string;
+  name: string;
+}
+
+/**
+ * The PublicKeyCredential the browser got, as its toJSON() gives it.
+ */
+export type PasskeySignInInputBodyCredential = {[key: string]: unknown};
+
+export interface PasskeySignInInputBody {
+  /** The PublicKeyCredential the browser got, as its toJSON() gives it. */
+  credential: PasskeySignInInputBodyCredential;
 }
 
 export interface PasswordInputBody {
@@ -1606,10 +1677,45 @@ export interface PutWatchlistItemsInputBody {
   sections: WatchlistSection[];
 }
 
+export interface ReauthInputBody {
+  /**
+     * A code from the user's authenticator app, in place of the password.
+     * @maxLength 32
+     */
+  code?: string;
+  /** @maxLength 128 */
+  password?: string;
+}
+
+export interface RecoveryCodesOutputBody {
+  /** Each signs in once in place of a code from the authenticator app; they are not shown again. */
+  codes: string[];
+}
+
+export interface RenamePasskeyInputBody {
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+}
+
 export interface SecretState {
   configured: boolean;
   /** The value's last 4 characters, for a value long enough not to be given away by them. */
   last4?: string;
+}
+
+export interface SecurityOutputBody {
+  /** The single sign-on identities linked to the user, oldest first. */
+  identities: OidcLink[];
+  /** Oldest first. */
+  passkeys: Passkey[];
+  /** Until when the user may change how they sign in without confirming who they are; absent if they must now. */
+  recentUntil?: string;
+  recoveryCodesLeft: number;
+  /** Whether a code from an authenticator app is asked for after the password. */
+  totp: boolean;
 }
 
 /**
@@ -1622,6 +1728,13 @@ export const SessionOutputBodyMode = {
   personal: 'personal',
   server: 'server',
 } as const;
+
+export interface SignInStruct {
+  /** What the single sign-on button calls the issuer; absent when it is off. */
+  oidc?: string;
+  /** Whether passkeys may sign in. */
+  passkeys: boolean;
+}
 
 export type UserRole = typeof UserRole[keyof typeof UserRole];
 
@@ -1645,6 +1758,8 @@ export interface SessionOutputBody {
   mode: SessionOutputBodyMode;
   /** Server mode has no admin yet: first-run setup makes one. */
   setupRequired: boolean;
+  /** The ways to sign in besides a password, in server mode. */
+  signIn: SignInStruct;
   /** The signed-in user; absent when signed out. */
   user?: User;
 }
@@ -1773,6 +1888,13 @@ export interface StartImportInputBody {
 export interface TokensOutputBody {
   /** Newest first. */
   items: Token[];
+}
+
+export interface TotpSetupOutputBody {
+  /** The base32 secret, to type into an authenticator app. */
+  secret: string;
+  /** The otpauth:// URI of the secret, for a QR code. */
+  uri: string;
 }
 
 export interface UsersOutputBody {
@@ -2103,6 +2225,10 @@ export const ListDeliveriesStatus = {
   delivered: 'delivered',
   failed: 'failed',
 } as const;
+
+export type PasskeyRequestOptions200 = {[key: string]: unknown};
+
+export type PasskeyCreationOptions200 = {[key: string]: unknown};
 
 export type DeleteSourceParams = {
   /** Deletes the source even if watchlists or layouts use it; they then show its instruments as not configured. */
@@ -6395,6 +6521,535 @@ export const useSignIn = <TError = ErrorType<Problem>,
       return useMutation(getSignInMutationOptions(options), queryClient);
     }
 
+export const getUnlinkOIDCUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/session/oidc-identities/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Unlinks one of the signed-in user's identities at the issuer. Needs a recent sign-in.
+ * @summary Unlink a single sign-on identity
+ */
+export const unlinkOIDC = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getUnlinkOIDCUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getUnlinkOIDCMutationKey = () => ['unlinkOIDC'] as const;
+
+export const getUnlinkOIDCMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkOIDC>>, TError,UnlinkOIDCMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unlinkOIDC>>, TError,UnlinkOIDCMutationVariables, TContext> => {
+
+const mutationKey = getUnlinkOIDCMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unlinkOIDC>>, UnlinkOIDCMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  unlinkOIDC(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnlinkOIDCMutationResult = NonNullable<Awaited<ReturnType<typeof unlinkOIDC>>>
+
+    export type UnlinkOIDCMutationError = ErrorType<Problem>
+    export type UnlinkOIDCMutationVariables = {id: string}
+
+    /**
+ * Unlinks one of the signed-in user's identities at the issuer. Needs a recent sign-in.
+ * @summary Unlink a single sign-on identity
+ */
+export const useUnlinkOIDC = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkOIDC>>, TError,UnlinkOIDCMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unlinkOIDC>>,
+        TError,
+        UnlinkOIDCMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnlinkOIDCMutationOptions(options), queryClient);
+    }
+
+export const getSignInWithPasskeyUrl = () => {
+
+
+
+
+  return `/api/v1/session/passkey`
+}
+
+/**
+ * Signs in, in a new session, with the passkey the browser got with the options from passkeyRequestOptions. A passkey verifies its user, so it needs no second factor. A passkey whose signature counter went back, as a cloned one's does, is refused.
+ * @summary Sign in with a passkey
+ */
+export const signInWithPasskey = async (passkeySignInInputBody: PasskeySignInInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<User> => {
+
+  return apiFetch<User>(getSignInWithPasskeyUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(passkeySignInInputBody)
+  }
+);}
+
+
+
+
+
+export const getSignInWithPasskeyMutationKey = () => ['signInWithPasskey'] as const;
+
+export const getSignInWithPasskeyMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signInWithPasskey>>, TError,SignInWithPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof signInWithPasskey>>, TError,SignInWithPasskeyMutationVariables, TContext> => {
+
+const mutationKey = getSignInWithPasskeyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof signInWithPasskey>>, SignInWithPasskeyMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  signInWithPasskey(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SignInWithPasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof signInWithPasskey>>>
+    export type SignInWithPasskeyMutationBody = PasskeySignInInputBody
+    export type SignInWithPasskeyMutationError = ErrorType<Problem>
+    export type SignInWithPasskeyMutationVariables = {data: PasskeySignInInputBody}
+
+    /**
+ * Signs in, in a new session, with the passkey the browser got with the options from passkeyRequestOptions. A passkey verifies its user, so it needs no second factor. A passkey whose signature counter went back, as a cloned one's does, is refused.
+ * @summary Sign in with a passkey
+ */
+export const useSignInWithPasskey = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signInWithPasskey>>, TError,SignInWithPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof signInWithPasskey>>,
+        TError,
+        SignInWithPasskeyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSignInWithPasskeyMutationOptions(options), queryClient);
+    }
+
+export const getPasskeyRequestOptionsUrl = () => {
+
+
+
+
+  return `/api/v1/session/passkey/options`
+}
+
+/**
+ * Returns the options to sign in with any passkey of this server with, which must verify the user.
+ * @summary Start signing in with a passkey
+ */
+export const passkeyRequestOptions = async ( options?: Parameters<typeof apiFetch>[1]): Promise<PasskeyRequestOptions200> => {
+
+  return apiFetch<PasskeyRequestOptions200>(getPasskeyRequestOptionsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPasskeyRequestOptionsMutationKey = () => ['passkeyRequestOptions'] as const;
+
+export const getPasskeyRequestOptionsMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof passkeyRequestOptions>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof passkeyRequestOptions>>, TError,void, TContext> => {
+
+const mutationKey = getPasskeyRequestOptionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof passkeyRequestOptions>>, void> = () => {
+
+
+          return  passkeyRequestOptions(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PasskeyRequestOptionsMutationResult = NonNullable<Awaited<ReturnType<typeof passkeyRequestOptions>>>
+
+    export type PasskeyRequestOptionsMutationError = ErrorType<Problem>
+
+
+    /**
+ * Returns the options to sign in with any passkey of this server with, which must verify the user.
+ * @summary Start signing in with a passkey
+ */
+export const usePasskeyRequestOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof passkeyRequestOptions>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof passkeyRequestOptions>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getPasskeyRequestOptionsMutationOptions(options), queryClient);
+    }
+
+export const getAddPasskeyUrl = () => {
+
+
+
+
+  return `/api/v1/session/passkeys`
+}
+
+/**
+ * Stores the passkey made with the options from passkeyCreationOptions, under a name. Needs a recent sign-in.
+ * @summary Add a passkey
+ */
+export const addPasskey = async (addPasskeyInputBody: AddPasskeyInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Passkey> => {
+
+  return apiFetch<Passkey>(getAddPasskeyUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(addPasskeyInputBody)
+  }
+);}
+
+
+
+
+
+export const getAddPasskeyMutationKey = () => ['addPasskey'] as const;
+
+export const getAddPasskeyMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addPasskey>>, TError,AddPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addPasskey>>, TError,AddPasskeyMutationVariables, TContext> => {
+
+const mutationKey = getAddPasskeyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addPasskey>>, AddPasskeyMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  addPasskey(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddPasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof addPasskey>>>
+    export type AddPasskeyMutationBody = AddPasskeyInputBody
+    export type AddPasskeyMutationError = ErrorType<Problem>
+    export type AddPasskeyMutationVariables = {data: AddPasskeyInputBody}
+
+    /**
+ * Stores the passkey made with the options from passkeyCreationOptions, under a name. Needs a recent sign-in.
+ * @summary Add a passkey
+ */
+export const useAddPasskey = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addPasskey>>, TError,AddPasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addPasskey>>,
+        TError,
+        AddPasskeyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddPasskeyMutationOptions(options), queryClient);
+    }
+
+export const getPasskeyCreationOptionsUrl = () => {
+
+
+
+
+  return `/api/v1/session/passkeys/options`
+}
+
+/**
+ * Returns the options to create a passkey for the signed-in user with, which must verify the user. Needs a recent sign-in.
+ * @summary Start adding a passkey
+ */
+export const passkeyCreationOptions = async ( options?: Parameters<typeof apiFetch>[1]): Promise<PasskeyCreationOptions200> => {
+
+  return apiFetch<PasskeyCreationOptions200>(getPasskeyCreationOptionsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPasskeyCreationOptionsMutationKey = () => ['passkeyCreationOptions'] as const;
+
+export const getPasskeyCreationOptionsMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof passkeyCreationOptions>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof passkeyCreationOptions>>, TError,void, TContext> => {
+
+const mutationKey = getPasskeyCreationOptionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof passkeyCreationOptions>>, void> = () => {
+
+
+          return  passkeyCreationOptions(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PasskeyCreationOptionsMutationResult = NonNullable<Awaited<ReturnType<typeof passkeyCreationOptions>>>
+
+    export type PasskeyCreationOptionsMutationError = ErrorType<Problem>
+
+
+    /**
+ * Returns the options to create a passkey for the signed-in user with, which must verify the user. Needs a recent sign-in.
+ * @summary Start adding a passkey
+ */
+export const usePasskeyCreationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof passkeyCreationOptions>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof passkeyCreationOptions>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getPasskeyCreationOptionsMutationOptions(options), queryClient);
+    }
+
+export const getRemovePasskeyUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/session/passkeys/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Revokes one of the signed-in user's passkeys at once. Needs a recent sign-in.
+ * @summary Remove a passkey
+ */
+export const removePasskey = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRemovePasskeyUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRemovePasskeyMutationKey = () => ['removePasskey'] as const;
+
+export const getRemovePasskeyMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removePasskey>>, TError,RemovePasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof removePasskey>>, TError,RemovePasskeyMutationVariables, TContext> => {
+
+const mutationKey = getRemovePasskeyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removePasskey>>, RemovePasskeyMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  removePasskey(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemovePasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof removePasskey>>>
+
+    export type RemovePasskeyMutationError = ErrorType<Problem>
+    export type RemovePasskeyMutationVariables = {id: string}
+
+    /**
+ * Revokes one of the signed-in user's passkeys at once. Needs a recent sign-in.
+ * @summary Remove a passkey
+ */
+export const useRemovePasskey = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removePasskey>>, TError,RemovePasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removePasskey>>,
+        TError,
+        RemovePasskeyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemovePasskeyMutationOptions(options), queryClient);
+    }
+
+export const getRenamePasskeyUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/session/passkeys/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary Rename a passkey
+ */
+export const renamePasskey = async (id: string,
+    renamePasskeyInputBody: RenamePasskeyInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getRenamePasskeyUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(renamePasskeyInputBody)
+  }
+);}
+
+
+
+
+
+export const getRenamePasskeyMutationKey = () => ['renamePasskey'] as const;
+
+export const getRenamePasskeyMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renamePasskey>>, TError,RenamePasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renamePasskey>>, TError,RenamePasskeyMutationVariables, TContext> => {
+
+const mutationKey = getRenamePasskeyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renamePasskey>>, RenamePasskeyMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  renamePasskey(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenamePasskeyMutationResult = NonNullable<Awaited<ReturnType<typeof renamePasskey>>>
+    export type RenamePasskeyMutationBody = RenamePasskeyInputBody
+    export type RenamePasskeyMutationError = ErrorType<Problem>
+    export type RenamePasskeyMutationVariables = {id: string;data: RenamePasskeyInputBody}
+
+    /** @summary Rename a passkey */
+export const useRenamePasskey = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renamePasskey>>, TError,RenamePasskeyMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renamePasskey>>,
+        TError,
+        RenamePasskeyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenamePasskeyMutationOptions(options), queryClient);
+    }
+
 export const getChangePasswordUrl = () => {
 
 
@@ -6469,6 +7124,500 @@ export const useChangePassword = <TError = ErrorType<Problem>,
         TContext
       > => {
       return useMutation(getChangePasswordMutationOptions(options), queryClient);
+    }
+
+export const getReauthenticateUrl = () => {
+
+
+
+
+  return `/api/v1/session/reauth`
+}
+
+/**
+ * Confirms the signed-in user with their password or a code from their authenticator app, in a new session, so they may change how they sign in for 5m0s. Signing in again does too.
+ * @summary Confirm it is you
+ */
+export const reauthenticate = async (reauthInputBody: ReauthInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getReauthenticateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(reauthInputBody)
+  }
+);}
+
+
+
+
+
+export const getReauthenticateMutationKey = () => ['reauthenticate'] as const;
+
+export const getReauthenticateMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reauthenticate>>, TError,ReauthenticateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reauthenticate>>, TError,ReauthenticateMutationVariables, TContext> => {
+
+const mutationKey = getReauthenticateMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reauthenticate>>, ReauthenticateMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  reauthenticate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReauthenticateMutationResult = NonNullable<Awaited<ReturnType<typeof reauthenticate>>>
+    export type ReauthenticateMutationBody = ReauthInputBody
+    export type ReauthenticateMutationError = ErrorType<Problem>
+    export type ReauthenticateMutationVariables = {data: ReauthInputBody}
+
+    /**
+ * Confirms the signed-in user with their password or a code from their authenticator app, in a new session, so they may change how they sign in for 5m0s. Signing in again does too.
+ * @summary Confirm it is you
+ */
+export const useReauthenticate = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reauthenticate>>, TError,ReauthenticateMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reauthenticate>>,
+        TError,
+        ReauthenticateMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReauthenticateMutationOptions(options), queryClient);
+    }
+
+export const getRegenerateRecoveryCodesUrl = () => {
+
+
+
+
+  return `/api/v1/session/recovery-codes`
+}
+
+/**
+ * Replaces the signed-in user's recovery codes with 10 new ones. Needs a recent sign-in.
+ * @summary Get new recovery codes
+ */
+export const regenerateRecoveryCodes = async ( options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryCodesOutputBody> => {
+
+  return apiFetch<RecoveryCodesOutputBody>(getRegenerateRecoveryCodesUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRegenerateRecoveryCodesMutationKey = () => ['regenerateRecoveryCodes'] as const;
+
+export const getRegenerateRecoveryCodesMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof regenerateRecoveryCodes>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof regenerateRecoveryCodes>>, TError,void, TContext> => {
+
+const mutationKey = getRegenerateRecoveryCodesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof regenerateRecoveryCodes>>, void> = () => {
+
+
+          return  regenerateRecoveryCodes(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RegenerateRecoveryCodesMutationResult = NonNullable<Awaited<ReturnType<typeof regenerateRecoveryCodes>>>
+
+    export type RegenerateRecoveryCodesMutationError = ErrorType<Problem>
+
+
+    /**
+ * Replaces the signed-in user's recovery codes with 10 new ones. Needs a recent sign-in.
+ * @summary Get new recovery codes
+ */
+export const useRegenerateRecoveryCodes = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof regenerateRecoveryCodes>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof regenerateRecoveryCodes>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRegenerateRecoveryCodesMutationOptions(options), queryClient);
+    }
+
+export const getGetSecurityUrl = () => {
+
+
+
+
+  return `/api/v1/session/security`
+}
+
+/**
+ * Returns the signed-in user's second factor, passkeys and single sign-on identities.
+ * @summary Get how you sign in
+ */
+export const getSecurity = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SecurityOutputBody> => {
+
+  return apiFetch<SecurityOutputBody>(getGetSecurityUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSecurityQueryKey = () => {
+    return [
+    `/api/v1/session/security`
+    ] as const;
+    }
+
+
+export const getGetSecurityQueryOptions = <TData = Awaited<ReturnType<typeof getSecurity>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSecurity>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSecurityQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSecurity>>> = ({ signal }) => getSecurity({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSecurity>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSecurityQueryResult = NonNullable<Awaited<ReturnType<typeof getSecurity>>>
+export type GetSecurityQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the signed-in user's second factor, passkeys and single sign-on identities.
+ * @summary Get how you sign in
+ */
+export function useGetSecurity<TData = Awaited<ReturnType<typeof getSecurity>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSecurity>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSecurity>>,
+          TError,
+          Awaited<ReturnType<typeof getSecurity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in user's second factor, passkeys and single sign-on identities.
+ * @summary Get how you sign in
+ */
+export function useGetSecurity<TData = Awaited<ReturnType<typeof getSecurity>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSecurity>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSecurity>>,
+          TError,
+          Awaited<ReturnType<typeof getSecurity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in user's second factor, passkeys and single sign-on identities.
+ * @summary Get how you sign in
+ */
+export function useGetSecurity<TData = Awaited<ReturnType<typeof getSecurity>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSecurity>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the signed-in user's second factor, passkeys and single sign-on identities.
+ * @summary Get how you sign in
+ */
+export function useGetSecurity<TData = Awaited<ReturnType<typeof getSecurity>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSecurity>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSecurityQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDisableTOTPUrl = () => {
+
+
+
+
+  return `/api/v1/session/totp`
+}
+
+/**
+ * Stops asking for a code after the password, and deletes the recovery codes. Needs a recent sign-in.
+ * @summary Turn off the authenticator app
+ */
+export const disableTOTP = async ( options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDisableTOTPUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisableTOTPMutationKey = () => ['disableTOTP'] as const;
+
+export const getDisableTOTPMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disableTOTP>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disableTOTP>>, TError,void, TContext> => {
+
+const mutationKey = getDisableTOTPMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disableTOTP>>, void> = () => {
+
+
+          return  disableTOTP(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisableTOTPMutationResult = NonNullable<Awaited<ReturnType<typeof disableTOTP>>>
+
+    export type DisableTOTPMutationError = ErrorType<Problem>
+
+
+    /**
+ * Stops asking for a code after the password, and deletes the recovery codes. Needs a recent sign-in.
+ * @summary Turn off the authenticator app
+ */
+export const useDisableTOTP = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disableTOTP>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof disableTOTP>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getDisableTOTPMutationOptions(options), queryClient);
+    }
+
+export const getEnableTOTPUrl = () => {
+
+
+
+
+  return `/api/v1/session/totp`
+}
+
+/**
+ * Confirms a code from the app set up with startTOTP, so a code is asked for after the password from now on, and returns 10 recovery codes. Needs a recent sign-in.
+ * @summary Turn on the authenticator app
+ */
+export const enableTOTP = async (codeInputBody: CodeInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<RecoveryCodesOutputBody> => {
+
+  return apiFetch<RecoveryCodesOutputBody>(getEnableTOTPUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(codeInputBody)
+  }
+);}
+
+
+
+
+
+export const getEnableTOTPMutationKey = () => ['enableTOTP'] as const;
+
+export const getEnableTOTPMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enableTOTP>>, TError,EnableTOTPMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof enableTOTP>>, TError,EnableTOTPMutationVariables, TContext> => {
+
+const mutationKey = getEnableTOTPMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enableTOTP>>, EnableTOTPMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  enableTOTP(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EnableTOTPMutationResult = NonNullable<Awaited<ReturnType<typeof enableTOTP>>>
+    export type EnableTOTPMutationBody = CodeInputBody
+    export type EnableTOTPMutationError = ErrorType<Problem>
+    export type EnableTOTPMutationVariables = {data: CodeInputBody}
+
+    /**
+ * Confirms a code from the app set up with startTOTP, so a code is asked for after the password from now on, and returns 10 recovery codes. Needs a recent sign-in.
+ * @summary Turn on the authenticator app
+ */
+export const useEnableTOTP = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enableTOTP>>, TError,EnableTOTPMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof enableTOTP>>,
+        TError,
+        EnableTOTPMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEnableTOTPMutationOptions(options), queryClient);
+    }
+
+export const getStartTOTPUrl = () => {
+
+
+
+
+  return `/api/v1/session/totp/setup`
+}
+
+/**
+ * Makes a new secret for an authenticator app (RFC 6238: 30 s, 6 digits, SHA-1). It is asked for after the password only once enableTOTP confirms a code from it. Needs a recent sign-in.
+ * @summary Start setting up an authenticator app
+ */
+export const startTOTP = async ( options?: Parameters<typeof apiFetch>[1]): Promise<TotpSetupOutputBody> => {
+
+  return apiFetch<TotpSetupOutputBody>(getStartTOTPUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartTOTPMutationKey = () => ['startTOTP'] as const;
+
+export const getStartTOTPMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTOTP>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startTOTP>>, TError,void, TContext> => {
+
+const mutationKey = getStartTOTPMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startTOTP>>, void> = () => {
+
+
+          return  startTOTP(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartTOTPMutationResult = NonNullable<Awaited<ReturnType<typeof startTOTP>>>
+
+    export type StartTOTPMutationError = ErrorType<Problem>
+
+
+    /**
+ * Makes a new secret for an authenticator app (RFC 6238: 30 s, 6 digits, SHA-1). It is asked for after the password only once enableTOTP confirms a code from it. Needs a recent sign-in.
+ * @summary Start setting up an authenticator app
+ */
+export const useStartTOTP = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTOTP>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startTOTP>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getStartTOTPMutationOptions(options), queryClient);
     }
 
 export const getSetUpUrl = () => {
@@ -7590,6 +8739,83 @@ export const useUpdateUser = <TError = ErrorType<Problem>,
         TContext
       > => {
       return useMutation(getUpdateUserMutationOptions(options), queryClient);
+    }
+
+export const getLinkUserOIDCUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/users/${encodeURIComponent(String(id))}/oidc-identities`
+}
+
+/**
+ * Links the issuer's subject to a user, so they can sign in with it. The subject is the issuer's ID of the person, not their email.
+ * @summary Link a single sign-on identity to a user
+ */
+export const linkUserOIDC = async (id: string,
+    linkUserInputBody: LinkUserInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getLinkUserOIDCUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(linkUserInputBody)
+  }
+);}
+
+
+
+
+
+export const getLinkUserOIDCMutationKey = () => ['linkUserOIDC'] as const;
+
+export const getLinkUserOIDCMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkUserOIDC>>, TError,LinkUserOIDCMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkUserOIDC>>, TError,LinkUserOIDCMutationVariables, TContext> => {
+
+const mutationKey = getLinkUserOIDCMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkUserOIDC>>, LinkUserOIDCMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  linkUserOIDC(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LinkUserOIDCMutationResult = NonNullable<Awaited<ReturnType<typeof linkUserOIDC>>>
+    export type LinkUserOIDCMutationBody = LinkUserInputBody
+    export type LinkUserOIDCMutationError = ErrorType<Problem>
+    export type LinkUserOIDCMutationVariables = {id: string;data: LinkUserInputBody}
+
+    /**
+ * Links the issuer's subject to a user, so they can sign in with it. The subject is the issuer's ID of the person, not their email.
+ * @summary Link a single sign-on identity to a user
+ */
+export const useLinkUserOIDC = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkUserOIDC>>, TError,LinkUserOIDCMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof linkUserOIDC>>,
+        TError,
+        LinkUserOIDCMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLinkUserOIDCMutationOptions(options), queryClient);
     }
 
 export const getListWatchlistsUrl = (params?: ListWatchlistsParams,) => {

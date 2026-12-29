@@ -1,5 +1,20 @@
 components:
   schemas:
+    AddPasskeyInputBody:
+      additionalProperties: false
+      properties:
+        credential:
+          additionalProperties: {}
+          description: The new PublicKeyCredential, as its toJSON() gives it.
+          type: object
+        name:
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - name
+        - credential
+      type: object
     AlertBody:
       additionalProperties: false
       properties:
@@ -576,6 +591,14 @@ components:
             - channel_delete
             - candle_import
             - corporate_actions_import
+            - reauth
+            - passkey_add
+            - passkey_remove
+            - totp_enable
+            - totp_disable
+            - recovery_codes
+            - oidc_link
+            - oidc_unlink
           type: string
         actor:
           description: The user who acted; absent for none, such as a failed sign-in or a command run on the host.
@@ -893,6 +916,17 @@ components:
       required:
         - ok
       type: object
+    CodeInputBody:
+      additionalProperties: false
+      properties:
+        code:
+          description: A code from the authenticator app.
+          maxLength: 8
+          minLength: 6
+          type: string
+      required:
+        - code
+      type: object
     ConnectorType:
       additionalProperties: false
       properties:
@@ -1114,6 +1148,10 @@ components:
     Credentials:
       additionalProperties: false
       properties:
+        code:
+          description: "A code from the user's authenticator app, or a recovery code, if they set one up: without it their sign-in is refused with a 401 naming body.code."
+          maxLength: 32
+          type: string
         password:
           maxLength: 128
           minLength: 1
@@ -1768,6 +1806,17 @@ components:
       required:
         - items
       type: object
+    LinkUserInputBody:
+      additionalProperties: false
+      properties:
+        subject:
+          description: The issuer's sub claim of the person.
+          maxLength: 255
+          minLength: 1
+          type: string
+      required:
+        - subject
+      type: object
     ListChannelKindsResponse:
       additionalProperties: false
       properties:
@@ -1800,6 +1849,24 @@ components:
           type: array
       required:
         - items
+      type: object
+    OidcLink:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        email:
+          type: string
+        id:
+          format: uuid
+          type: string
+        issuer:
+          type: string
+      required:
+        - id
+        - issuer
+        - createdAt
       type: object
     Output:
       additionalProperties: false
@@ -1898,6 +1965,36 @@ components:
         - id
         - title
         - schema
+      type: object
+    Passkey:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        lastUsedAt:
+          description: Absent if it was never used to sign in.
+          format: date-time
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - createdAt
+      type: object
+    PasskeySignInInputBody:
+      additionalProperties: false
+      properties:
+        credential:
+          additionalProperties: {}
+          description: The PublicKeyCredential the browser got, as its toJSON() gives it.
+          type: object
+      required:
+        - credential
       type: object
     PasswordInputBody:
       additionalProperties: false
@@ -2058,6 +2155,28 @@ components:
       required:
         - sections
       type: object
+    ReauthInputBody:
+      additionalProperties: false
+      properties:
+        code:
+          description: A code from the user's authenticator app, in place of the password.
+          maxLength: 32
+          type: string
+        password:
+          maxLength: 128
+          type: string
+      type: object
+    RecoveryCodesOutputBody:
+      additionalProperties: false
+      properties:
+        codes:
+          description: Each signs in once in place of a code from the authenticator app; they are not shown again.
+          items:
+            type: string
+          type: array
+      required:
+        - codes
+      type: object
     Reference:
       additionalProperties: false
       properties:
@@ -2070,6 +2189,16 @@ components:
       required:
         - doc
       type: object
+    RenamePasskeyInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
     SecretState:
       additionalProperties: false
       properties:
@@ -2080,6 +2209,35 @@ components:
           type: string
       required:
         - configured
+      type: object
+    SecurityOutputBody:
+      additionalProperties: false
+      properties:
+        identities:
+          description: The single sign-on identities linked to the user, oldest first.
+          items:
+            $ref: "#/components/schemas/OidcLink"
+          type: array
+        passkeys:
+          description: Oldest first.
+          items:
+            $ref: "#/components/schemas/Passkey"
+          type: array
+        recentUntil:
+          description: Until when the user may change how they sign in without confirming who they are; absent if they must now.
+          format: date-time
+          type: string
+        recoveryCodesLeft:
+          format: int64
+          type: integer
+        totp:
+          description: Whether a code from an authenticator app is asked for after the password.
+          type: boolean
+      required:
+        - totp
+        - recoveryCodesLeft
+        - passkeys
+        - identities
       type: object
     SessionOutputBody:
       additionalProperties: false
@@ -2093,12 +2251,16 @@ components:
         setupRequired:
           description: "Server mode has no admin yet: first-run setup makes one."
           type: boolean
+        signIn:
+          $ref: "#/components/schemas/SignInStruct"
+          description: The ways to sign in besides a password, in server mode.
         user:
           $ref: "#/components/schemas/User"
           description: The signed-in user; absent when signed out.
       required:
         - mode
         - setupRequired
+        - signIn
       type: object
     SetupInputBody:
       additionalProperties: false
@@ -2136,6 +2298,18 @@ components:
       required:
         - param
         - sign
+      type: object
+    SignInStruct:
+      additionalProperties: false
+      properties:
+        oidc:
+          description: What the single sign-on button calls the issuer; absent when it is off.
+          type: string
+        passkeys:
+          description: Whether passkeys may sign in.
+          type: boolean
+      required:
+        - passkeys
       type: object
     Source:
       additionalProperties: false
@@ -2350,6 +2524,19 @@ components:
           type: array
       required:
         - items
+      type: object
+    TotpSetupOutputBody:
+      additionalProperties: false
+      properties:
+        secret:
+          description: The base32 secret, to type into an authenticator app.
+          type: string
+        uri:
+          description: The otpauth:// URI of the secret, for a QR code.
+          type: string
+      required:
+        - secret
+        - uri
       type: object
     User:
       additionalProperties: false
@@ -4619,6 +4806,303 @@ paths:
       summary: Sign in
       tags:
         - Session
+  /api/v1/session/oidc-identities/{id}:
+    delete:
+      description: Unlinks one of the signed-in user's identities at the issuer. Needs a recent sign-in.
+      operationId: unlinkOIDC
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Unlink a single sign-on identity
+      tags:
+        - Session
+  /api/v1/session/passkey:
+    post:
+      description: Signs in, in a new session, with the passkey the browser got with the options from passkeyRequestOptions. A passkey verifies its user, so it needs no second factor. A passkey whose signature counter went back, as a cloned one's does, is refused.
+      operationId: signInWithPasskey
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeySignInInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Sign in with a passkey
+      tags:
+        - Session
+  /api/v1/session/passkey/options:
+    post:
+      description: Returns the options to sign in with any passkey of this server with, which must verify the user.
+      operationId: passkeyRequestOptions
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Start signing in with a passkey
+      tags:
+        - Session
+  /api/v1/session/passkeys:
+    post:
+      description: Stores the passkey made with the options from passkeyCreationOptions, under a name. Needs a recent sign-in.
+      operationId: addPasskey
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddPasskeyInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Passkey"
+          description: Created
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Add a passkey
+      tags:
+        - Session
+  /api/v1/session/passkeys/options:
+    post:
+      description: Returns the options to create a passkey for the signed-in user with, which must verify the user. Needs a recent sign-in.
+      operationId: passkeyCreationOptions
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Start adding a passkey
+      tags:
+        - Session
+  /api/v1/session/passkeys/{id}:
+    delete:
+      description: Revokes one of the signed-in user's passkeys at once. Needs a recent sign-in.
+      operationId: removePasskey
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Remove a passkey
+      tags:
+        - Session
+    patch:
+      operationId: renamePasskey
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenamePasskeyInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Rename a passkey
+      tags:
+        - Session
   /api/v1/session/password:
     put:
       description: Replaces the signed-in user's password, given the current one. Every other session of theirs ends at once.
@@ -4651,6 +5135,243 @@ paths:
                 $ref: "#/components/schemas/Problem"
           description: Internal Server Error
       summary: Change your password
+      tags:
+        - Session
+  /api/v1/session/reauth:
+    post:
+      description: Confirms the signed-in user with their password or a code from their authenticator app, in a new session, so they may change how they sign in for 5m0s. Signing in again does too.
+      operationId: reauthenticate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReauthInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Confirm it is you
+      tags:
+        - Session
+  /api/v1/session/recovery-codes:
+    post:
+      description: Replaces the signed-in user's recovery codes with 10 new ones. Needs a recent sign-in.
+      operationId: regenerateRecoveryCodes
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodesOutputBody"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Get new recovery codes
+      tags:
+        - Session
+  /api/v1/session/security:
+    get:
+      description: Returns the signed-in user's second factor, passkeys and single sign-on identities.
+      operationId: getSecurity
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityOutputBody"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Get how you sign in
+      tags:
+        - Session
+  /api/v1/session/totp:
+    delete:
+      description: Stops asking for a code after the password, and deletes the recovery codes. Needs a recent sign-in.
+      operationId: disableTOTP
+      responses:
+        "204":
+          description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Turn off the authenticator app
+      tags:
+        - Session
+    post:
+      description: Confirms a code from the app set up with startTOTP, so a code is asked for after the password from now on, and returns 10 recovery codes. Needs a recent sign-in.
+      operationId: enableTOTP
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodeInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodesOutputBody"
+          description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Turn on the authenticator app
+      tags:
+        - Session
+  /api/v1/session/totp/setup:
+    post:
+      description: "Makes a new secret for an authenticator app (RFC 6238: 30 s, 6 digits, SHA-1). It is asked for after the password only once enableTOTP confirms a code from it. Needs a recent sign-in."
+      operationId: startTOTP
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpSetupOutputBody"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Start setting up an authenticator app
       tags:
         - Session
   /api/v1/setup:
@@ -5226,6 +5947,53 @@ paths:
                 $ref: "#/components/schemas/Problem"
           description: Internal Server Error
       summary: Change a user's role
+      tags:
+        - Users
+  /api/v1/users/{id}/oidc-identities:
+    post:
+      description: Links the issuer's subject to a user, so they can sign in with it. The subject is the issuer's ID of the person, not their email.
+      operationId: linkUserOIDC
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkUserInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Link a single sign-on identity to a user
       tags:
         - Users
   /api/v1/watchlists:

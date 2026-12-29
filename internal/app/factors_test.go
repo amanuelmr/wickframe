@@ -208,7 +208,7 @@ func TestOIDCSignInFRUSER03(t *testing.T) {
 		t.Errorf("session signIn.oidc = %q, want the configured name", got)
 	}
 	c := s.client(t)
-	if loc := oidcSignIn(c, iss, false, ident, nil); !strings.HasPrefix(loc, "/signin?error=") || whoami(c).User != nil {
+	if loc := oidcSignIn(c, iss, false, ident, nil); !strings.HasPrefix(loc, "/?signInError=") || whoami(c).User != nil {
 		t.Fatalf("an identity linked to no one, with users not made = %q, want refused", loc)
 	}
 	root.must(http.StatusNoContent, http.MethodPost, "/api/v1/users/"+ann.ID+"/oidc-identities", map[string]string{"subject": "ann-at-idp"}, nil)
@@ -229,7 +229,7 @@ func TestOIDCSignInFRUSER03(t *testing.T) {
 		}
 		// The flow is used up.
 		c.must(http.StatusFound, http.MethodGet, cb, nil, nil)
-		if loc := c.header.Get("Location"); !strings.HasPrefix(loc, "/signin?error=") {
+		if loc := c.header.Get("Location"); !strings.HasPrefix(loc, "/?signInError=") {
 			t.Errorf("the callback again = %q, want refused", loc)
 		}
 	})
@@ -256,7 +256,7 @@ func TestOIDCSignInFRUSER03(t *testing.T) {
 			for k, v := range tc.claims {
 				claims[k] = v
 			}
-			if loc := oidcSignIn(c, iss, false, claims, tc.edit); !strings.HasPrefix(loc, "/signin?error=") || whoami(c).User != nil {
+			if loc := oidcSignIn(c, iss, false, claims, tc.edit); !strings.HasPrefix(loc, "/?signInError=") || whoami(c).User != nil {
 				t.Errorf("callback sent the browser to %q, want refused", loc)
 			}
 		})
@@ -270,7 +270,7 @@ func TestOIDCSignInFRUSER03(t *testing.T) {
 		q.Set("state", "forged")
 		u.RawQuery = q.Encode()
 		c.must(http.StatusFound, http.MethodGet, u.RequestURI(), nil, nil)
-		if loc := c.header.Get("Location"); !strings.HasPrefix(loc, "/signin?error=") || whoami(c).User != nil {
+		if loc := c.header.Get("Location"); !strings.HasPrefix(loc, "/?signInError=") || whoami(c).User != nil {
 			t.Errorf("callback sent the browser to %q, want refused", loc)
 		}
 	})
@@ -281,7 +281,7 @@ func TestOIDCSignInFRUSER03(t *testing.T) {
 		code := strings.SplitN(strings.SplitN(cb, "code=", 2)[1], "&", 2)[0]
 		victimStart, _ := url.Parse(start(victim, false))
 		victim.must(http.StatusFound, http.MethodGet, "/api/v1/session/oidc/callback?code="+code+"&state="+url.QueryEscape(victimStart.Query().Get("state")), nil, nil)
-		if loc := victim.header.Get("Location"); !strings.HasPrefix(loc, "/signin?error=") || whoami(victim).User != nil {
+		if loc := victim.header.Get("Location"); !strings.HasPrefix(loc, "/?signInError=") || whoami(victim).User != nil {
 			t.Errorf("callback sent the browser to %q, want refused", loc)
 		}
 	})

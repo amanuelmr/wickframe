@@ -165,6 +165,7 @@ func registerOIDC(api huma.API, s Services, h authHelpers) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "startOIDC",
+		Hidden:      true, // a browser navigation, not an API call (docs/guide/auth.md)
 		Method:      http.MethodGet,
 		Path:        "/api/v1/session/oidc/start",
 		Summary:     "Sign in with single sign-on",
@@ -205,6 +206,7 @@ func registerOIDC(api huma.API, s Services, h authHelpers) {
 
 	huma.Register(api, huma.Operation{
 		OperationID:   "finishOIDC",
+		Hidden:        true, // a browser navigation, not an API call (docs/guide/auth.md)
 		Method:        http.MethodGet,
 		Path:          "/api/v1/session/oidc/callback",
 		Summary:       "Finish single sign-on",
@@ -231,7 +233,7 @@ func registerOIDC(api huma.API, s Services, h authHelpers) {
 			if flow.Link != "" {
 				return &redirectOutput{Location: "/settings/security?error=" + url.QueryEscape(reason)}, nil
 			}
-			return &redirectOutput{Location: "/signin?error=" + url.QueryEscape(reason)}, nil
+			return &redirectOutput{Location: "/?signInError=" + url.QueryEscape(reason)}, nil
 		}
 		switch {
 		case raw == "" || json.Unmarshal([]byte(raw), &flow) != nil:
