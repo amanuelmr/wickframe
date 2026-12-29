@@ -104,6 +104,10 @@ func actor(ctx context.Context) identity.User {
 // owner returns the ID whose resources an operation reads and changes.
 func owner(ctx context.Context) id.ID { return actor(ctx).ID }
 
+// User returns the ID of the user a request that RequireUser let through is
+// of.
+func User(ctx context.Context) id.ID { return owner(ctx) }
+
 // authorize resolves the principal of each request and enforces the
 // operation's access.
 func (s Services) authorize(api huma.API) func(huma.Context, func(huma.Context)) {
@@ -184,7 +188,7 @@ func (s Services) RequireUser(next http.Handler) http.Handler {
 		case c.token && !slices.Contains(c.scopes, identity.ScopeRead):
 			http.Error(w, "this API token lacks the read scope", http.StatusForbidden)
 		default:
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 		}
 	})
 }
