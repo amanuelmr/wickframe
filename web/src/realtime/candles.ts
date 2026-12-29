@@ -215,6 +215,7 @@ export class CandleConnection {
   private closed = false;
   private everOpened = false;
   private unreachable = false;
+  private signedOut = false;
 
   constructor(private readonly url: string) {}
 
@@ -300,6 +301,7 @@ export class CandleConnection {
     this.ws = ws;
     ws.onopen = () => {
       this.everOpened = true;
+      this.signedOut = false;
       for (const sub of this.subs.values()) {
         sub.opts.onStatus?.('connected');
         this.sendSubscribe(sub);
@@ -309,8 +311,15 @@ export class CandleConnection {
     ws.onclose = (e: CloseEvent) => {
       for (const sub of this.subs.values()) this.drop(sub);
       this.forgetLeaving();
-      // 1008 needs the user to sign in again, which a retry cannot do.
-      if (this.closed || e.code === 1008) return;
+      // 1008 ends a session that was signed out, or renewed as when the user
+      // confirms who they are. One reconnect tells which: if it does not open,
+      // the user must sign in again, which a retry cannot do.
+      if (this.closed || this.signedOut) return;
+      if (e.code === 1008) {
+        this.signedOut = true;
+        this.connect();
+        return;
+      }
       if (!this.everOpened && this.failures + 1 >= maxAttemptsBeforeOpen) {
         this.unreachable = true;
         for (const sub of this.subs.values()) sub.opts.onStatus?.('unreachable');
