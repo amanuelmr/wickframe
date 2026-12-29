@@ -76,6 +76,7 @@ type layout struct {
 	SchemaVersion int32     `json:"schemaVersion" doc:"Version of the doc's schema."`
 	Default       bool      `json:"default" doc:"Whether it opens on start."`
 	Drawings      int       `json:"drawings" doc:"How many drawings it holds, on every instrument."`
+	Access        string    `json:"access" enum:"owner,edit,read" doc:"What the caller may do: as its owner, edit it as shared with them, or only read it."`
 	Version       int32     `json:"version" doc:"The stored version, also sent as the ETag."`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
@@ -231,7 +232,7 @@ func registerLayouts(api huma.API, s Services) {
 		Description: "Renames a layout, replaces its document or makes it the default, as a JSON Merge Patch. " +
 			"If-Match must name the stored version: without it the answer is 428, and for another version 412, whose body holds the layout as stored.",
 		Tags:   []string{"Layouts"},
-		Errors: []int{http.StatusNotFound, http.StatusConflict, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
+		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
 		Responses: map[string]*huma.Response{"412": {
 			Description: "The change was made to a version no longer stored",
 			Content: map[string]*huma.MediaType{"application/problem+json": {
@@ -280,10 +281,10 @@ func registerLayouts(api huma.API, s Services) {
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/layouts/{id}",
 		Summary:       "Delete a layout",
-		Description:   "Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409).",
+		Description:   "Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409), and only its owner deletes it (403).",
 		Tags:          []string{"Layouts"},
 		DefaultStatus: http.StatusNoContent,
-		Errors:        []int{http.StatusNotFound, http.StatusConflict},
+		Errors:        []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *layoutInput) (*struct{}, error) {
 		lid, err := id.Parse(in.ID)
 		if err != nil {
@@ -295,6 +296,8 @@ func registerLayouts(api huma.API, s Services) {
 			return nil, huma.Error404NotFound("no layout " + in.ID)
 		case errors.Is(err, workspace.ErrLastLayout):
 			return nil, huma.Error409Conflict("the last layout cannot be deleted")
+		case errors.Is(err, workspace.ErrForbidden):
+			return nil, huma.Error403Forbidden("only its owner deletes a layout")
 		case err != nil:
 			s.Log.ErrorContext(ctx, "delete layout", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -315,6 +318,8 @@ func layoutResponse(ctx context.Context, s Services, l workspace.Layout, err err
 		return nil, invalidField(invalid.Field, invalid.Message, nil)
 	case errors.Is(err, workspace.ErrNotFound):
 		return nil, huma.Error404NotFound("no such layout")
+	case errors.Is(err, workspace.ErrForbidden):
+		return nil, huma.Error403Forbidden("this layout is shared with you read-only, and only its owner makes it a default")
 	case errors.Is(err, workspace.ErrNameTaken):
 		return nil, huma.Error409Conflict("a layout named "+strconv.Quote(strings.TrimSpace(name))+" exists",
 			&huma.ErrorDetail{Location: "body.name", Message: "is used by another layout", Value: name})
@@ -336,7 +341,7 @@ func invalidField(at, message string, v any) error {
 
 func toLayout(l workspace.Layout) (layout, error) {
 	out := layout{
-		ID: l.ID.String(), Name: l.Name, SchemaVersion: l.SchemaVersion, Default: l.Default, Drawings: l.Drawings,
+		ID: l.ID.String(), Name: l.Name, SchemaVersion: l.SchemaVersion, Default: l.Default, Drawings: l.Drawings, Access: string(l.Access),
 		Version: l.Version, CreatedAt: time.UnixMilli(l.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(l.UpdatedAt).UTC(),
 	}
 	return out, json.Unmarshal(l.Doc, &out.Doc)

@@ -59,7 +59,7 @@ type auditEntry struct {
 	ID        string            `json:"id" format:"uuid"`
 	At        time.Time         `json:"at"`
 	Actor     string            `json:"actor,omitempty" format:"uuid" doc:"The user who acted; absent for none, such as a failed sign-in or a command run on the host."`
-	Action    string            `json:"action" enum:"sign_in,sign_out,setup,password_change,password_reset,user_create,role_change,token_create,token_revoke,source_create,source_update,source_delete,channel_create,channel_update,channel_delete,candle_import,corporate_actions_import,reauth,passkey_add,passkey_remove,totp_enable,totp_disable,recovery_codes,oidc_link,oidc_unlink"`
+	Action    string            `json:"action" enum:"sign_in,sign_out,setup,password_change,password_reset,user_create,role_change,token_create,token_revoke,source_create,source_update,source_delete,channel_create,channel_update,channel_delete,candle_import,corporate_actions_import,reauth,passkey_add,passkey_remove,totp_enable,totp_disable,recovery_codes,oidc_link,oidc_unlink,share,unshare"`
 	Target    string            `json:"target" doc:"What it was done to, such as user:<id>, token:<id>, source:<id> or channel:<id>."`
 	IP        string            `json:"ip"`
 	UserAgent string            `json:"userAgent"`

@@ -10,6 +10,7 @@ import { LayoutStore, Refused } from './layout-store';
 const layout = (id: string, name: string, more: Partial<Layout> = {}): Layout => ({
   id,
   name,
+  access: 'owner',
   doc: {
     panes: [
       { instrument: 'binance:BTCUSDT', tf: '1h', type: 'candles', volume: true, indicators: [] },

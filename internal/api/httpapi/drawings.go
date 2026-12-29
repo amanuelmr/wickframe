@@ -80,7 +80,7 @@ func registerDrawings(api huma.API, s Services) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/drawings",
 		Summary:     "Drawings",
-		Description: "Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.",
+		Description: "Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.",
 		Tags:        []string{"Drawings"},
 		Errors:      []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *drawingsInput) (*struct{ Body drawingList }, error) {
@@ -107,7 +107,7 @@ func registerDrawings(api huma.API, s Services) {
 		Description: "Creates, updates and deletes the drawings of a layout on one instrument, all or none, and returns its drawings there. " +
 			"A change made to a version no longer stored fails the batch with 409, whose body holds the drawings as stored.",
 		Tags:   []string{"Drawings"},
-		Errors: []int{http.StatusNotFound, http.StatusUnprocessableEntity},
+		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity},
 		Responses: map[string]*huma.Response{"409": {
 			Description: "A change was made to a version no longer stored",
 			Content: map[string]*huma.MediaType{"application/problem+json": {
@@ -141,6 +141,8 @@ func registerDrawings(api huma.API, s Services) {
 			return nil, huma.Error422UnprocessableEntity(invalid.Message, &huma.ErrorDetail{Location: invalid.Field, Message: invalid.Message})
 		case errors.Is(err, workspace.ErrNotFound):
 			return nil, huma.Error404NotFound("no layout " + in.Body.Layout)
+		case errors.Is(err, workspace.ErrForbidden):
+			return nil, huma.Error403Forbidden("this layout is shared with you read-only")
 		case errors.Is(err, workspace.ErrVersionMismatch):
 			current, err := s.Workspace.Drawings(ctx, owner(ctx), lid, in.Body.Instrument)
 			if err != nil {
