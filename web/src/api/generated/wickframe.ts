@@ -717,6 +717,8 @@ export const AuditEntryAction = {
   recovery_codes: 'recovery_codes',
   oidc_link: 'oidc_link',
   oidc_unlink: 'oidc_unlink',
+  share: 'share',
+  unshare: 'unshare',
 } as const;
 
 /**
@@ -1447,7 +1449,21 @@ export interface InstrumentPage {
   nextPageToken?: string;
 }
 
+/**
+ * What the caller may do: as its owner, edit it as shared with them, or only read it.
+ */
+export type LayoutAccess = typeof LayoutAccess[keyof typeof LayoutAccess];
+
+
+export const LayoutAccess = {
+  owner: 'owner',
+  edit: 'edit',
+  read: 'read',
+} as const;
+
 export interface Layout {
+  /** What the caller may do: as its owner, edit it as shared with them, or only read it. */
+  access: LayoutAccess;
   createdAt: string;
   /** Whether it opens on start. */
   default: boolean;
@@ -1672,6 +1688,28 @@ export interface Problem {
   type: ProblemType;
 }
 
+/**
+ * read lets them see it; edit also lets them change it, but not share or delete it.
+ */
+export type PutShareInputBodyAccess = typeof PutShareInputBodyAccess[keyof typeof PutShareInputBodyAccess];
+
+
+export const PutShareInputBodyAccess = {
+  read: 'read',
+  edit: 'edit',
+} as const;
+
+export interface PutShareInputBody {
+  /** read lets them see it; edit also lets them change it, but not share or delete it. */
+  access: PutShareInputBodyAccess;
+  /**
+     * The user to share it with, who must be active.
+     * @minLength 1
+     * @maxLength 64
+     */
+  username: string;
+}
+
 export interface PutWatchlistItemsInputBody {
   /** Replaces the watchlist's sections and rows as a whole. */
   sections: WatchlistSection[];
@@ -1781,6 +1819,57 @@ export interface SetupInputBody {
      * @maxLength 64
      */
   username: string;
+}
+
+export type ShareAccess = typeof ShareAccess[keyof typeof ShareAccess];
+
+
+export const ShareAccess = {
+  read: 'read',
+  edit: 'edit',
+} as const;
+
+export interface Share {
+  access: ShareAccess;
+  createdAt: string;
+  userId: string;
+  username: string;
+}
+
+export interface ShareList {
+  /** By username. */
+  items: Share[];
+}
+
+export type SharedItemAccess = typeof SharedItemAccess[keyof typeof SharedItemAccess];
+
+
+export const SharedItemAccess = {
+  read: 'read',
+  edit: 'edit',
+} as const;
+
+export type SharedItemKind = typeof SharedItemKind[keyof typeof SharedItemKind];
+
+
+export const SharedItemKind = {
+  layout: 'layout',
+  watchlist: 'watchlist',
+} as const;
+
+export interface SharedItem {
+  access: SharedItemAccess;
+  id: string;
+  kind: SharedItemKind;
+  name: string;
+  /** The owner's username. */
+  owner: string;
+  updatedAt: string;
+}
+
+export interface SharedList {
+  /** By name. */
+  items: SharedItem[];
 }
 
 /**
@@ -1902,7 +1991,21 @@ export interface UsersOutputBody {
   items: User[];
 }
 
+/**
+ * What the caller may do: as its owner, edit it as shared with them, or only read it.
+ */
+export type WatchlistAccess = typeof WatchlistAccess[keyof typeof WatchlistAccess];
+
+
+export const WatchlistAccess = {
+  owner: 'owner',
+  edit: 'edit',
+  read: 'read',
+} as const;
+
 export interface Watchlist {
+  /** What the caller may do: as its owner, edit it as shared with them, or only read it. */
+  access: WatchlistAccess;
   createdAt: string;
   id: string;
   name: string;
@@ -3853,7 +3956,7 @@ export const getListDrawingsUrl = (params: ListDrawingsParams,) => {
 }
 
 /**
- * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
+ * Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.
  * @summary Drawings
  */
 export const listDrawings = async (params: ListDrawingsParams, options?: Parameters<typeof apiFetch>[1]): Promise<DrawingList> => {
@@ -3901,7 +4004,7 @@ export type ListDrawingsQueryError = ErrorType<Problem>
 
 
 /**
- * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
+ * Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -3915,7 +4018,7 @@ export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
+ * Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -3929,7 +4032,7 @@ export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
+ * Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -3937,7 +4040,7 @@ export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
+ * Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.
  * @summary Drawings
  */
 export function useListDrawings<TData = Awaited<ReturnType<typeof listDrawings>>, TError = ErrorType<Problem>>(
@@ -5099,7 +5202,7 @@ export const getDeleteLayoutUrl = (id: string,) => {
 }
 
 /**
- * Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409).
+ * Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409), and only its owner deletes it (403).
  * @summary Delete a layout
  */
 export const deleteLayout = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -5152,7 +5255,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteLayoutMutationVariables = {id: string}
 
     /**
- * Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409).
+ * Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409), and only its owner deletes it (403).
  * @summary Delete a layout
  */
 export const useDeleteLayout = <TError = ErrorType<Problem>,
@@ -5342,6 +5445,275 @@ export const useUpdateLayout = <TError = ErrorType<Problem | LayoutConflict>,
         TContext
       > => {
       return useMutation(getUpdateLayoutMutationOptions(options), queryClient);
+    }
+
+export const getListLayoutSharesUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/layouts/${encodeURIComponent(String(id))}/shares`
+}
+
+/**
+ * Only its owner sees who a layout is shared with.
+ * @summary Who a layout is shared with
+ */
+export const listLayoutShares = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ShareList> => {
+
+  return apiFetch<ShareList>(getListLayoutSharesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListLayoutSharesQueryKey = (id: string,) => {
+    return [
+    `/api/v1/layouts/${id}/shares`
+    ] as const;
+    }
+
+
+export const getListLayoutSharesQueryOptions = <TData = Awaited<ReturnType<typeof listLayoutShares>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayoutShares>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLayoutSharesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLayoutShares>>> = ({ signal }) => listLayoutShares(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLayoutShares>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListLayoutSharesQueryResult = NonNullable<Awaited<ReturnType<typeof listLayoutShares>>>
+export type ListLayoutSharesQueryError = ErrorType<Problem>
+
+
+/**
+ * Only its owner sees who a layout is shared with.
+ * @summary Who a layout is shared with
+ */
+export function useListLayoutShares<TData = Awaited<ReturnType<typeof listLayoutShares>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayoutShares>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLayoutShares>>,
+          TError,
+          Awaited<ReturnType<typeof listLayoutShares>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only its owner sees who a layout is shared with.
+ * @summary Who a layout is shared with
+ */
+export function useListLayoutShares<TData = Awaited<ReturnType<typeof listLayoutShares>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayoutShares>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLayoutShares>>,
+          TError,
+          Awaited<ReturnType<typeof listLayoutShares>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only its owner sees who a layout is shared with.
+ * @summary Who a layout is shared with
+ */
+export function useListLayoutShares<TData = Awaited<ReturnType<typeof listLayoutShares>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayoutShares>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only its owner sees who a layout is shared with.
+ * @summary Who a layout is shared with
+ */
+export function useListLayoutShares<TData = Awaited<ReturnType<typeof listLayoutShares>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLayoutShares>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListLayoutSharesQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getShareLayoutUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/layouts/${encodeURIComponent(String(id))}/shares`
+}
+
+/**
+ * Shares a layout with a user, or changes what they may do with it. Only its owner shares it, and only in server mode. A user it is shared with sees it under GET /shared.
+ * @summary Share a layout
+ */
+export const shareLayout = async (id: string,
+    putShareInputBody: PutShareInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Share> => {
+
+  return apiFetch<Share>(getShareLayoutUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(putShareInputBody)
+  }
+);}
+
+
+
+
+
+export const getShareLayoutMutationKey = () => ['shareLayout'] as const;
+
+export const getShareLayoutMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareLayout>>, TError,ShareLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shareLayout>>, TError,ShareLayoutMutationVariables, TContext> => {
+
+const mutationKey = getShareLayoutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shareLayout>>, ShareLayoutMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  shareLayout(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShareLayoutMutationResult = NonNullable<Awaited<ReturnType<typeof shareLayout>>>
+    export type ShareLayoutMutationBody = PutShareInputBody
+    export type ShareLayoutMutationError = ErrorType<Problem>
+    export type ShareLayoutMutationVariables = {id: string;data: PutShareInputBody}
+
+    /**
+ * Shares a layout with a user, or changes what they may do with it. Only its owner shares it, and only in server mode. A user it is shared with sees it under GET /shared.
+ * @summary Share a layout
+ */
+export const useShareLayout = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareLayout>>, TError,ShareLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof shareLayout>>,
+        TError,
+        ShareLayoutMutationVariables,
+        TContext
+      > => {
+      return useMutation(getShareLayoutMutationOptions(options), queryClient);
+    }
+
+export const getUnshareLayoutUrl = (id: string,
+    user: string,) => {
+
+
+
+
+  return `/api/v1/layouts/${encodeURIComponent(String(id))}/shares/${encodeURIComponent(String(user))}`
+}
+
+/**
+ * Ends a user's access to a layout at once, also on a WebSocket showing it. Only its owner does it.
+ * @summary Stop sharing a layout
+ */
+export const unshareLayout = async (id: string,
+    user: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getUnshareLayoutUrl(id,user),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getUnshareLayoutMutationKey = () => ['unshareLayout'] as const;
+
+export const getUnshareLayoutMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unshareLayout>>, TError,UnshareLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unshareLayout>>, TError,UnshareLayoutMutationVariables, TContext> => {
+
+const mutationKey = getUnshareLayoutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unshareLayout>>, UnshareLayoutMutationVariables> = (props) => {
+          const {id,user} = props ?? {};
+
+          return  unshareLayout(id,user,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnshareLayoutMutationResult = NonNullable<Awaited<ReturnType<typeof unshareLayout>>>
+
+    export type UnshareLayoutMutationError = ErrorType<Problem>
+    export type UnshareLayoutMutationVariables = {id: string;user: string}
+
+    /**
+ * Ends a user's access to a layout at once, also on a WebSocket showing it. Only its owner does it.
+ * @summary Stop sharing a layout
+ */
+export const useUnshareLayout = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unshareLayout>>, TError,UnshareLayoutMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unshareLayout>>,
+        TError,
+        UnshareLayoutMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnshareLayoutMutationOptions(options), queryClient);
     }
 
 export const getListChannelKindsUrl = () => {
@@ -7696,6 +8068,120 @@ export const useSetUp = <TError = ErrorType<Problem>,
       return useMutation(getSetUpMutationOptions(options), queryClient);
     }
 
+export const getListSharedUrl = () => {
+
+
+
+
+  return `/api/v1/shared`
+}
+
+/**
+ * Returns the layouts and watchlists other users share with the caller.
+ * @summary Shared with me
+ */
+export const listShared = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SharedList> => {
+
+  return apiFetch<SharedList>(getListSharedUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSharedQueryKey = () => {
+    return [
+    `/api/v1/shared`
+    ] as const;
+    }
+
+
+export const getListSharedQueryOptions = <TData = Awaited<ReturnType<typeof listShared>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShared>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSharedQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listShared>>> = ({ signal }) => listShared({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listShared>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSharedQueryResult = NonNullable<Awaited<ReturnType<typeof listShared>>>
+export type ListSharedQueryError = ErrorType<Problem>
+
+
+/**
+ * Returns the layouts and watchlists other users share with the caller.
+ * @summary Shared with me
+ */
+export function useListShared<TData = Awaited<ReturnType<typeof listShared>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShared>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listShared>>,
+          TError,
+          Awaited<ReturnType<typeof listShared>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the layouts and watchlists other users share with the caller.
+ * @summary Shared with me
+ */
+export function useListShared<TData = Awaited<ReturnType<typeof listShared>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShared>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listShared>>,
+          TError,
+          Awaited<ReturnType<typeof listShared>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the layouts and watchlists other users share with the caller.
+ * @summary Shared with me
+ */
+export function useListShared<TData = Awaited<ReturnType<typeof listShared>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShared>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the layouts and watchlists other users share with the caller.
+ * @summary Shared with me
+ */
+export function useListShared<TData = Awaited<ReturnType<typeof listShared>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listShared>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSharedQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getListSourcesUrl = () => {
 
 
@@ -9020,6 +9506,7 @@ export const getDeleteWatchlistUrl = (id: string,) => {
 }
 
 /**
+ * Only its owner deletes a watchlist (403).
  * @summary Delete a watchlist
  */
 export const deleteWatchlist = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
@@ -9071,7 +9558,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteWatchlistMutationError = ErrorType<Problem>
     export type DeleteWatchlistMutationVariables = {id: string}
 
-    /** @summary Delete a watchlist */
+    /**
+ * Only its owner deletes a watchlist (403).
+ * @summary Delete a watchlist
+ */
 export const useDeleteWatchlist = <TError = ErrorType<Problem>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteWatchlist>>, TError,DeleteWatchlistMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -9336,4 +9826,273 @@ export const useSetWatchlistItems = <TError = ErrorType<Problem | WatchlistConfl
         TContext
       > => {
       return useMutation(getSetWatchlistItemsMutationOptions(options), queryClient);
+    }
+
+export const getListWatchlistSharesUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/watchlists/${encodeURIComponent(String(id))}/shares`
+}
+
+/**
+ * Only its owner sees who a watchlist is shared with.
+ * @summary Who a watchlist is shared with
+ */
+export const listWatchlistShares = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ShareList> => {
+
+  return apiFetch<ShareList>(getListWatchlistSharesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWatchlistSharesQueryKey = (id: string,) => {
+    return [
+    `/api/v1/watchlists/${id}/shares`
+    ] as const;
+    }
+
+
+export const getListWatchlistSharesQueryOptions = <TData = Awaited<ReturnType<typeof listWatchlistShares>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWatchlistShares>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWatchlistSharesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWatchlistShares>>> = ({ signal }) => listWatchlistShares(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWatchlistShares>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWatchlistSharesQueryResult = NonNullable<Awaited<ReturnType<typeof listWatchlistShares>>>
+export type ListWatchlistSharesQueryError = ErrorType<Problem>
+
+
+/**
+ * Only its owner sees who a watchlist is shared with.
+ * @summary Who a watchlist is shared with
+ */
+export function useListWatchlistShares<TData = Awaited<ReturnType<typeof listWatchlistShares>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWatchlistShares>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWatchlistShares>>,
+          TError,
+          Awaited<ReturnType<typeof listWatchlistShares>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only its owner sees who a watchlist is shared with.
+ * @summary Who a watchlist is shared with
+ */
+export function useListWatchlistShares<TData = Awaited<ReturnType<typeof listWatchlistShares>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWatchlistShares>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWatchlistShares>>,
+          TError,
+          Awaited<ReturnType<typeof listWatchlistShares>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only its owner sees who a watchlist is shared with.
+ * @summary Who a watchlist is shared with
+ */
+export function useListWatchlistShares<TData = Awaited<ReturnType<typeof listWatchlistShares>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWatchlistShares>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only its owner sees who a watchlist is shared with.
+ * @summary Who a watchlist is shared with
+ */
+export function useListWatchlistShares<TData = Awaited<ReturnType<typeof listWatchlistShares>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWatchlistShares>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWatchlistSharesQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getShareWatchlistUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/watchlists/${encodeURIComponent(String(id))}/shares`
+}
+
+/**
+ * Shares a watchlist with a user, or changes what they may do with it. Only its owner shares it, and only in server mode. A user it is shared with sees it under GET /shared.
+ * @summary Share a watchlist
+ */
+export const shareWatchlist = async (id: string,
+    putShareInputBody: PutShareInputBody, options?: Parameters<typeof apiFetch>[1]): Promise<Share> => {
+
+  return apiFetch<Share>(getShareWatchlistUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(putShareInputBody)
+  }
+);}
+
+
+
+
+
+export const getShareWatchlistMutationKey = () => ['shareWatchlist'] as const;
+
+export const getShareWatchlistMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareWatchlist>>, TError,ShareWatchlistMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shareWatchlist>>, TError,ShareWatchlistMutationVariables, TContext> => {
+
+const mutationKey = getShareWatchlistMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shareWatchlist>>, ShareWatchlistMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  shareWatchlist(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShareWatchlistMutationResult = NonNullable<Awaited<ReturnType<typeof shareWatchlist>>>
+    export type ShareWatchlistMutationBody = PutShareInputBody
+    export type ShareWatchlistMutationError = ErrorType<Problem>
+    export type ShareWatchlistMutationVariables = {id: string;data: PutShareInputBody}
+
+    /**
+ * Shares a watchlist with a user, or changes what they may do with it. Only its owner shares it, and only in server mode. A user it is shared with sees it under GET /shared.
+ * @summary Share a watchlist
+ */
+export const useShareWatchlist = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareWatchlist>>, TError,ShareWatchlistMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof shareWatchlist>>,
+        TError,
+        ShareWatchlistMutationVariables,
+        TContext
+      > => {
+      return useMutation(getShareWatchlistMutationOptions(options), queryClient);
+    }
+
+export const getUnshareWatchlistUrl = (id: string,
+    user: string,) => {
+
+
+
+
+  return `/api/v1/watchlists/${encodeURIComponent(String(id))}/shares/${encodeURIComponent(String(user))}`
+}
+
+/**
+ * Ends a user's access to a watchlist at once, also on a WebSocket showing it. Only its owner does it.
+ * @summary Stop sharing a watchlist
+ */
+export const unshareWatchlist = async (id: string,
+    user: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getUnshareWatchlistUrl(id,user),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getUnshareWatchlistMutationKey = () => ['unshareWatchlist'] as const;
+
+export const getUnshareWatchlistMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unshareWatchlist>>, TError,UnshareWatchlistMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unshareWatchlist>>, TError,UnshareWatchlistMutationVariables, TContext> => {
+
+const mutationKey = getUnshareWatchlistMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unshareWatchlist>>, UnshareWatchlistMutationVariables> = (props) => {
+          const {id,user} = props ?? {};
+
+          return  unshareWatchlist(id,user,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnshareWatchlistMutationResult = NonNullable<Awaited<ReturnType<typeof unshareWatchlist>>>
+
+    export type UnshareWatchlistMutationError = ErrorType<Problem>
+    export type UnshareWatchlistMutationVariables = {id: string;user: string}
+
+    /**
+ * Ends a user's access to a watchlist at once, also on a WebSocket showing it. Only its owner does it.
+ * @summary Stop sharing a watchlist
+ */
+export const useUnshareWatchlist = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unshareWatchlist>>, TError,UnshareWatchlistMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unshareWatchlist>>,
+        TError,
+        UnshareWatchlistMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnshareWatchlistMutationOptions(options), queryClient);
     }

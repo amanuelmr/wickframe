@@ -18,6 +18,7 @@ function server() {
   let layout: Layout = {
     id: 'l1',
     name: 'Swing',
+    access: 'owner',
     doc: doc(),
     schemaVersion: 1,
     default: true,

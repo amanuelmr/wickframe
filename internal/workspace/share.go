@@ -130,14 +130,14 @@ func (s *Service) Shares(ctx context.Context, kind Kind, resource, user id.ID) (
 // Share gives grantee access to a resource of its owner, user, or changes the
 // access of an existing share.
 func (s *Service) Share(ctx context.Context, kind Kind, resource, user, grantee id.ID, a Access) (Share, error) {
+	if _, _, err := s.access(ctx, kind, resource, user, AccessOwner); err != nil {
+		return Share{}, err
+	}
 	if a != AccessRead && a != AccessEdit {
 		return Share{}, &ValidationError{Field: "body.access", Message: "must be read or edit"}
 	}
 	if grantee == user {
 		return Share{}, &ValidationError{Field: "body.username", Message: "is the owner"}
-	}
-	if _, _, err := s.access(ctx, kind, resource, user, AccessOwner); err != nil {
-		return Share{}, err
 	}
 	sh := Share{Kind: kind, Resource: resource, User: grantee, Access: a, CreatedAt: s.clock.Now().UnixMilli()}
 	if err := s.shares.PutShare(ctx, sh); err != nil {

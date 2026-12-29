@@ -44,6 +44,9 @@ const (
 	RecoveryCodes Action = "recovery_codes"
 	OIDCLink      Action = "oidc_link"
 	OIDCUnlink    Action = "oidc_unlink"
+	// Share gave a user access to a layout or watchlist, or changed it.
+	Share   Action = "share"
+	Unshare Action = "unshare"
 )
 
 // Auth reports whether a is a sign-in, or a change to who may sign in as a
@@ -53,7 +56,7 @@ func (a Action) Auth() bool {
 	case SignIn, SignOut, Setup, PasswordChange, PasswordReset, RoleChange, TokenCreate, TokenRevoke,
 		Reauth, PasskeyAdd, PasskeyRemove, TOTPEnable, TOTPDisable, RecoveryCodes, OIDCLink, OIDCUnlink:
 		return true
-	case UserCreate, SourceCreate, SourceUpdate, SourceDelete, ChannelCreate, ChannelUpdate, ChannelDelete, CandleImport, CorporateActionsImport:
+	case UserCreate, Share, Unshare, SourceCreate, SourceUpdate, SourceDelete, ChannelCreate, ChannelUpdate, ChannelDelete, CandleImport, CorporateActionsImport:
 	}
 	return false
 }

@@ -196,6 +196,18 @@ func (s *Service) Setup(ctx context.Context, token, username, pass string) (User
 	return s.repo.User(ctx, u.ID) //nolint:wrapcheck // the store names the operation
 }
 
+// ActiveUser returns the active user with a username, or ErrNotFound.
+func (s *Service) ActiveUser(ctx context.Context, username string) (User, error) {
+	u, _, err := s.repo.UserByName(ctx, UsernameKey(username))
+	if err == nil && u.Status != StatusActive {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("user %q: %w", username, err)
+	}
+	return u, nil
+}
+
 // Authenticate returns the active user with username and password. After
 // LockAfter consecutive failures the account is locked, with backoff; a locked
 // account fails as a wrong password does.

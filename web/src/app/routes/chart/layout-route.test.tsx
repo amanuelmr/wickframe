@@ -20,6 +20,7 @@ vi.mock('../../../features/chart/LiveChart', () => ({
 const stored: Layout = {
   id: '019b3a00-0000-7000-8000-0000000000a1',
   name: 'Swing',
+  access: 'owner',
   doc: {
     panes: [
       { instrument: 'binance:BTCUSDT', tf: '1h', type: 'line', volume: true, indicators: [] },

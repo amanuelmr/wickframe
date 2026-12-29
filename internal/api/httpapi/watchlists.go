@@ -30,6 +30,7 @@ type watchlist struct {
 	ID        string             `json:"id" format:"uuid"`
 	Name      string             `json:"name"`
 	Sections  []watchlistSection `json:"sections" doc:"In order; the first is unnamed."`
+	Access    string             `json:"access" enum:"owner,edit,read" doc:"What the caller may do: as its owner, edit it as shared with them, or only read it."`
 	Version   int32              `json:"version" doc:"The stored version, also sent as the ETag."`
 	CreatedAt time.Time          `json:"createdAt"`
 	UpdatedAt time.Time          `json:"updatedAt"`
@@ -201,7 +202,7 @@ func registerWatchlists(api huma.API, s Services) {
 		Summary:     "Rename a watchlist",
 		Description: "Renames a watchlist, as a JSON Merge Patch. " + precondition,
 		Tags:        []string{"Watchlists"},
-		Errors:      []int{http.StatusNotFound, http.StatusConflict, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
+		Errors:      []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
 		Responses:   conflict,
 	}, func(ctx context.Context, in *patchWatchlistInput) (*watchlistOutput, error) {
 		return change(ctx, in.ID, in.IfMatch, in.Body.Name, nil)
@@ -214,7 +215,7 @@ func registerWatchlists(api huma.API, s Services) {
 		Summary:     "Replace a watchlist's rows",
 		Description: "Replaces a watchlist's sections and their instruments, in order. " + precondition,
 		Tags:        []string{"Watchlists"},
-		Errors:      []int{http.StatusNotFound, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
+		Errors:      []int{http.StatusForbidden, http.StatusNotFound, http.StatusPreconditionRequired, http.StatusUnprocessableEntity},
 		Responses:   conflict,
 	}, func(ctx context.Context, in *putWatchlistItemsInput) (*watchlistOutput, error) {
 		return change(ctx, in.ID, in.IfMatch, nil, fromSections(in.Body.Sections))
@@ -225,9 +226,10 @@ func registerWatchlists(api huma.API, s Services) {
 		Method:        http.MethodDelete,
 		Path:          "/api/v1/watchlists/{id}",
 		Summary:       "Delete a watchlist",
+		Description:   "Only its owner deletes a watchlist (403).",
 		Tags:          []string{"Watchlists"},
 		DefaultStatus: http.StatusNoContent,
-		Errors:        []int{http.StatusNotFound},
+		Errors:        []int{http.StatusForbidden, http.StatusNotFound},
 	}, func(ctx context.Context, in *watchlistInput) (*struct{}, error) {
 		wid, err := id.Parse(in.ID)
 		if err != nil {
@@ -237,6 +239,8 @@ func registerWatchlists(api huma.API, s Services) {
 		switch {
 		case errors.Is(err, workspace.ErrNotFound):
 			return nil, huma.Error404NotFound("no watchlist " + in.ID)
+		case errors.Is(err, workspace.ErrForbidden):
+			return nil, huma.Error403Forbidden("only its owner deletes a watchlist")
 		case err != nil:
 			s.Log.ErrorContext(ctx, "delete watchlist", logx.KeyErr, err)
 			return nil, huma.Error500InternalServerError("")
@@ -266,6 +270,8 @@ func watchlistResponse(ctx context.Context, s Services, w workspace.Watchlist, e
 		return nil, invalidField(invalid.Field, invalid.Message, nil)
 	case errors.Is(err, workspace.ErrNotFound):
 		return nil, huma.Error404NotFound("no such watchlist")
+	case errors.Is(err, workspace.ErrForbidden):
+		return nil, huma.Error403Forbidden("this watchlist is shared with you read-only")
 	case errors.Is(err, workspace.ErrNameTaken):
 		return nil, huma.Error409Conflict("a watchlist named "+strconv.Quote(strings.TrimSpace(name))+" exists",
 			&huma.ErrorDetail{Location: "body.name", Message: "is used by another watchlist", Value: name})
@@ -278,7 +284,7 @@ func watchlistResponse(ctx context.Context, s Services, w workspace.Watchlist, e
 
 func toWatchlist(w workspace.Watchlist) watchlist {
 	out := watchlist{
-		ID: w.ID.String(), Name: w.Name, Sections: make([]watchlistSection, len(w.Sections)), Version: w.Version,
+		ID: w.ID.String(), Name: w.Name, Sections: make([]watchlistSection, len(w.Sections)), Access: string(w.Access), Version: w.Version,
 		CreatedAt: time.UnixMilli(w.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(w.UpdatedAt).UTC(),
 	}
 	for i, sec := range w.Sections {

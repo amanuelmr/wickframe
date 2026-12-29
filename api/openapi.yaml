@@ -599,6 +599,8 @@ components:
             - recovery_codes
             - oidc_link
             - oidc_unlink
+            - share
+            - unshare
           type: string
         actor:
           description: The user who acted; absent for none, such as a failed sign-in or a command run on the host.
@@ -1692,6 +1694,13 @@ components:
     Layout:
       additionalProperties: false
       properties:
+        access:
+          description: "What the caller may do: as its owner, edit it as shared with them, or only read it."
+          enum:
+            - owner
+            - edit
+            - read
+          type: string
         createdAt:
           format: date-time
           type: string
@@ -1727,6 +1736,7 @@ components:
         - schemaVersion
         - default
         - drawings
+        - access
         - version
         - createdAt
         - updatedAt
@@ -2144,6 +2154,24 @@ components:
         - title
         - status
       type: object
+    PutShareInputBody:
+      additionalProperties: false
+      properties:
+        access:
+          description: read lets them see it; edit also lets them change it, but not share or delete it.
+          enum:
+            - read
+            - edit
+          type: string
+        username:
+          description: The user to share it with, who must be active.
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - username
+        - access
+      type: object
     PutWatchlistItemsInputBody:
       additionalProperties: false
       properties:
@@ -2282,6 +2310,82 @@ components:
         - token
         - username
         - password
+      type: object
+    Share:
+      additionalProperties: false
+      properties:
+        access:
+          enum:
+            - read
+            - edit
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        userId:
+          format: uuid
+          type: string
+        username:
+          type: string
+      required:
+        - userId
+        - username
+        - access
+        - createdAt
+      type: object
+    ShareList:
+      additionalProperties: false
+      properties:
+        items:
+          description: By username.
+          items:
+            $ref: "#/components/schemas/Share"
+          type: array
+      required:
+        - items
+      type: object
+    SharedItem:
+      additionalProperties: false
+      properties:
+        access:
+          enum:
+            - read
+            - edit
+          type: string
+        id:
+          format: uuid
+          type: string
+        kind:
+          enum:
+            - layout
+            - watchlist
+          type: string
+        name:
+          type: string
+        owner:
+          description: The owner's username.
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+      required:
+        - kind
+        - id
+        - name
+        - owner
+        - access
+        - updatedAt
+      type: object
+    SharedList:
+      additionalProperties: false
+      properties:
+        items:
+          description: By name.
+          items:
+            $ref: "#/components/schemas/SharedItem"
+          type: array
+      required:
+        - items
       type: object
     Shift:
       additionalProperties: false
@@ -2579,6 +2683,13 @@ components:
     Watchlist:
       additionalProperties: false
       properties:
+        access:
+          description: "What the caller may do: as its owner, edit it as shared with them, or only read it."
+          enum:
+            - owner
+            - edit
+            - read
+          type: string
         createdAt:
           format: date-time
           type: string
@@ -2603,6 +2714,7 @@ components:
         - id
         - name
         - sections
+        - access
         - version
         - createdAt
         - updatedAt
@@ -3553,7 +3665,7 @@ paths:
         - Sources
   /api/v1/drawings:
     get:
-      description: Returns the drawings of one of the caller's layouts on an instrument, also for a source no longer configured.
+      description: Returns the drawings on an instrument of a layout the caller owns or that is shared with them, also for a source no longer configured.
       operationId: listDrawings
       parameters:
         - description: The layout the drawings are in.
@@ -3618,6 +3730,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/DrawingList"
           description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
         "404":
           content:
             application/problem+json:
@@ -4166,7 +4284,7 @@ paths:
         - Layouts
   /api/v1/layouts/{id}:
     delete:
-      description: Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409).
+      description: Deletes a layout and its drawings. If it was the default, the most recently changed other layout becomes the default. An owner's last layout cannot be deleted (409), and only its owner deletes it (403).
       operationId: deleteLayout
       parameters:
         - in: path
@@ -4178,6 +4296,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
         "404":
           content:
             application/problem+json:
@@ -4279,6 +4403,12 @@ paths:
             ETag:
               schema:
                 type: string
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
         "404":
           content:
             application/problem+json:
@@ -4318,6 +4448,151 @@ paths:
       summary: Change a layout
       tags:
         - Layouts
+  /api/v1/layouts/{id}/shares:
+    get:
+      description: Only its owner sees who a layout is shared with.
+      operationId: listLayoutShares
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareList"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Who a layout is shared with
+      tags:
+        - Layouts
+        - Sharing
+    post:
+      description: Shares a layout with a user, or changes what they may do with it. Only its owner shares it, and only in server mode. A user it is shared with sees it under GET /shared.
+      operationId: shareLayout
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutShareInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Share"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Share a layout
+      tags:
+        - Layouts
+        - Sharing
+  /api/v1/layouts/{id}/shares/{user}:
+    delete:
+      description: Ends a user's access to a layout at once, also on a WebSocket showing it. Only its owner does it.
+      operationId: unshareLayout
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: user
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Stop sharing a layout
+      tags:
+        - Layouts
+        - Sharing
   /api/v1/notification-channel-kinds:
     get:
       description: The kinds of notification channel, with their settings.
@@ -5434,6 +5709,26 @@ paths:
       summary: Make the first admin
       tags:
         - Session
+  /api/v1/shared:
+    get:
+      description: Returns the layouts and watchlists other users share with the caller.
+      operationId: listShared
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedList"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+      summary: Shared with me
+      tags:
+        - Sharing
   /api/v1/sources:
     get:
       description: Every data source, with its status.
@@ -6087,6 +6382,7 @@ paths:
         - Watchlists
   /api/v1/watchlists/{id}:
     delete:
+      description: Only its owner deletes a watchlist (403).
       operationId: deleteWatchlist
       parameters:
         - in: path
@@ -6098,6 +6394,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
         "404":
           content:
             application/problem+json:
@@ -6193,6 +6495,12 @@ paths:
             ETag:
               schema:
                 type: string
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
         "404":
           content:
             application/problem+json:
@@ -6266,6 +6574,12 @@ paths:
             ETag:
               schema:
                 type: string
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
         "404":
           content:
             application/problem+json:
@@ -6305,3 +6619,148 @@ paths:
       summary: Replace a watchlist's rows
       tags:
         - Watchlists
+  /api/v1/watchlists/{id}/shares:
+    get:
+      description: Only its owner sees who a watchlist is shared with.
+      operationId: listWatchlistShares
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareList"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Who a watchlist is shared with
+      tags:
+        - Watchlists
+        - Sharing
+    post:
+      description: Shares a watchlist with a user, or changes what they may do with it. Only its owner shares it, and only in server mode. A user it is shared with sees it under GET /shared.
+      operationId: shareWatchlist
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutShareInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Share"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Share a watchlist
+      tags:
+        - Watchlists
+        - Sharing
+  /api/v1/watchlists/{id}/shares/{user}:
+    delete:
+      description: Ends a user's access to a watchlist at once, also on a WebSocket showing it. Only its owner does it.
+      operationId: unshareWatchlist
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: user
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Stop sharing a watchlist
+      tags:
+        - Watchlists
+        - Sharing

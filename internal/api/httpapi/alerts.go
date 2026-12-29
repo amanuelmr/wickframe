@@ -227,8 +227,12 @@ func shape(d workspace.Drawing) alert.Shape {
 // DrawingShapes gives the alert engine the shapes of drawings.
 type DrawingShapes struct{ Workspace *workspace.Service }
 
-// Shape implements alert.Drawings.
+// Shape implements alert.Drawings. An alert follows only drawings of its
+// owner's own layouts: a change to a shared layout redraws its owner's alerts.
 func (d DrawingShapes) Shape(ctx context.Context, owner, layout, drawing id.ID, instrument string) (alert.Shape, error) {
+	if a, err := d.Workspace.AccessOf(ctx, workspace.KindLayout, layout, owner); err == nil && a != workspace.AccessOwner {
+		return alert.Shape{}, alert.ErrNotFound
+	}
 	ds, err := d.Workspace.Drawings(ctx, owner, layout, instrument)
 	if errors.Is(err, workspace.ErrNotFound) {
 		return alert.Shape{}, alert.ErrNotFound
