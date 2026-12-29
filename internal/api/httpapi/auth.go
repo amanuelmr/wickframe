@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
@@ -188,9 +189,53 @@ func (s Services) RequireUser(next http.Handler) http.Handler {
 		case c.token && !slices.Contains(c.scopes, identity.ScopeRead):
 			http.Error(w, "this API token lacks the read scope", http.StatusForbidden)
 		default:
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+			ctx := context.WithValue(r.Context(), callerKey{}, c)
+			if s.Sessions != nil {
+				ctx = context.WithValue(ctx, recheckKey{}, s.recheck(r, c))
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 		}
 	})
+}
+
+type recheckKey struct{}
+
+// SignedIn reports whether the session or API token that a request
+// RequireUser let through was made with still lets its user in, so a
+// connection that outlives the request can end when it does not.
+func SignedIn(ctx context.Context) (bool, error) {
+	f, _ := ctx.Value(recheckKey{}).(func(context.Context) (bool, error))
+	if f == nil {
+		return true, nil // personal mode
+	}
+	return f(ctx)
+}
+
+// recheck returns whether c's token is still valid with the read scope, or
+// their session was not signed out, has not expired, and was not ended by a
+// password, role or factor change.
+func (s Services) recheck(r *http.Request, c caller) func(context.Context) (bool, error) {
+	if raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return func(ctx context.Context) (bool, error) {
+			_, scopes, err := s.Identity.TokenPrincipal(ctx, raw)
+			if errors.Is(err, identity.ErrNotFound) {
+				return false, nil
+			}
+			return err == nil && slices.Contains(scopes, identity.ScopeRead), err
+		}
+	}
+	token := s.Sessions.Token(r.Context())
+	return func(ctx context.Context) (bool, error) {
+		_, found, err := s.Sessions.Store.(scs.CtxStore).FindCtx(ctx, token)
+		if err != nil || !found {
+			return false, err //nolint:wrapcheck // the caller only tells failure from no
+		}
+		_, err = s.Identity.Principal(ctx, c.ID, c.Epoch)
+		if errors.Is(err, identity.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}
 }
 
 // clientAddr returns the address of the client that made r. Only a request

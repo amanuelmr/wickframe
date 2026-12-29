@@ -116,6 +116,11 @@ companion test covers who may subscribe to each WebSocket channel. In short:
 * Members get `403` on the admin operations: users, sources, candle and
   corporate-action imports, and the audit log.
 * Everyone, admins included, gets `404` for another user's private resource.
+* A WebSocket lasts only while the session or API token it opened with still
+  signs it in. Signing out, a new password, role or sign-in factor, or a
+  revoked token closes it at once with `1008`, and the server checks again
+  before each `layout` message and every minute, for sessions that expired or
+  were ended from the command line. No channel is admin-only.
 
 ## 5. Secrets at rest
 

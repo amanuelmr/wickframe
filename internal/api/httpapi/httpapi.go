@@ -51,6 +51,9 @@ type Services struct {
 	MaxExportBars int
 	// Sessions are server mode's; nil in personal mode, which has no accounts.
 	Sessions *scs.SessionManager
+	// SignInsChanged is called after each successful sign-in, sign-out, or
+	// change to a user's password, role, factors or tokens; nil is allowed.
+	SignInsChanged func()
 	// OIDC is the single sign-on issuer; nil turns single sign-on off.
 	OIDC *OIDC
 	// Passkeys is the WebAuthn relying party; nil turns passkeys off.

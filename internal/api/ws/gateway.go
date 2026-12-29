@@ -41,6 +41,9 @@ const (
 	subscribeRate    = 20  // subscribe and unsubscribe messages a second, and the burst
 	pingInterval     = 20 * time.Second
 	pongTimeout      = 40 * time.Second
+	// Catches sessions that expired or ended in another process, such as a
+	// password reset from the command line, which call no Recheck.
+	recheckInterval = time.Minute
 )
 
 // Config is what a Gateway needs.
@@ -74,7 +77,12 @@ type Config struct {
 	// layout. Without them the layout channel is not served.
 	Layouts *bus.Hub[workspace.Event]
 	MaySee  func(ctx context.Context, layout id.ID) (bool, error)
-	Clock   clock.Clock
+	// SignedIn reports whether the session or API token a connection's
+	// context signed in with still lets it in. A connection whose does not
+	// is closed with 1008; it is checked every minute, when Recheck is
+	// called, and before each layout message. Nil keeps every connection.
+	SignedIn func(ctx context.Context) (bool, error)
+	Clock    clock.Clock
 	// Metrics registers the gateway's metrics; nil registers them nowhere.
 	Metrics prometheus.Registerer
 }
@@ -83,6 +91,9 @@ type Config struct {
 type Gateway struct {
 	cfg   Config
 	conns sync.WaitGroup
+
+	mu   sync.Mutex
+	live map[chan struct{}]struct{} // asks each connection to check SignedIn
 
 	clients, subscriptions prometheus.Gauge
 	sent, disconnects      *prometheus.CounterVec
@@ -98,6 +109,7 @@ func New(cfg Config) *Gateway {
 	f := promauto.With(cfg.Metrics)
 	return &Gateway{
 		cfg:           cfg,
+		live:          map[chan struct{}]struct{}{},
 		clients:       f.NewGauge(prometheus.GaugeOpts{Name: "wickframe_ws_clients", Help: "Open WebSocket connections."}),
 		subscriptions: f.NewGauge(prometheus.GaugeOpts{Name: "wickframe_ws_subscriptions", Help: "Active subscriptions over all WebSocket connections."}),
 		sent:          f.NewCounterVec(prometheus.CounterOpts{Name: "wickframe_ws_messages_sent_total", Help: "WebSocket messages sent, by message type."}, []string{"type"}),
@@ -141,6 +153,19 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // when it shuts down, which closes WebSockets with 1001.
 var ErrShutdown = errors.New("server shutting down")
 
+// Recheck has every connection check SignedIn now, as when a user signs out
+// or their password, role or sign-in factors change.
+func (g *Gateway) Recheck() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for c := range g.live {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // Wait blocks until every connection has ended. http.Server.Shutdown does not
 // wait for WebSockets, so call Wait after it.
 func (g *Gateway) Wait() { g.conns.Wait() }
@@ -159,10 +184,13 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 		}
 	}()
 	code := websocket.StatusAbnormalClosure
-	var behind atomic.Bool
-	defer func() { // after the writers, which set behind
+	var behind, signedOut atomic.Bool
+	defer func() { // after the writers, which set behind and signedOut
 		if behind.Load() {
 			code = websocket.StatusTryAgainLater
+		}
+		if signedOut.Load() {
+			code = websocket.StatusPolicyViolation
 		}
 		g.disconnects.WithLabelValues(strconv.Itoa(int(code))).Inc()
 	}()
@@ -171,6 +199,22 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 	defer writers.Wait()
 	defer cancel()
 	writers.Go(func() { keepalive(conn, c) })
+	signOut := func() {
+		signedOut.Store(true)
+		_ = c.Close(websocket.StatusPolicyViolation, "signed out")
+	}
+	if g.cfg.SignedIn != nil {
+		recheck := make(chan struct{}, 1)
+		g.mu.Lock()
+		g.live[recheck] = struct{}{}
+		g.mu.Unlock()
+		defer func() {
+			g.mu.Lock()
+			delete(g.live, recheck)
+			g.mu.Unlock()
+		}()
+		writers.Go(func() { g.watchSignIn(conn, recheck, signOut) })
+	}
 
 	subs := make(map[string]func()) // ends each active subscription
 	defer func() { g.subscriptions.Sub(float64(len(subs))) }()
@@ -235,7 +279,7 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			continue
 		}
 		if m.Channel == "layout" {
-			end, err := g.subscribeLayout(conn, c, m, &writers, reject)
+			end, err := g.subscribeLayout(conn, c, m, &writers, reject, signOut)
 			if err != nil {
 				fail("could not read who may see the layout")
 				return
@@ -406,6 +450,25 @@ func forward[T any](ctx context.Context, sub *bus.Sub[T], to chan<- T) error {
 		case to <- v:
 		case <-ctx.Done():
 			return nil
+		}
+	}
+}
+
+// watchSignIn signs the connection out once SignedIn says its session or
+// token no longer lets it in. An error reading it keeps the connection.
+func (g *Gateway) watchSignIn(ctx context.Context, recheck <-chan struct{}, signOut func()) {
+	tick := time.NewTicker(recheckInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-recheck:
+		}
+		if ok, err := g.cfg.SignedIn(ctx); err == nil && !ok {
+			signOut()
+			return
 		}
 	}
 }
