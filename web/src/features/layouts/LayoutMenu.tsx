@@ -7,8 +7,11 @@ import {
   createLayout,
   deleteLayout,
   getListLayoutsQueryKey,
+  useGetSession,
   useListLayouts,
+  useListShared,
 } from '../../api/generated/wickframe';
+import { ShareDialog } from '../sharing';
 import { type LayoutStore, Refused } from './layout-store';
 import { forgetLayout } from './stores';
 
@@ -22,7 +25,9 @@ const button = 'rounded px-2 py-1 hover:bg-background disabled:opacity-50';
 
 /**
  * The current layout's name, with a mark while it has unsaved changes, and a menu to
- * open, save as, rename, make default and delete layouts.
+ * open, save as, rename, make default, share and delete layouts, and to open those
+ * shared with the user. A layout shared read-only is never saved; one shared to edit is
+ * saved and renamed, but only its owner shares it, deletes it or makes it a default.
  */
 export function LayoutMenu({
   store,
@@ -34,15 +39,20 @@ export function LayoutMenu({
   /** Saves the layout's drawings, before they are copied or deleted. */
   flushDrawings: () => Promise<void>;
 }) {
-  const { layout, doc, status } = useSyncExternalStore(store.subscribe, store.get);
+  const { layout, doc, status, notice } = useSyncExternalStore(store.subscribe, store.get);
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'list' | 'save as' | 'rename' | 'delete'>('list');
+  const [mode, setMode] = useState<'list' | 'save as' | 'rename' | 'delete' | 'share'>('list');
   const [error, setError] = useState('');
   const toggle = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
   const layouts = useListLayouts({ pageSize: 500 }, { query: { enabled: open } }).data?.items;
+  const shared = useListShared({ query: { enabled: open } }).data?.items.filter(
+    (i) => i.kind === 'layout',
+  );
+  const server = useGetSession().data?.mode === 'server';
   const drawings = layouts?.find((l) => l.id === layout.id)?.drawings ?? layout.drawings;
   const unsaved = status !== 'saved';
+  const owner = layout.access === 'owner';
 
   const close = () => {
     setOpen(false);
@@ -94,7 +104,8 @@ export function LayoutMenu({
             : 'text-muted-foreground text-xs'
         }
       >
-        {statusLabels[status]}
+        {notice ?? (layout.access === 'read' ? 'Shared with you, read only' : statusLabels[status])}
+        {!notice && layout.access === 'edit' && ', shared with you'}
       </span>
       {open && (
         <dialog
@@ -127,36 +138,75 @@ export function LayoutMenu({
                   </li>
                 ))}
               </ul>
-              <div className="flex flex-wrap gap-1 border-t pt-2">
-                <button
-                  type="button"
-                  className={button}
-                  onClick={() => void run(() => store.flush())}
+              {shared !== undefined && shared.length > 0 && (
+                <ul
+                  aria-label="Shared with me"
+                  className="flex max-h-40 flex-col overflow-auto border-t pt-2"
                 >
-                  Save
-                </button>
+                  {shared.map((l) => (
+                    <li key={l.id}>
+                      <button
+                        type="button"
+                        aria-current={l.id === layout.id ? 'true' : undefined}
+                        onClick={() => {
+                          close();
+                          if (l.id !== layout.id) void store.flush().then(() => onOpen(l.id));
+                        }}
+                        className="flex w-full justify-between gap-2 rounded px-2 py-1 text-left hover:bg-background aria-current:font-medium"
+                      >
+                        <span className="truncate">{l.name}</span>
+                        <span className="shrink-0 text-muted-foreground">
+                          {l.owner}
+                          {l.access === 'read' && ', read only'}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap gap-1 border-t pt-2">
+                {layout.access !== 'read' && (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => void run(() => store.flush())}
+                  >
+                    Save
+                  </button>
+                )}
                 <button type="button" className={button} onClick={() => setMode('save as')}>
                   Save as…
                 </button>
-                <button type="button" className={button} onClick={() => setMode('rename')}>
-                  Rename…
-                </button>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={layout.default}
-                  onClick={() => void run(() => store.change({ default: true }))}
-                >
-                  Make default
-                </button>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={layouts !== undefined && layouts.length < 2}
-                  onClick={() => setMode('delete')}
-                >
-                  Delete…
-                </button>
+                {layout.access !== 'read' && (
+                  <button type="button" className={button} onClick={() => setMode('rename')}>
+                    Rename…
+                  </button>
+                )}
+                {owner && (
+                  <>
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={layout.default}
+                      onClick={() => void run(() => store.change({ default: true }))}
+                    >
+                      Make default
+                    </button>
+                    {server && (
+                      <button type="button" className={button} onClick={() => setMode('share')}>
+                        Share…
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={layouts !== undefined && layouts.length < 2}
+                      onClick={() => setMode('delete')}
+                    >
+                      Delete…
+                    </button>
+                  </>
+                )}
               </div>
             </>
           )}
@@ -167,7 +217,13 @@ export function LayoutMenu({
                 if (mode === 'rename') return store.change({ name });
                 await Promise.all([store.flush(), flushDrawings()]);
                 const id = crypto.randomUUID();
-                await createLayout({ id, name, doc, copyDrawingsFrom: layout.id });
+                // Drawings are copied only from the user's own layouts.
+                await createLayout({
+                  id,
+                  name,
+                  doc,
+                  ...(owner && { copyDrawingsFrom: layout.id }),
+                });
                 onOpen(id);
               })}
             >
@@ -189,6 +245,9 @@ export function LayoutMenu({
                 onCancel={close}
               />
             </form>
+          )}
+          {mode === 'share' && (
+            <ShareDialog kind="layout" id={layout.id} name={layout.name} onClose={close} />
           )}
           {mode === 'delete' && (
             <form

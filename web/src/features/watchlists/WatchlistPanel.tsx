@@ -10,6 +10,7 @@ import {
   setWatchlistItems,
   useGetInstrument,
   useGetWatchlist,
+  useListShared,
   useListSources,
   useListWatchlists,
   type Watchlist,
@@ -46,7 +47,11 @@ export function WatchlistPanel({
 }) {
   const [chosen, choose] = useSetting('wickframe.watchlist', '');
   const list = useListWatchlists({ pageSize: 500 }).data?.items;
-  const id = list?.some((w) => w.id === chosen) ? chosen : list?.[0]?.id;
+  const shared = useListShared().data?.items.filter((i) => i.kind === 'watchlist');
+  const id =
+    list?.some((w) => w.id === chosen) || shared?.some((w) => w.id === chosen)
+      ? chosen
+      : list?.[0]?.id;
   return (
     <aside
       aria-label="Watchlist"
@@ -64,6 +69,15 @@ export function WatchlistPanel({
               {w.name}
             </option>
           ))}
+          {shared !== undefined && shared.length > 0 && (
+            <optgroup label="Shared with me">
+              {shared.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.owner})
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <Link to="/watchlists" className="text-sm underline">
           Manage
@@ -135,8 +149,14 @@ function Rows({
   const sections = w.sections;
   const shown = lines(sections);
 
+  const readOnly = () => {
+    if (w.access === 'read') setNotice('This watchlist is shared with you read only');
+    return w.access === 'read';
+  };
+
   /** Shows f's change at once and saves it, on top of the stored watchlist if it changed elsewhere. */
   const change = (f: (s: WatchlistSection[]) => WatchlistSection[]) => {
+    if (readOnly()) return;
     setNotice('');
     const current = qc.getQueryData<Watchlist>(key);
     if (!current) return;
@@ -175,6 +195,7 @@ function Rows({
   const lineID = (l: Line) =>
     l.kind === 'row' ? `row ${l.section} ${l.key}` : `header ${l.section}`;
   const step = (l: Line, by: -1 | 1) => {
+    if (readOnly()) return;
     if (l.kind === 'header') {
       const to = l.section + by;
       if (to < 1 || to >= sections.length) return;

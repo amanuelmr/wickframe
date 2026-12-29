@@ -43,6 +43,7 @@ let watchlist: {
   id: string;
   name: string;
   version: number;
+  access?: string;
   sections: { name: string; items: string[] }[];
 };
 let puts: { body: unknown; ifMatch: string | null }[];
@@ -311,4 +312,13 @@ test('a change made elsewhere is kept, and this one is applied on top of it', as
   });
   expect(await screen.findByRole('button', { name: /^SOL\/USD/ })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a watchlist shared read only is not changed, and says why', async () => {
+  watchlist = { ...watchlist, access: 'read' };
+  await panel();
+  fireEvent.keyDown(row('ETHUSDT'), { key: 'ArrowDown', altKey: true });
+  expect(await screen.findByText('This watchlist is shared with you read only')).toBeTruthy();
+  expect(screen.queryByText(/^Moved/)).toBeNull();
+  expect(puts).toHaveLength(0);
 });

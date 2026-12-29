@@ -166,3 +166,100 @@ test('cannot delete the only layout', async () => {
     expect(screen.getByRole('button', { name: 'Delete…' })).toHaveProperty('disabled', true),
   );
 });
+
+/** The menu over a store of l, in server mode, with ann's "Majors" shared with the user. */
+function setupShared(l: Layout) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const body =
+        url === '/api/v1/session'
+          ? { mode: 'server', setupRequired: false }
+          : url === '/api/v1/shared'
+            ? {
+                items: [
+                  {
+                    kind: 'layout',
+                    id: 'm',
+                    name: 'Majors',
+                    owner: 'ann',
+                    access: 'read',
+                    updatedAt: '',
+                  },
+                  {
+                    kind: 'watchlist',
+                    id: 'w',
+                    name: 'Crypto',
+                    owner: 'ann',
+                    access: 'edit',
+                    updatedAt: '',
+                  },
+                ],
+              }
+            : { items: [layout('a', 'Swing BTC', { default: true }), layout('b', 'Day ETH')] };
+      return new Response(JSON.stringify(body), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }),
+  );
+  const update = vi.fn();
+  const store = new LayoutStore(l, { update });
+  const onOpen = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <LayoutMenu store={store} onOpen={onOpen} flushDrawings={async () => {}} />
+    </QueryClientProvider>,
+  );
+  return { store, onOpen, update };
+}
+
+test('lists the layouts shared with the user, and opens one', async () => {
+  const { onOpen } = setupShared(layout('a', 'Swing BTC'));
+  fireEvent.click(toggle());
+  const shared = await screen.findByRole('list', { name: 'Shared with me' });
+  expect(shared.textContent).toBe('Majorsann, read only');
+  fireEvent.click(screen.getByRole('button', { name: /Majors/ }));
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith('m'));
+});
+
+test('an owner in server mode may share a layout', async () => {
+  setupShared(layout('a', 'Swing BTC'));
+  fireEvent.click(toggle());
+  fireEvent.click(await screen.findByRole('button', { name: 'Share…' }));
+  expect(await screen.findByRole('region', { name: 'Share Swing BTC' })).toBeDefined();
+});
+
+test('a layout shared read only offers only a copy, and its changes are never saved', async () => {
+  const { store, update } = setupShared(layout('m', 'Majors', { access: 'read' }));
+  expect(screen.getByRole('status').textContent).toBe('Shared with you, read only');
+  fireEvent.click(toggle());
+  await screen.findByRole('list', { name: 'Shared with me' });
+  const actions = screen.getAllByRole('button').map((b) => b.textContent);
+  expect(actions).toContain('Save as…');
+  for (const hidden of ['Save', 'Rename…', 'Make default', 'Share…', 'Delete…'])
+    expect(actions).not.toContain(hidden);
+  act(() => store.edit({ ...store.get().doc, grid: '1' }));
+  await store.flush();
+  expect(update).not.toHaveBeenCalled();
+  expect(toggle().textContent).toBe('Majors▾');
+});
+
+test('an editor saves and renames, but does not share, delete or make it a default', async () => {
+  setupShared(layout('m', 'Majors', { access: 'edit' }));
+  expect(screen.getByRole('status').textContent).toBe('Saved, shared with you');
+  fireEvent.click(toggle());
+  await screen.findByRole('list', { name: 'Shared with me' });
+  const actions = screen.getAllByRole('button').map((b) => b.textContent);
+  for (const shown of ['Save', 'Save as…', 'Rename…']) expect(actions).toContain(shown);
+  for (const hidden of ['Make default', 'Share…', 'Delete…']) expect(actions).not.toContain(hidden);
+});
+
+test('says when the layout is no longer shared with the user', () => {
+  const { store } = setupShared(layout('m', 'Majors', { access: 'read' }));
+  act(() => store.lost());
+  expect(screen.getByRole('status').textContent).toBe(
+    'This layout was deleted or is no longer shared with you',
+  );
+});
