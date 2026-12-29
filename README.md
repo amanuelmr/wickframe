@@ -56,8 +56,9 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   reorder; click a row to chart it.
 - Server mode for several users: sign-in with Argon2id passwords, admins and
   members, a first admin made with a one-time setup token, and each user's
-  layouts, drawings and watchlists kept private. Personal mode keeps working with
-  no accounts, on loopback only.
+  layouts, drawings and watchlists kept private unless they share them with
+  another user, read only or to edit ([guide](docs/guide/sharing.md)). Personal
+  mode keeps working with no accounts, on loopback only.
 - Alerts on the price or any indicator of a chart: crossings, above and below,
   entering and leaving a channel, and moves by a percentage within a number of
   bars, firing once, once per bar, once per bar close or every time. The server
