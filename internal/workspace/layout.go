@@ -39,6 +39,8 @@ type Layout struct {
 	SchemaVersion int32
 	Default       bool
 	Drawings      int // how many drawings it has, when read
+	Owner         id.ID
+	Access        Access // the reader's
 	Version       int32
 	CreatedAt     int64 // Unix ms UTC
 	UpdatedAt     int64
@@ -89,20 +91,33 @@ func FirstDoc(instrument string) json.RawMessage {
 // Layouts returns a page of an owner's layouts, first creating the one an owner
 // starts with from firstInstrument if they have none.
 func (s *Service) Layouts(ctx context.Context, owner id.ID, after string, limit int, firstInstrument func(context.Context) string) ([]Layout, error) {
-	ls, err := s.layouts.Layouts(ctx, owner, after, limit)
+	ls, err := s.ownLayouts(ctx, owner, after, limit)
 	if err != nil || after != "" || len(ls) > 0 {
-		return upgrade(ls, err)
+		return ls, err
 	}
 	first := Layout{ID: id.New(s.clock.Now()), Name: FirstName, Doc: FirstDoc(firstInstrument(ctx)), Default: true}
 	// Another request may have just made it.
 	if _, err := s.CreateLayout(ctx, owner, first, nil); err != nil && !errors.Is(err, ErrNameTaken) {
 		return nil, err
 	}
-	return upgrade(s.layouts.Layouts(ctx, owner, after, limit))
+	return s.ownLayouts(ctx, owner, after, limit)
 }
 
-// Layout returns one of an owner's layouts.
-func (s *Service) Layout(ctx context.Context, owner, layout id.ID) (Layout, error) {
+func (s *Service) ownLayouts(ctx context.Context, owner id.ID, after string, limit int) ([]Layout, error) {
+	ls, err := upgrade(s.layouts.Layouts(ctx, owner, after, limit))
+	for i := range ls {
+		ls[i].Owner, ls[i].Access = owner, AccessOwner
+	}
+	return ls, err
+}
+
+// Layout returns a layout a user owns or that is shared with them. Only its
+// owner sees whether it is their default.
+func (s *Service) Layout(ctx context.Context, user, layout id.ID) (Layout, error) {
+	owner, a, err := s.access(ctx, KindLayout, layout, user, AccessRead)
+	if err != nil {
+		return Layout{}, err
+	}
 	l, err := s.layouts.Layout(ctx, owner, layout)
 	if err != nil {
 		return Layout{}, fmt.Errorf("layout: %w", err)
@@ -111,7 +126,10 @@ func (s *Service) Layout(ctx context.Context, owner, layout id.ID) (Layout, erro
 	if err != nil {
 		return Layout{}, err
 	}
-	return ls[0], nil
+	l = ls[0]
+	l.Owner, l.Access = owner, a
+	l.Default = l.Default && a == AccessOwner
+	return l, nil
 }
 
 // CreateLayout stores a new layout, with copies of copyFrom's drawings if set.
@@ -128,11 +146,15 @@ func (s *Service) CreateLayout(ctx context.Context, owner id.ID, l Layout, copyF
 	return s.Layout(ctx, owner, l.ID)
 }
 
-// UpdateLayout applies p to a layout if expected is its stored version.
-func (s *Service) UpdateLayout(ctx context.Context, owner, layout id.ID, expected int32, p LayoutPatch) (Layout, error) {
-	l, err := s.Layout(ctx, owner, layout)
+// UpdateLayout applies p to a layout if expected is its stored version. An
+// editor may change its name and document; only its owner, its default.
+func (s *Service) UpdateLayout(ctx context.Context, user, layout id.ID, expected int32, p LayoutPatch) (Layout, error) {
+	l, err := s.Layout(ctx, user, layout)
 	if err != nil {
 		return Layout{}, err
+	}
+	if rank(l.Access) < rank(AccessEdit) || p.Default != nil && l.Access != AccessOwner {
+		return Layout{}, ErrForbidden
 	}
 	if l.Version != expected {
 		return Layout{}, ErrVersionMismatch
@@ -149,17 +171,23 @@ func (s *Service) UpdateLayout(ctx context.Context, owner, layout id.ID, expecte
 		l.Default = *p.Default
 	}
 	l.Version, l.UpdatedAt = expected+1, s.clock.Now().UnixMilli()
-	if err := s.layouts.UpdateLayout(ctx, owner, l, expected); err != nil {
+	if err := s.layouts.UpdateLayout(ctx, l.Owner, l, expected); err != nil {
 		return Layout{}, fmt.Errorf("update layout: %w", err)
 	}
-	return s.Layout(ctx, owner, layout)
+	s.publish(Event{Kind: KindLayout, Resource: layout, What: "layout"})
+	return s.Layout(ctx, user, layout)
 }
 
-// DeleteLayout deletes a layout and its drawings.
-func (s *Service) DeleteLayout(ctx context.Context, owner, layout id.ID) error {
-	if err := s.layouts.DeleteLayout(ctx, owner, layout); err != nil {
+// DeleteLayout deletes a layout of its owner, user, with its drawings and
+// shares.
+func (s *Service) DeleteLayout(ctx context.Context, user, layout id.ID) error {
+	if _, _, err := s.access(ctx, KindLayout, layout, user, AccessOwner); err != nil {
+		return err
+	}
+	if err := s.layouts.DeleteLayout(ctx, user, layout); err != nil {
 		return fmt.Errorf("delete layout: %w", err)
 	}
+	s.publish(Event{Kind: KindLayout, Resource: layout, What: "deleted"})
 	return nil
 }
 

@@ -129,26 +129,33 @@ type Repository interface {
 	LayoutRepository
 	DrawingRepository
 	WatchlistRepository
+	ShareRepository
 }
 
-// Service implements the layout, drawing and watchlist use cases.
+// Service implements the layout, drawing, watchlist and sharing use cases.
 type Service struct {
 	repo       DrawingRepository
 	layouts    LayoutRepository
 	watchlists WatchlistRepository
+	shares     ShareRepository
 	clock      clock.Clock
+	events     func(Event)
 }
 
 // NewService returns a Service.
 func NewService(repo Repository, clk clock.Clock) *Service {
-	return &Service{repo: repo, layouts: repo, watchlists: repo, clock: clk}
+	return &Service{repo: repo, layouts: repo, watchlists: repo, shares: repo, clock: clk}
 }
 
-// Drawings returns the drawings of an owner's layout on an instrument, or
-// ErrNotFound if the layout is not the owner's.
-func (s *Service) Drawings(ctx context.Context, owner, layout id.ID, instrument string) ([]Drawing, error) {
-	if _, err := s.layouts.Layout(ctx, owner, layout); err != nil {
-		return nil, fmt.Errorf("drawings: %w", err)
+// OnChange calls f after each change to a layout, its drawings or its shares.
+func (s *Service) OnChange(f func(Event)) { s.events = f }
+
+// Drawings returns the drawings on an instrument of a layout a user owns or
+// that is shared with them, or ErrNotFound.
+func (s *Service) Drawings(ctx context.Context, user, layout id.ID, instrument string) ([]Drawing, error) {
+	owner, _, err := s.access(ctx, KindLayout, layout, user, AccessRead)
+	if err != nil {
+		return nil, err
 	}
 	ds, err := s.repo.Drawings(ctx, owner, layout, instrument)
 	if err != nil {
@@ -157,14 +164,19 @@ func (s *Service) Drawings(ctx context.Context, owner, layout id.ID, instrument 
 	return ds, nil
 }
 
-// Apply makes the changes to the drawings of an owner's layout on an
-// instrument, all or none, and returns its drawings on it afterwards.
-func (s *Service) Apply(ctx context.Context, owner, layout id.ID, instrument string, changes []Change) ([]Drawing, error) {
+// Apply makes the changes to the drawings on an instrument of a layout a user
+// owns or may edit, all or none, and returns its drawings on it afterwards
+// and its owner.
+func (s *Service) Apply(ctx context.Context, user, layout id.ID, instrument string, changes []Change) ([]Drawing, id.ID, error) {
 	if source, symbol, ok := strings.Cut(instrument, ":"); !ok || source == "" || symbol == "" {
-		return nil, &ValidationError{Field: "body.instrument", Message: "must be an instrument key like binance:BTCUSDT"}
+		return nil, id.ID{}, &ValidationError{Field: "body.instrument", Message: "must be an instrument key like binance:BTCUSDT"}
 	}
 	if len(changes) > MaxChanges {
-		return nil, &ValidationError{Field: "body", Message: fmt.Sprintf("must have at most %d changes", MaxChanges)}
+		return nil, id.ID{}, &ValidationError{Field: "body", Message: fmt.Sprintf("must have at most %d changes", MaxChanges)}
+	}
+	owner, _, err := s.access(ctx, KindLayout, layout, user, AccessEdit)
+	if err != nil {
+		return nil, id.ID{}, err
 	}
 	now := s.clock.Now().UnixMilli()
 	for i := range changes {
@@ -174,15 +186,20 @@ func (s *Service) Apply(ctx context.Context, owner, layout id.ID, instrument str
 			continue
 		}
 		if err := validate(c.Drawing, fmt.Sprintf("body.upserts[%d]", i)); err != nil {
-			return nil, err
+			return nil, id.ID{}, err
 		}
 		c.Drawing.Version = c.Version + 1
 		c.Drawing.UpdatedAt = now
 	}
 	if err := s.repo.ApplyDrawings(ctx, owner, layout, changes); err != nil {
-		return nil, fmt.Errorf("apply drawings %s: %w", instrument, err)
+		return nil, id.ID{}, fmt.Errorf("apply drawings %s: %w", instrument, err)
 	}
-	return s.Drawings(ctx, owner, layout, instrument)
+	s.publish(Event{Kind: KindLayout, Resource: layout, What: "drawings", Instrument: instrument})
+	ds, err := s.repo.Drawings(ctx, owner, layout, instrument)
+	if err != nil {
+		return nil, id.ID{}, fmt.Errorf("drawings %s: %w", instrument, err)
+	}
+	return ds, owner, nil
 }
 
 func validate(d Drawing, at string) error {

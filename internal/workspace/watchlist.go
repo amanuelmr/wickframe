@@ -25,6 +25,8 @@ type Watchlist struct {
 	// first header and may be empty; the others are named.
 	Sections  []Section
 	Items     int // how many instruments it holds, when listed
+	Owner     id.ID
+	Access    Access // the reader's
 	Version   int32
 	CreatedAt int64 // Unix ms UTC
 	UpdatedAt int64
@@ -68,12 +70,17 @@ func (s *Service) Watchlists(ctx context.Context, owner id.ID, after string, lim
 	return s.watchlists.Watchlists(ctx, owner, after, limit) //nolint:wrapcheck // the store names the operation
 }
 
-// Watchlist returns one of an owner's watchlists.
-func (s *Service) Watchlist(ctx context.Context, owner, watchlist id.ID) (Watchlist, error) {
+// Watchlist returns a watchlist a user owns or that is shared with them.
+func (s *Service) Watchlist(ctx context.Context, user, watchlist id.ID) (Watchlist, error) {
+	owner, a, err := s.access(ctx, KindWatchlist, watchlist, user, AccessRead)
+	if err != nil {
+		return Watchlist{}, err
+	}
 	w, err := s.watchlists.Watchlist(ctx, owner, watchlist)
 	if err != nil {
 		return Watchlist{}, fmt.Errorf("watchlist: %w", err)
 	}
+	w.Owner, w.Access = owner, a
 	return w, nil
 }
 
@@ -96,10 +103,13 @@ func (s *Service) CreateWatchlist(ctx context.Context, owner id.ID, w Watchlist)
 
 // UpdateWatchlist renames a watchlist when name is set and replaces its
 // sections when sections is, if expected is its stored version.
-func (s *Service) UpdateWatchlist(ctx context.Context, owner, watchlist id.ID, expected int32, name *string, sections []Section) (Watchlist, error) {
-	w, err := s.Watchlist(ctx, owner, watchlist)
+func (s *Service) UpdateWatchlist(ctx context.Context, user, watchlist id.ID, expected int32, name *string, sections []Section) (Watchlist, error) {
+	w, err := s.Watchlist(ctx, user, watchlist)
 	if err != nil {
 		return Watchlist{}, err
+	}
+	if rank(w.Access) < rank(AccessEdit) {
+		return Watchlist{}, ErrForbidden
 	}
 	if w.Version != expected {
 		return Watchlist{}, ErrVersionMismatch
@@ -115,15 +125,18 @@ func (s *Service) UpdateWatchlist(ctx context.Context, owner, watchlist id.ID, e
 		}
 	}
 	w.Version, w.UpdatedAt = expected+1, s.clock.Now().UnixMilli()
-	if err := s.watchlists.UpdateWatchlist(ctx, owner, w, expected); err != nil {
+	if err := s.watchlists.UpdateWatchlist(ctx, w.Owner, w, expected); err != nil {
 		return Watchlist{}, fmt.Errorf("update watchlist: %w", err)
 	}
-	return s.Watchlist(ctx, owner, watchlist)
+	return s.Watchlist(ctx, user, watchlist)
 }
 
-// DeleteWatchlist deletes a watchlist.
-func (s *Service) DeleteWatchlist(ctx context.Context, owner, watchlist id.ID) error {
-	if err := s.watchlists.DeleteWatchlist(ctx, owner, watchlist); err != nil {
+// DeleteWatchlist deletes a watchlist of its owner, user, with its shares.
+func (s *Service) DeleteWatchlist(ctx context.Context, user, watchlist id.ID) error {
+	if _, _, err := s.access(ctx, KindWatchlist, watchlist, user, AccessOwner); err != nil {
+		return err
+	}
+	if err := s.watchlists.DeleteWatchlist(ctx, user, watchlist); err != nil {
 		return fmt.Errorf("delete watchlist: %w", err)
 	}
 	return nil

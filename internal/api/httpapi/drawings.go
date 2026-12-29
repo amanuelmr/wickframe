@@ -134,7 +134,7 @@ func registerDrawings(api huma.API, s Services) {
 			}
 			changes = append(changes, workspace.Change{Drawing: workspace.Drawing{ID: did}, Delete: true, Version: d.Version})
 		}
-		ds, err := s.Workspace.Apply(ctx, owner(ctx), lid, in.Body.Instrument, changes)
+		ds, layoutOwner, err := s.Workspace.Apply(ctx, owner(ctx), lid, in.Body.Instrument, changes)
 		var invalid *workspace.ValidationError
 		switch {
 		case errors.As(err, &invalid):
@@ -161,9 +161,9 @@ func registerDrawings(api huma.API, s Services) {
 				shapes[c.Drawing.ID] = &sh
 			}
 		}
-		if err := s.Alerts.Redraw(ctx, owner(ctx), lid, shapes); err != nil {
+		if err := s.Alerts.Redraw(ctx, layoutOwner, lid, shapes); err != nil {
 			s.Log.ErrorContext(ctx, "follow drawings with their alerts", logx.KeyErr, err)
-			s.Reconciler.Owner(owner(ctx))
+			s.Reconciler.Owner(layoutOwner)
 		}
 		return &struct{ Body drawingList }{drawingList{Items: toDrawings(ds)}}, nil
 	})

@@ -295,6 +295,9 @@ func runStoreContract(t *testing.T, newStore func(t *testing.T) store) {
 	t.Run("factors", func(t *testing.T) {
 		storetest.TestFactors(t, func(t *testing.T) identity.Repository { return newStore(t) })
 	})
+	t.Run("shares", func(t *testing.T) {
+		storetest.TestShares(t, func(t *testing.T) storetest.ShareStore { return newStore(t) })
+	})
 	t.Run("audit", func(t *testing.T) {
 		storetest.TestAudit(t, func(t *testing.T) audit.Repository { return newStore(t) })
 	})
