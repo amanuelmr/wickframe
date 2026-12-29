@@ -52,7 +52,7 @@ flowchart LR
 | T2 | Credential stuffing / brute force | Spoofing | TB1 | Argon2id; per-account and per-IP rate limits with backoff; optional TOTP and passkeys; audit log; generic error messages. |
 | T3 | Session hijacking or fixation | Spoofing | TB1 | `__Host-` HttpOnly Secure SameSite cookie; rotation on login; idle and absolute timeouts; logout invalidates server-side. |
 | T4 | CSRF, cross-site WebSocket hijacking and DNS rebinding | Tampering | TB1 | `http.CrossOriginProtection`; `Origin` check on WS upgrade; `Host` check on every request (`421` for a name that is not the server's); SameSite cookies. |
-| T5 | IDOR: reading or editing another user's layouts or alerts | Information disclosure | TB1 | Owner checks in the service layer; `404` for invisible resources; authorisation tests for every endpoint (generated from OpenAPI). |
+| T5 | IDOR: reading or editing another user's layouts or alerts, or doing more with a shared one than its share allows | Information disclosure / tampering | TB1 | Owner and share checks in the service layer, in one query that returns the owner and the caller's access; `404` for invisible resources and `403` for a shared one beyond its access; the authorization matrix (§4.1) runs every operation for every principal and resource on every PR. |
 | T6 | XSS via user-controlled names or messages | Tampering | TB1 | React text rendering; no `dangerouslySetInnerHTML`; strict CSP without `unsafe-inline`; per-channel escaping in notifications. |
 | T7 | Injection (SQL) | Tampering | TB6 | sqlc-generated parameterised queries only; no string-built SQL (lint rule). |
 | T8 | Malicious or malformed market-data feed (huge messages, NaN, decompression bombs) | Denial of service / tampering | TB2 | Message size limits; streaming JSON decoding with limits; candle validation invariants; per-source panic isolation. |
@@ -82,6 +82,40 @@ and recovery codes, and threats T18–T22 above their controls. A password
 sign-in asks for a TOTP code once the user has turned it on. A single sign-on
 does not, as the issuer's own second factor protects it. A passkey does not
 either, as it verifies its user.
+
+### 4.1 Roles, sharing and the authorization matrix
+
+Server mode has two roles (FR-USER-05): **admin**, who also manages users,
+sources, candle imports and the audit log, and **member**. A user's layouts,
+watchlists, alerts, channels and tokens are private, from admins too. An owner
+shares a layout, with its drawings, or a watchlist with another user,
+read-only or to edit:
+
+| | Owner | Edit share | Read share | Anyone else, admins included |
+|---|---|---|---|---|
+| Read it, and follow it on the `layout` WebSocket channel | yes | yes | yes | `404` |
+| Change it, with the same `If-Match` versions as the owner | yes | yes | `403` | `404` |
+| Make it their default layout | yes | `403` | `403` | `404` |
+| Share it, list or revoke its shares, or delete it | yes | `403` | `403` | `404` |
+
+Alerts, channels and tokens are never shared, and an alert follows only drawings
+of its owner's own layouts. A revoke takes effect at once for REST, and for an
+open `layout` subscription, which the server checks again on each change and
+ends with `not_found`. Each share and revoke is audited, as are role changes.
+Personal mode has no other users and refuses to share.
+
+`internal/app/authz_matrix_test.go` holds the matrix: for each operation the API
+registers, hidden ones included, the answer to an anonymous caller, a member and
+an admin, on their own resource, one shared with them read-only or to edit, and
+someone else's. The test enumerates the operations from the API itself, so an
+operation added without a row fails it, as does any answer that differs. A
+companion test covers who may subscribe to each WebSocket channel. In short:
+
+* Anonymous callers get `401` everywhere but the sign-in, setup and session
+  operations.
+* Members get `403` on the admin operations: users, sources, candle and
+  corporate-action imports, and the audit log.
+* Everyone, admins included, gets `404` for another user's private resource.
 
 ## 5. Secrets at rest
 
@@ -148,7 +182,7 @@ applicable" carry a justification.
 
 | Activity | Cadence |
 |---|---|
-| Unit and integration tests for T1–T17 controls | Every PR |
+| Unit and integration tests for T1–T22 controls, and the authorization matrix (§4.1) | Every PR |
 | `govulncheck`, `pnpm audit`, secret scanning | Every PR plus nightly |
 | Go native fuzzing (parsers, condition compiler, WS protocol decoder) | Nightly (time-boxed), and every PR for 30 s per target |
 | DAST baseline scan (for example OWASP ZAP baseline) against an E2E deployment | Nightly |

@@ -62,16 +62,34 @@ type Services struct {
 	Log            *slog.Logger
 }
 
+// API is the registered API.
+type API struct {
+	huma.API
+	ops []*huma.Operation
+}
+
+// DocumentOperation keeps every operation, and documents those not hidden.
+func (a *API) DocumentOperation(op *huma.Operation) {
+	a.ops = append(a.ops, op)
+	if !op.Hidden {
+		a.OpenAPI().AddOperation(op)
+	}
+}
+
+// Operations returns every operation in the order registered, the hidden ones,
+// which the OpenAPI document leaves out, included.
+func (a *API) Operations() []*huma.Operation { return a.ops }
+
 // New registers the API's operations on mux and returns the API, whose
 // OpenAPI document is also served at /api/v1/openapi.json.
-func New(mux *http.ServeMux, s Services) huma.API {
+func New(mux *http.ServeMux, s Services) *API {
 	config := huma.DefaultConfig("Wickframe API", "1")
 	config.OpenAPIPath = "/api/v1/openapi"
 	config.DocsPath = ""
 	config.SchemasPath = ""
 	// The default hook adds a $schema field to every response body.
 	config.CreateHooks = nil
-	api := humago.New(verbMux{mux, map[string]map[string]func(http.ResponseWriter, *http.Request){}}, config)
+	api := &API{API: humago.New(verbMux{mux, map[string]map[string]func(http.ResponseWriter, *http.Request){}}, config)}
 	api.UseMiddleware(s.authorize(api))
 	registerAuth(api, s)
 	registerTokens(api, s)
