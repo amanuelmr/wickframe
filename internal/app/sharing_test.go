@@ -224,6 +224,9 @@ func (c *client) dial() *websocket.Conn {
 	if c.cookie != nil {
 		h.Set("Cookie", c.cookie.Name+"="+c.cookie.Value)
 	}
+	if c.bearer != "" {
+		h.Set("Authorization", "Bearer "+c.bearer)
+	}
 	conn, _, err := websocket.Dial(c.t.Context(), "ws"+strings.TrimPrefix(c.base, "http")+"/api/v1/ws", //nolint:bodyclose // closed by the library on success
 		&websocket.DialOptions{Subprotocols: []string{ws.Protocol}, HTTPHeader: h})
 	if err != nil {
@@ -303,5 +306,75 @@ func TestARevokedShareStopsItsLiveUpdatesAtOnce(t *testing.T) {
 	send(t, bobConn, `{"type":"ping","id":"p1"}`)
 	if m := next(t, bobConn); m.Type != "pong" {
 		t.Errorf("bob's next message after the revoke = %+v, want only the pong: no more of the layout", m)
+	}
+}
+
+// closedWith reads conn until it closes and returns its close code, failing
+// on any message before it.
+func closedWith(t *testing.T, conn *websocket.Conn) websocket.StatusCode {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		_, b, err := conn.Read(ctx)
+		if err != nil {
+			return websocket.CloseStatus(err)
+		}
+		t.Errorf("message before the close: %s", b)
+	}
+}
+
+func TestEndingASessionClosesItsWebSocketsAtOnce(t *testing.T) {
+	s := startServer(t, nil)
+	admin, ann, bob, _, bobID := shareSetUp(t, s)
+	ann.must(http.StatusOK, http.MethodPost, "/api/v1/layouts/"+sharedLayout+"/shares", map[string]string{"username": "bob", "access": "read"}, nil)
+	subscribe := `{"type":"subscribe","sub":"l1","channel":"layout","layout":"` + sharedLayout + `"}`
+	open := func(c *client) *websocket.Conn {
+		conn := c.dial()
+		send(t, conn, subscribe)
+		if m := next(t, conn); m.Type != "subscribed" {
+			t.Fatalf("subscribing = %+v, want subscribed", m)
+		}
+		return conn
+	}
+	other := s.signIn(t, "bob", "bob password")
+	signedOut, kept := open(bob), open(other)
+
+	bob.must(http.StatusNoContent, http.MethodDelete, "/api/v1/session", nil, nil)
+	if code := closedWith(t, signedOut); code != websocket.StatusPolicyViolation {
+		t.Errorf("the signed-out session's socket closed with %d, want 1008", code)
+	}
+	send(t, kept, `{"type":"ping","id":"p1"}`)
+	if m := next(t, kept); m.Type != "pong" {
+		t.Errorf("bob's other session after the sign-out = %+v, want it kept", m)
+	}
+
+	// A new role ends every session of the user, as disabling one would.
+	admin.must(http.StatusOK, http.MethodPatch, "/api/v1/users/"+bobID, map[string]string{"role": "admin"}, nil, "If-Match", `"1"`)
+	ann.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", drawingBatch(0), nil)
+	if code := closedWith(t, kept); code != websocket.StatusPolicyViolation {
+		t.Errorf("bob's socket after his role changed closed with %d, want 1008", code)
+	}
+
+	again := s.signIn(t, "bob", "bob password")
+	conn := open(again)
+	again.must(http.StatusNoContent, http.MethodPut, "/api/v1/session/password", map[string]string{"current": "bob password", "password": "bob password 2"}, nil)
+	if code := closedWith(t, conn); code != websocket.StatusPolicyViolation {
+		t.Errorf("bob's socket after his new password closed with %d, want 1008", code)
+	}
+
+	var tok struct {
+		Token struct {
+			ID string `json:"id"`
+		} `json:"token"`
+		Secret string `json:"secret"`
+	}
+	ann.must(http.StatusCreated, http.MethodPost, "/api/v1/tokens", map[string]any{"name": "CI", "scopes": []string{"read"}}, &tok)
+	bot := s.client(t)
+	bot.bearer = tok.Secret
+	conn = open(bot)
+	ann.must(http.StatusNoContent, http.MethodDelete, "/api/v1/tokens/"+tok.Token.ID, nil, nil)
+	if code := closedWith(t, conn); code != websocket.StatusPolicyViolation {
+		t.Errorf("a socket opened with a revoked token closed with %d, want 1008", code)
 	}
 }

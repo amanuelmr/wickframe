@@ -29,9 +29,10 @@ type layoutChanged struct {
 // subscribeLayout tells the client of each change to a layout, its drawings
 // or who may see it, while the connection's user may see it. Their access
 // is checked again on each change, so a share revoked or a layout deleted
-// ends the subscription at once with a not_found error.
+// ends the subscription at once with a not_found error, and so is their
+// sign-in, which signOut ends the connection for.
 func (g *Gateway) subscribeLayout(ctx context.Context, c *websocket.Conn, m clientMessage,
-	writers *sync.WaitGroup, reject func(code, message string),
+	writers *sync.WaitGroup, reject func(code, message string), signOut func(),
 ) (func(), error) {
 	lid, err := id.Parse(m.Layout)
 	if err != nil {
@@ -62,6 +63,12 @@ func (g *Gateway) subscribeLayout(ctx context.Context, c *websocket.Conn, m clie
 			}
 			if err != nil {
 				return
+			}
+			if g.cfg.SignedIn != nil {
+				if in, err := g.cfg.SignedIn(subCtx); err == nil && !in {
+					signOut()
+					return
+				}
 			}
 			ok, err := g.cfg.MaySee(subCtx, lid)
 			if err != nil {

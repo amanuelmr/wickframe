@@ -36,6 +36,9 @@ func (s Services) record(ctx context.Context, e audit.Entry) {
 	if err := s.Audit.Record(ctx, e); err != nil {
 		s.Log.ErrorContext(ctx, "record an audit entry", "action", e.Action, logx.KeyErr, err)
 	}
+	if e.Action.Auth() && e.Outcome == audit.Success && s.SignInsChanged != nil {
+		s.SignInsChanged()
+	}
 	if !e.Action.Auth() || s.Channels == nil {
 		return
 	}

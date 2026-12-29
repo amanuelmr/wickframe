@@ -195,6 +195,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 			}
 			return err == nil, err
 		},
+		SignedIn: httpapi.SignedIn,
 	})
 
 	ids, err := identity.NewService(store, clk, password.DefaultParams, keys)
@@ -210,6 +211,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspaces,
 		Alerts: alerts, Reconciler: reconciler, Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
 		Imports: imports, MaxImportBytes: -1, Exports: store, MaxExportBars: maxExportBars, Adjuster: adjuster,
+		SignInsChanged: gateway.Recheck,
 	}
 	for _, p := range opts.Server.TrustedProxies {
 		services.TrustedProxies = append(services.TrustedProxies, netip.MustParsePrefix(p)) // config validated it

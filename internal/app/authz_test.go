@@ -394,6 +394,10 @@ func TestEveryOperationAgainstEveryPrincipalAndResource(t *testing.T) {
 
 // TestEveryWebSocketChannelAgainstEveryPrincipalAndResource is the matrix's
 // WebSocket part: who may subscribe to each channel, and to which layouts.
+// No channel is admin-only. A connection lasts only while the session or
+// token it opened with signs it in: signing out, a new password or role, or
+// a revoked token closes it with 1008, which
+// TestEndingASessionClosesItsWebSocketsAtOnce checks.
 func TestEveryWebSocketChannelAgainstEveryPrincipalAndResource(t *testing.T) {
 	w := newAuthzWorld(t)
 	if _, res, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(w.s.base, "http")+"/api/v1/ws", //nolint:bodyclose // closed below
