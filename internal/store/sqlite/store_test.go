@@ -75,6 +75,9 @@ func TestContract(t *testing.T) {
 	t.Run("factors", func(t *testing.T) {
 		storetest.TestFactors(t, func(t *testing.T) identity.Repository { return newStore(t) })
 	})
+	t.Run("shares", func(t *testing.T) {
+		storetest.TestShares(t, func(t *testing.T) storetest.ShareStore { return newStore(t) })
+	})
 	t.Run("alerts", func(t *testing.T) {
 		storetest.TestAlerts(t, func(t *testing.T) alert.Repository { return newStore(t) })
 	})

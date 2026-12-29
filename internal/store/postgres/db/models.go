@@ -170,6 +170,13 @@ type Layout struct {
 	UpdatedAt     int64
 }
 
+type LayoutShare struct {
+	LayoutID  pgtype.UUID
+	UserID    pgtype.UUID
+	Access    string
+	CreatedAt int64
+}
+
 type NotificationAttempt struct {
 	ID         pgtype.UUID
 	OutboxID   pgtype.UUID
@@ -296,4 +303,11 @@ type WatchlistItem struct {
 	Position      int32
 	Section       string
 	InstrumentKey *string
+}
+
+type WatchlistShare struct {
+	WatchlistID pgtype.UUID
+	UserID      pgtype.UUID
+	Access      string
+	CreatedAt   int64
 }

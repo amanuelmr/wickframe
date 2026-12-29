@@ -170,6 +170,13 @@ type Layout struct {
 	UpdatedAt     int64
 }
 
+type LayoutShare struct {
+	LayoutID  []byte
+	UserID    []byte
+	Access    string
+	CreatedAt int64
+}
+
 type NotificationAttempt struct {
 	ID         []byte
 	OutboxID   []byte
@@ -296,4 +303,11 @@ type WatchlistItem struct {
 	Position      int64
 	Section       string
 	InstrumentKey sql.NullString
+}
+
+type WatchlistShare struct {
+	WatchlistID []byte
+	UserID      []byte
+	Access      string
+	CreatedAt   int64
 }

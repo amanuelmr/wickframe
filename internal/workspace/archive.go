@@ -154,7 +154,7 @@ func (s *Service) importDrawings(ctx context.Context, owner, layout id.ID, ds []
 		cs := byInstrument[instrument]
 		for len(cs) > 0 {
 			n := min(len(cs), MaxChanges)
-			if _, err := s.Apply(ctx, owner, layout, instrument, cs[:n]); err != nil {
+			if _, _, err := s.Apply(ctx, owner, layout, instrument, cs[:n]); err != nil {
 				return err
 			}
 			cs = cs[n:]
