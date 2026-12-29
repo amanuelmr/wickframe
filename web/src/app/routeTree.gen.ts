@@ -21,6 +21,7 @@ import { Route as SettingsDataRouteImport } from './routes/settings/data'
 import { Route as SettingsImportRouteImport } from './routes/settings/import'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
 import { Route as SettingsPasswordRouteImport } from './routes/settings/password'
+import { Route as SettingsSecurityRouteImport } from './routes/settings/security'
 import { Route as SettingsSourcesRouteImport } from './routes/settings/sources'
 import { Route as SettingsTokensRouteImport } from './routes/settings/tokens'
 import { Route as SettingsUsersRouteImport } from './routes/settings/users'
@@ -75,6 +76,11 @@ const SettingsPasswordRoute = SettingsPasswordRouteImport.update({
   path: '/settings/password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsSecurityRoute = SettingsSecurityRouteImport.update({
+  id: '/settings/security',
+  path: '/settings/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsSourcesRoute = SettingsSourcesRouteImport.update({
   id: '/settings/sources',
   path: '/settings/sources',
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/settings/import': typeof SettingsImportRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
+  '/settings/security': typeof SettingsSecurityRoute
   '/settings/sources': typeof SettingsSourcesRoute
   '/settings/tokens': typeof SettingsTokensRoute
   '/settings/users': typeof SettingsUsersRoute
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/settings/import': typeof SettingsImportRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
+  '/settings/security': typeof SettingsSecurityRoute
   '/settings/sources': typeof SettingsSourcesRoute
   '/settings/tokens': typeof SettingsTokensRoute
   '/settings/users': typeof SettingsUsersRoute
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/settings/import': typeof SettingsImportRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/password': typeof SettingsPasswordRoute
+  '/settings/security': typeof SettingsSecurityRoute
   '/settings/sources': typeof SettingsSourcesRoute
   '/settings/tokens': typeof SettingsTokensRoute
   '/settings/users': typeof SettingsUsersRoute
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/settings/import'
     | '/settings/notifications'
     | '/settings/password'
+    | '/settings/security'
     | '/settings/sources'
     | '/settings/tokens'
     | '/settings/users'
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/settings/import'
     | '/settings/notifications'
     | '/settings/password'
+    | '/settings/security'
     | '/settings/sources'
     | '/settings/tokens'
     | '/settings/users'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/settings/import'
     | '/settings/notifications'
     | '/settings/password'
+    | '/settings/security'
     | '/settings/sources'
     | '/settings/tokens'
     | '/settings/users'
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
   SettingsImportRoute: typeof SettingsImportRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
   SettingsPasswordRoute: typeof SettingsPasswordRoute
+  SettingsSecurityRoute: typeof SettingsSecurityRoute
   SettingsSourcesRoute: typeof SettingsSourcesRoute
   SettingsTokensRoute: typeof SettingsTokensRoute
   SettingsUsersRoute: typeof SettingsUsersRoute
@@ -273,6 +286,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/security': {
+      id: '/settings/security'
+      path: '/settings/security'
+      fullPath: '/settings/security'
+      preLoaderRoute: typeof SettingsSecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/sources': {
       id: '/settings/sources'
       path: '/settings/sources'
@@ -308,6 +328,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsImportRoute: SettingsImportRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
   SettingsPasswordRoute: SettingsPasswordRoute,
+  SettingsSecurityRoute: SettingsSecurityRoute,
   SettingsSourcesRoute: SettingsSourcesRoute,
   SettingsTokensRoute: SettingsTokensRoute,
   SettingsUsersRoute: SettingsUsersRoute,

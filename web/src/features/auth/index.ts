@@ -5,5 +5,6 @@ export { AuditScreen } from './AuditScreen';
 export { DataScreen } from './DataScreen';
 export { Gate } from './Gate';
 export { PasswordScreen } from './PasswordScreen';
+export { SecurityScreen } from './SecurityScreen';
 export { TokensScreen } from './TokensScreen';
 export { UsersScreen } from './UsersScreen';

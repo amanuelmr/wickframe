@@ -122,3 +122,50 @@ test('with no admin yet, server mode asks for the setup token and the first admi
     password: 'twelve chars!',
   });
 });
+
+test('a user with an authenticator app is asked for a code after their password', async () => {
+  session = { mode: 'server', setupRequired: false, signIn: { passkeys: false } };
+  answer = (url) => {
+    const last = requests.at(-1);
+    if (url !== '/api/v1/session' || last?.method !== 'POST') return undefined;
+    if ((last.body as { code?: string }).code === '123456') return json(root);
+    return json(
+      {
+        type: 'urn:wickframe:problem:unauthorized',
+        title: 'Unauthorized',
+        status: 401,
+        detail: 'enter a code from your authenticator app, or a recovery code',
+        errors: [{ location: 'body.code', message: 'required' }],
+      },
+      401,
+    );
+  };
+  renderGate();
+  fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'root' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Enter a code from your authenticator app, or a recovery code.',
+  );
+  fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
+  session = { mode: 'server', setupRequired: false, user: root };
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByText('the app')).toBeDefined();
+  expect(requests.filter((r) => r.method === 'POST').at(-1)?.body).toEqual({
+    username: 'root',
+    password: 'a password',
+    code: '123456',
+  });
+});
+
+test('single sign-on is offered by its name, and says why it failed', async () => {
+  session = { mode: 'server', setupRequired: false, signIn: { oidc: 'Acme', passkeys: false } };
+  window.history.replaceState(null, '', '/?signInError=no+account+is+linked');
+  renderGate();
+  const link = await screen.findByRole('link', { name: 'Sign in with Acme' });
+  expect(link.getAttribute('href')).toBe('/api/v1/session/oidc/start');
+  expect(screen.getByRole('alert').textContent).toBe('no account is linked');
+  window.history.replaceState(null, '', '/');
+});
