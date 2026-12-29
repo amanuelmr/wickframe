@@ -9,19 +9,24 @@ import {
   deleteWatchlist,
   getListWatchlistsQueryKey,
   updateWatchlist,
+  useGetSession,
+  useListShared,
   useListWatchlists,
   type WatchlistSummary,
 } from '../../api/generated/wickframe';
+import { ShareDialog } from '../sharing';
 
 const problemText = (err: unknown) =>
   err instanceof ProblemError
     ? err.problem.detail || err.problem.title
     : 'The server could not be reached';
 
-/** Lists the user's watchlists to create, rename and delete them. */
+/** Lists the user's watchlists to create, rename, share and delete them, and those shared with them. */
 export function WatchlistManager() {
   const qc = useQueryClient();
   const list = useListWatchlists({ pageSize: 500 }).data?.items;
+  const shared = useListShared().data?.items.filter((i) => i.kind === 'watchlist');
+  const server = useGetSession().data?.mode === 'server';
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
   const run = async (f: () => Promise<unknown>) => {
@@ -49,9 +54,25 @@ export function WatchlistManager() {
       )}
       <ul className="flex flex-col divide-y divide-border border-y border-border">
         {list?.map((w) => (
-          <Item key={w.id} w={w} run={run} />
+          <Item key={w.id} w={w} run={run} share={server} />
         ))}
       </ul>
+      {shared !== undefined && shared.length > 0 && (
+        <>
+          <h2 className="font-medium">Shared with me</h2>
+          <ul className="flex flex-col divide-y divide-border border-y border-border">
+            {shared.map((w) => (
+              <li key={w.id} className="flex items-center gap-2 py-2">
+                <span className="flex-1">{w.name}</span>
+                <span className="text-sm text-muted-foreground">
+                  {w.owner}
+                  {w.access === 'read' && ', read only'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <form
         className="flex gap-2"
         onSubmit={async (e) => {
@@ -86,11 +107,14 @@ export function WatchlistManager() {
 function Item({
   w,
   run,
+  share,
 }: {
   w: WatchlistSummary;
   run: (f: () => Promise<unknown>) => Promise<boolean>;
+  /** Whether it may be shared: in server mode. */
+  share: boolean;
 }) {
-  const [mode, setMode] = useState<'show' | 'rename' | 'delete'>('show');
+  const [mode, setMode] = useState<'show' | 'rename' | 'delete' | 'share'>('show');
   const [name, setName] = useState(w.name);
   const ifMatch = { headers: { 'If-Match': `"${w.version}"` } };
   if (mode === 'rename')
@@ -120,6 +144,12 @@ function Item({
         </form>
       </li>
     );
+  if (mode === 'share')
+    return (
+      <li className="py-2">
+        <ShareDialog kind="watchlist" id={w.id} name={w.name} onClose={() => setMode('show')} />
+      </li>
+    );
   return (
     <li className="flex items-center gap-2 py-2">
       {mode === 'delete' ? (
@@ -141,6 +171,11 @@ function Item({
           <button type="button" aria-label={`Rename ${w.name}`} onClick={() => setMode('rename')}>
             Rename
           </button>
+          {share && (
+            <button type="button" aria-label={`Share ${w.name}`} onClick={() => setMode('share')}>
+              Share
+            </button>
+          )}
           <button type="button" aria-label={`Delete ${w.name}`} onClick={() => setMode('delete')}>
             Delete
           </button>
