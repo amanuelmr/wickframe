@@ -70,6 +70,9 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   Firings show in each alert's history and are delivered to webhooks (signed),
   email, Telegram, Discord and ntfy, with retries and every attempt recorded
   ([alerts guide](docs/guide/alerts.md)).
+- In server mode, single sign-on with any OpenID Connect issuer, passkeys, and
+  an authenticator app with recovery codes as a second factor
+  ([auth guide](docs/guide/auth.md)).
 - Scoped API tokens for scripts (`Authorization: Bearer`), an append-only audit
   log of sign-ins and account changes for admins, and export and import of your
   layouts, drawings, watchlists and alerts as a versioned JSON archive.

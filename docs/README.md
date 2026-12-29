@@ -15,6 +15,7 @@
 |---|---|
 | [install.md](guide/install.md) | Binary, container image, Docker Compose, verifying a download, first start, upgrading, rolling back |
 | [configuration.md](guide/configuration.md) | Every configuration key, generated from the code |
+| [auth.md](guide/auth.md) | Server mode sign-in: single sign-on with OpenID Connect, passkeys, authenticator apps and recovery codes |
 | [data-sources.md](guide/data-sources.md) | The connectors, adding and managing sources, credentials |
 | [perf.md](perf.md) | The performance budgets, how they are measured, and the numbers |
 

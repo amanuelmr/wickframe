@@ -56,7 +56,7 @@ flowchart LR
 | T6 | XSS via user-controlled names or messages | Tampering | TB1 | React text rendering; no `dangerouslySetInnerHTML`; strict CSP without `unsafe-inline`; per-channel escaping in notifications. |
 | T7 | Injection (SQL) | Tampering | TB6 | sqlc-generated parameterised queries only; no string-built SQL (lint rule). |
 | T8 | Malicious or malformed market-data feed (huge messages, NaN, decompression bombs) | Denial of service / tampering | TB2 | Message size limits; streaming JSON decoding with limits; candle validation invariants; per-source panic isolation. |
-| T9 | SSRF via webhook, ntfy or OIDC URLs to internal services or cloud metadata | Information disclosure | TB3 | Post-resolution IP block-list in a custom dialer (defeats DNS rebinding); https-only default; redirect limits ([alerts §7](07-alerts.md#7-outbound-request-safety-ssrf)). |
+| T9 | SSRF via webhook or ntfy URLs to internal services or cloud metadata | Information disclosure | TB3 | Post-resolution IP block-list in a custom dialer (defeats DNS rebinding); https-only default; redirect limits ([alerts §7](07-alerts.md#7-outbound-request-safety-ssrf)). The OIDC issuer is not on this path: only the operator sets it, and it is often on a private network, so it is reached directly, over https unless it is on loopback. |
 | T10 | Forged or replayed webhooks to a user's bot | Spoofing | TB3 | Standard Webhooks HMAC signatures with timestamps and IDs; documented verification. |
 | T11 | Secrets leaked via API responses, logs or backups | Information disclosure | all | Write-only secret fields; encryption at rest (§5); log redaction (§7); backups contain ciphertext only. |
 | T12 | Malicious user script (M4) escaping or exhausting resources | Elevation / DoS | TB4 | No ambient capabilities; step, time and memory limits; separate worker pool; separate process on multi-tenant servers (ADR-0011). |
@@ -64,7 +64,12 @@ flowchart LR
 | T14 | Compromised dependency or build pipeline | Tampering | supply chain | Pinned actions, SBOMs, govulncheck, cosign signatures, provenance, Scorecard (ADR-0015). |
 | T15 | Template injection in notification messages | Tampering | TB3 | `text/template` with whitelisted functions, time and size caps; data escaped per channel. |
 | T16 | Resource exhaustion via many WS subscriptions or heavy history requests | DoS | TB1 | Subscription caps, per-principal rate limits, request size and range limits, the source limiter. |
-| T17 | Repudiation of security-relevant actions | Repudiation | TB1 | Append-only audit log (FR-USER-07) with actor, IP, user agent and outcome. |
+| T17 | Repudiation of security-relevant actions | Repudiation | TB1 | Append-only audit log (FR-USER-07) with actor, IP, user agent and outcome; sign-ins and changes to how a user signs in are also recorded as auth events in `system_events`, delivered to no channel. |
+| T18 | OIDC login CSRF, code injection or ID token substitution: an attacker's sign-in completed in the victim's browser, or a stolen code or token replayed | Spoofing | TB1, TB3 | Authorization code flow with PKCE S256; state, nonce and verifier kept in the server-side session, single-use and expiring after 10 min; ID token signature checked against the issuer's JWKS, with `iss`, `aud` (and `azp` for several audiences), `exp` and `iat` checked with 1 min skew, and the nonce compared in constant time; callback URL from an exact-match allow-list ([auth guide](../guide/auth.md#single-sign-on)). |
+| T19 | Account takeover by linking: an issuer identity whose email matches an existing account signs in as it | Spoofing / elevation | TB1 | Identities keyed by issuer and `sub`, never by email; linking only from a signed-in session with a recent sign-in, or by an admin; one account per identity (unique index); accounts made on first sign-in only if the operator enables it, then only for verified emails at the allowed domains. |
+| T20 | Cloned or phished passkey | Spoofing | TB1 | WebAuthn with the RP ID and origins from configuration, so another origin's assertion fails; user verification required; a signature counter that does not go up is refused, with a compare-and-swap on the stored count so two sign-ins cannot both use one; passkeys named and revocable. |
+| T21 | TOTP brute force or replay of an observed code | Spoofing | TB1 | ±1 step only; each step accepted once (atomic `last_step` update); 5 code attempts per user per 5 min from any address, plus the per-address sign-in limit; the secret sealed with the secret key (§5). |
+| T22 | Stolen recovery codes, or a stolen session changing how its user signs in | Spoofing / elevation | TB1 | Recovery codes are 80-bit random, stored as SHA-256 hashes and used once; adding or removing passkeys, turning TOTP on or off, new recovery codes and linking or unlinking identities need a sign-in or confirmation in the last 5 min; the session ID changes on every sign-in, confirmation and TOTP change. |
 
 ## 4. Authentication and authorisation
 
@@ -72,7 +77,11 @@ Specified in [ADR-0014](../adr/0014-authentication.md) and the
 [API conventions §6](09-api.md#6-authentication-and-authorisation). Summary:
 server-side sessions, Argon2id passwords, scoped opaque API tokens (hashed),
 optional OIDC, passkeys and TOTP, roles plus ownership checks in services, deny by
-default.
+default. The [auth guide](../guide/auth.md) covers single sign-on, passkeys, TOTP
+and recovery codes, and threats T18–T22 above their controls. A password
+sign-in asks for a TOTP code once the user has turned it on. A single sign-on
+does not, as the issuer's own second factor protects it. A passkey does not
+either, as it verifies its user.
 
 ## 5. Secrets at rest
 
@@ -92,6 +101,8 @@ default.
 * **Rotation:** `wickframe secrets rotate --new-key-file …` re-encrypts all secrets
   under a new key ID, in a resumable job. The old key stays readable until rotation
   completes.
+* TOTP secrets are sealed the same way (`totp_credentials.secret`). Recovery codes
+  and API tokens are random enough to keep only as SHA-256 hashes.
 * Secrets are **write-only** through the API. Responses show only
   `"configured": true` and, for API keys, the last 4 characters.
 
