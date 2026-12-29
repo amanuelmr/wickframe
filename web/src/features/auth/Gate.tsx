@@ -2,8 +2,16 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { setUp, signIn, useGetSession } from '../../api/generated/wickframe';
+import { ProblemError } from '../../api/fetch';
+import {
+  passkeyRequestOptions,
+  setUp,
+  signIn,
+  signInWithPasskey,
+  useGetSession,
+} from '../../api/generated/wickframe';
 import { field, problemText } from './problem';
+import { getPasskey, passkeysSupported } from './webauthn';
 
 /**
  * Renders its children once someone may use the app: always in personal mode,
@@ -20,9 +28,13 @@ export function Gate({ children }: { children: ReactNode }) {
       </p>
     );
   }
-  const { mode, setupRequired, user } = session.data;
+  const { mode, setupRequired, user, signIn: methods } = session.data;
   if (mode === 'personal' || user) return children;
-  return setupRequired ? <Setup /> : <SignIn />;
+  return setupRequired ? (
+    <Setup />
+  ) : (
+    <SignIn oidc={methods?.oidc} passkeys={methods?.passkeys ?? false} />
+  );
 }
 
 function useSubmit(send: () => Promise<unknown>) {
@@ -46,17 +58,60 @@ function useSubmit(send: () => Promise<unknown>) {
   return { submit, notice, busy };
 }
 
-function SignIn() {
+/** A single sign-on that failed comes back with why, in signInError. */
+const signInError = () => new URLSearchParams(window.location.search).get('signInError') ?? '';
+
+function SignIn({ oidc, passkeys }: { oidc?: string | undefined; passkeys: boolean }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const { submit, notice, busy } = useSubmit(() => signIn({ username, password }));
+  const [code, setCode] = useState('');
+  // Asked for once the password is right and the user has an authenticator app.
+  const [needCode, setNeedCode] = useState(false);
+  const { submit, notice, busy } = useSubmit(async () => {
+    try {
+      await signIn({ username, password, ...(needCode && { code }) });
+    } catch (err) {
+      if (
+        !needCode &&
+        err instanceof ProblemError &&
+        err.problem.errors?.[0]?.location === 'body.code'
+      ) {
+        setNeedCode(true);
+        throw new Error('Enter a code from your authenticator app, or a recovery code.');
+      }
+      throw err;
+    }
+  });
+  const passkey = useSubmit(async () => {
+    const credential = await getPasskey(await passkeyRequestOptions());
+    if (credential) await signInWithPasskey({ credential });
+  });
+  const shown = notice || passkey.notice || signInError();
   return (
     <form onSubmit={submit} className="mx-auto mt-16 flex max-w-xs flex-col gap-3">
       <h1 className="text-lg font-medium">Sign in to Wickframe</h1>
-      {notice && (
+      {shown && (
         <p role="alert" className="text-sm font-medium">
-          {notice}
+          {shown}
         </p>
+      )}
+      {oidc && (
+        <a
+          href="/api/v1/session/oidc/start"
+          className="rounded border border-border px-2 py-1 text-center"
+        >
+          Sign in with {oidc}
+        </a>
+      )}
+      {passkeys && passkeysSupported() && (
+        <button
+          type="button"
+          disabled={passkey.busy}
+          onClick={passkey.submit}
+          className="rounded border border-border px-2 py-1"
+        >
+          Sign in with a passkey
+        </button>
       )}
       <label className="flex flex-col text-sm">
         Username
@@ -79,6 +134,18 @@ function SignIn() {
           onChange={(e) => setPassword(e.target.value)}
         />
       </label>
+      {needCode && (
+        <label className="flex flex-col text-sm">
+          Code
+          <input
+            className={`${field} font-mono`}
+            autoComplete="one-time-code"
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </label>
+      )}
       <button type="submit" disabled={busy} className="rounded border border-border px-2 py-1">
         Sign in
       </button>

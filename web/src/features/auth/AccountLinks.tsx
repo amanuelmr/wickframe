@@ -28,6 +28,9 @@ export function AccountLinks() {
       <Link to="/settings/password" className="text-sm underline">
         Password
       </Link>
+      <Link to="/settings/security" className="text-sm underline">
+        Security
+      </Link>
       <button
         type="button"
         className="text-sm underline"
