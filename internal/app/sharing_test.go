@@ -3,9 +3,17 @@
 package app
 
 import (
+	"context"
+	"encoding/json/v2"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/amanuelmr/wickframe/internal/api/ws"
 )
 
 const (
@@ -207,4 +215,93 @@ func TestPersonalModeHasNoSharing(t *testing.T) {
 		t.Errorf("sharing in personal mode = %d %s, want 403", code, body)
 	}
 	c.must(http.StatusOK, http.MethodGet, "/api/v1/shared", nil, nil)
+}
+
+// dial opens c's WebSocket.
+func (c *client) dial() *websocket.Conn {
+	c.t.Helper()
+	h := http.Header{"Origin": {c.base}}
+	if c.cookie != nil {
+		h.Set("Cookie", c.cookie.Name+"="+c.cookie.Value)
+	}
+	conn, _, err := websocket.Dial(c.t.Context(), "ws"+strings.TrimPrefix(c.base, "http")+"/api/v1/ws", //nolint:bodyclose // closed by the library on success
+		&websocket.DialOptions{Subprotocols: []string{ws.Protocol}, HTTPHeader: h})
+	if err != nil {
+		c.t.Fatalf("dial: %v", err)
+	}
+	c.t.Cleanup(func() { _ = conn.CloseNow() })
+	return conn
+}
+
+type wsMessage struct {
+	Type       string `json:"type"`
+	Sub        string `json:"sub"`
+	What       string `json:"what"`
+	Instrument string `json:"instrument"`
+	Code       string `json:"code"`
+}
+
+func send(t *testing.T, conn *websocket.Conn, msg string) {
+	t.Helper()
+	if err := conn.Write(t.Context(), websocket.MessageText, []byte(msg)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func next(t *testing.T, conn *websocket.Conn) wsMessage {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, b, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	var m wsMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestARevokedShareStopsItsLiveUpdatesAtOnce(t *testing.T) {
+	s := startServer(t, nil)
+	_, ann, bob, cy, bobID := shareSetUp(t, s)
+	ann.must(http.StatusOK, http.MethodPost, "/api/v1/layouts/"+sharedLayout+"/shares", map[string]string{"username": "bob", "access": "edit"}, nil)
+	subscribe := `{"type":"subscribe","sub":"l1","channel":"layout","layout":"` + sharedLayout + `"}`
+
+	cyConn := cy.dial()
+	send(t, cyConn, subscribe)
+	if m := next(t, cyConn); m.Type != "error" || m.Code != "not_found" {
+		t.Errorf("cy, shared nothing, subscribing = %+v, want a not_found error", m)
+	}
+	annConn, bobConn := ann.dial(), bob.dial()
+	for _, conn := range []*websocket.Conn{annConn, bobConn} {
+		send(t, conn, subscribe)
+		if m := next(t, conn); m.Type != "subscribed" || m.Sub != "l1" {
+			t.Fatalf("subscribing = %+v, want subscribed", m)
+		}
+	}
+
+	bob.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", drawingBatch(0), nil)
+	for who, conn := range map[string]*websocket.Conn{"ann": annConn, "bob": bobConn} {
+		if m := next(t, conn); m != (wsMessage{Type: "layout", Sub: "l1", What: "drawings", Instrument: "fake:DEMO"}) {
+			t.Errorf("%s after bob drew = %+v, want the drawings on fake:DEMO changed", who, m)
+		}
+	}
+
+	ann.must(http.StatusNoContent, http.MethodDelete, "/api/v1/layouts/"+sharedLayout+"/shares/"+bobID, nil, nil)
+	if m := next(t, bobConn); m.Type != "error" || m.Sub != "l1" || m.Code != "not_found" {
+		t.Errorf("bob after the revoke = %+v, want a not_found error ending l1", m)
+	}
+	if m := next(t, annConn); m.What != "access" {
+		t.Errorf("ann after the revoke = %+v, want who may see it changed", m)
+	}
+	ann.must(http.StatusOK, http.MethodPost, "/api/v1/drawings:batchUpdate", drawingBatch(1), nil)
+	if m := next(t, annConn); m.What != "drawings" {
+		t.Errorf("ann after she drew = %+v, want the drawings changed", m)
+	}
+	send(t, bobConn, `{"type":"ping","id":"p1"}`)
+	if m := next(t, bobConn); m.Type != "pong" {
+		t.Errorf("bob's next message after the revoke = %+v, want only the pong: no more of the layout", m)
+	}
 }

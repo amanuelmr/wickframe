@@ -174,6 +174,8 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	}
 	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
 	workspaces := workspace.NewService(store, clk)
+	layoutChanges := bus.New[workspace.Event]()
+	workspaces.OnChange(func(e workspace.Event) { layoutChanges.Publish(workspace.Topic(e.Kind, e.Resource), e) })
 	drawings := httpapi.DrawingShapes{Workspace: workspaces}
 	var reconciler *alert.Reconciler
 	engine := alert.NewEngine(alert.EngineConfig{
@@ -186,6 +188,13 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	gateway := ws.New(ws.Config{
 		Hub: hub, Backfills: backfills, Statuses: statuses, Instruments: store, LastClosedT: history.LastClosedT, Acquire: sources.Acquire,
 		Indicators: indicators, DayOpen: history.DayOpen, Last: history.Last, Origins: names.origins, Clock: clk, Metrics: metrics,
+		Layouts: layoutChanges, MaySee: func(ctx context.Context, layout id.ID) (bool, error) {
+			_, err := workspaces.AccessOf(ctx, workspace.KindLayout, layout, httpapi.User(ctx))
+			if errors.Is(err, workspace.ErrNotFound) {
+				return false, nil
+			}
+			return err == nil, err
+		},
 	})
 
 	ids, err := identity.NewService(store, clk, password.DefaultParams, keys)

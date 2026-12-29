@@ -83,6 +83,7 @@ the last closed bar, or it has the same `t` with a lower `rev`.
 | `subscribe` | `sub`, `channel: "summary"`, `instruments` (1 to 100 instrument keys) | Low-rate summaries of many instruments, for watchlists: each one's last price, the price its UTC day opened at and its stream's state. The server first replies `subscribed`, then sends `summary` messages. |
 | `subscribe` | `sub`, `channel: "status"` | Source and system status updates. |
 | `subscribe` | `sub`, `channel: "alerts"` | The owner's alert firings in real time. |
+| `subscribe` | `sub`, `channel: "layout"`, `layout` (a layout id) | Changes to a layout the user owns or that is shared with them (FR-USER-05), so a chart open on it follows changes made in another tab or by another user. The server first replies `subscribed`, then sends `layout` messages. A layout the user may not see → `error` with `code: "not_found"`. |
 | `ping` | — | Application-level ping (for environments that hide WS control frames). |
 
 Limits: at most 200 active subscriptions per connection, and 20 subscribe or
@@ -114,9 +115,10 @@ subscription is not made.
 | `indicator` | `sub`, `seq`, `key`, `t`, `values` (`{output: number or null}`), `state` | Indicator values for the same bar, one message per listed indicator, sent right after the related `candle`. `null` is a warm-up or otherwise invalid value. A forming bar's values include every closed bar before it. After a correction `candle`, the message carries the corrected bar's values, which the client applies like the candle; the correction changes the values of the bars after it too, so the client reloads the indicator series. An indicator whose series lacks the bar sends no message. |
 | `status` | `sub`, `source`, `state` (`connected`, `degraded`, `delayed`, `disconnected`), `detail` | Source status. On a candles subscription, the state of its series' stream: `connected`, `disconnected` while the source is reconnected, or `disabled` while its source is disabled or deleted. The current state comes first, once the stream has had one, then each change. New states may be added within `wickframe.v1`: a client treats a state it does not know as `disconnected`. The `status` channel is not served yet. |
 | `alert` | `sub`, `event` | Alert firing (owner only). |
+| `layout` | `sub`, `what` (`layout`, `drawings` or `access`), `instrument` (with `drawings`) | A layout's document or name changed, its drawings on an instrument changed, or who may see it did. It says only what changed: the client reads it again over REST. The server checks the user's access again on each change, and when a share is revoked or the layout is deleted it ends the subscription at once with an `error` whose `code` is `not_found`. |
 | `resync` | `sub`, `reason` | The client must refetch from REST and resubscribe (for example after a correction storm or lag). |
 | `backfilled` | `sub`, `from`, `to` | The server has recovered the closed bars of its series with `from <= t < to` that it missed while the source's stream was down ([market data §7](04-market-data.md#7-gap-detection-and-backfill)). They are older than bars the chart already shows, so the client loads its history again over REST and holds live updates until it arrives. It reloads the subscription's indicator series too: the server has applied the recovered bars to them before it sends `backfilled`, and sends each subscription's messages in order from one writer, so every `indicator` message after it includes them and any sent without them comes before it. Sent only for gaps closed after the subscription started. |
-| `error` | `id` or `sub`, `code`, `message` | Problem Details-style codes: `invalid_message`, `unknown_instrument`, `forbidden`, `rate_limited`, `limit_exceeded`. |
+| `error` | `id` or `sub`, `code`, `message` | Problem Details-style codes: `invalid_message`, `unknown_instrument`, `not_found`, `forbidden`, `rate_limited`, `limit_exceeded`. |
 | `pong` | — | Reply to `ping`. |
 
 Example:

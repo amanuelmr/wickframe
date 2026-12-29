@@ -25,7 +25,9 @@ import (
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
+	"github.com/amanuelmr/wickframe/internal/platform/id"
 	"github.com/amanuelmr/wickframe/internal/platform/webaddr"
+	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
 // Protocol is the WebSocket sub-protocol the gateway speaks.
@@ -67,13 +69,17 @@ type Config struct {
 	// Requests without an Origin header are not from a browser page and are
 	// allowed.
 	Origins []string
+	// Layouts carries the changes of layouts, on their workspace.Topic, and
+	// MaySee reports whether the user a connection's context is of may see a
+	// layout. Without them the layout channel is not served.
+	Layouts *bus.Hub[workspace.Event]
+	MaySee  func(ctx context.Context, layout id.ID) (bool, error)
 	Clock   clock.Clock
 	// Metrics registers the gateway's metrics; nil registers them nowhere.
 	Metrics prometheus.Registerer
 }
 
-// Gateway serves the candles and summary channels of the protocol from a hub
-// of candle updates.
+// Gateway serves the candles, summary and layout channels of the protocol.
 type Gateway struct {
 	cfg   Config
 	conns sync.WaitGroup
@@ -218,14 +224,26 @@ func (g *Gateway) serve(ctx context.Context, c *websocket.Conn) {
 			continue
 		}
 		switch {
-		case m.Channel != "candles" && m.Channel != "summary" || m.Sub == "":
-			reject("invalid_message", "only the candles and summary channels are supported, with a sub id")
+		case m.Channel != "candles" && m.Channel != "summary" && (m.Channel != "layout" || g.cfg.Layouts == nil) || m.Sub == "":
+			reject("invalid_message", "only the candles, summary and layout channels are supported, with a sub id")
 			continue
 		case subs[m.Sub] != nil:
 			reject("invalid_message", "subscription "+m.Sub+" already exists")
 			continue
 		case len(subs) >= maxSubscriptions:
 			reject("rate_limited", "at most 200 subscriptions per connection")
+			continue
+		}
+		if m.Channel == "layout" {
+			end, err := g.subscribeLayout(conn, c, m, &writers, reject)
+			if err != nil {
+				fail("could not read who may see the layout")
+				return
+			}
+			if end != nil {
+				subs[m.Sub] = end
+				g.subscriptions.Inc()
+			}
 			continue
 		}
 		if m.Channel == "summary" {
@@ -514,6 +532,7 @@ type clientMessage struct {
 	// actions: raw, the default, split or split_div. Candles are sent raw,
 	// as bars since the last ex-date read the same either way.
 	Adjust string `json:"adjust"`
+	Layout string `json:"layout"`
 }
 
 type indicatorSpec struct {
