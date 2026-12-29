@@ -88,6 +88,25 @@ afterEach(() => {
 });
 
 describe('LayoutStore', () => {
+  test('takes a newer version another user stored, and a change of access, but not an older one', async () => {
+    const s = server();
+    const store = new LayoutStore(s.stored(), s.api);
+    const moved = vi.fn();
+    store.onMoved(moved);
+    s.change({ tf: '4h' });
+    store.take(s.stored());
+    expect(store.get().doc).toEqual(doc({ tf: '4h' }));
+    expect(moved).toHaveBeenCalledWith(doc({ tf: '4h' }));
+    store.take({ ...s.stored(), access: 'read' });
+    expect(store.get().layout.access).toBe('read');
+    store.take({ ...s.stored(), access: 'read', version: 1, doc: doc({ tf: '1D' }) });
+    expect(store.get().doc).toEqual(doc({ tf: '4h' }));
+    store.edit(doc({ tf: '1m' }));
+    await vi.runAllTimersAsync();
+    expect(s.patches).toHaveLength(0);
+    expect(store.get().status).toBe('saved');
+  });
+
   test('saves changes made close together in one PATCH and reports saving until it lands', async () => {
     const s = server();
     const store = new LayoutStore(s.stored(), s.api);

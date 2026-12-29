@@ -112,9 +112,25 @@ export class LayoutStore {
     return () => this.moved.delete(f);
   }
 
-  /** Whether there are changes the server has not acknowledged. */
+  /** Whether there are changes the server has not acknowledged. A read-only layout's are never saved. */
   get unsaved(): boolean {
-    return !same(this.doc, this.layout.doc);
+    return this.layout.access !== 'read' && !same(this.doc, this.layout.doc);
+  }
+
+  /** Takes a newer version, or another access, that another tab or user stored. */
+  take(stored: Layout): void {
+    if (this.saving) return;
+    if (stored.version > this.layout.version) this.restore(stored);
+    else if (stored.access !== this.layout.access)
+      this.layout = { ...this.layout, access: stored.access };
+    else return;
+    this.emit();
+  }
+
+  /** Says the layout was deleted or is no longer shared with the user. */
+  lost(): void {
+    this.notice = 'This layout was deleted or is no longer shared with you';
+    this.emit();
   }
 
   edit(doc: LayoutDoc): void {

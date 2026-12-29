@@ -287,6 +287,33 @@ describe('CandleConnection', () => {
     expect(socket().sent.at(-1)).toEqual({ type: 'unsubscribe', sub: 'c2' });
   });
 
+  test('follows a layout on the same socket until the server ends it', () => {
+    const changes: unknown[][] = [];
+    const errors: string[] = [];
+    conn.follow({
+      layout: 'l1',
+      onChange: (...c) => changes.push(c),
+      onError: (code) => errors.push(code),
+    });
+    const ws = socket();
+    ws.open();
+    expect(ws.sent[0]).toEqual({ type: 'subscribe', sub: 'c1', channel: 'layout', layout: 'l1' });
+    ws.receive({ type: 'subscribed', sub: 'c1', seq: 0 });
+    ws.receive({ type: 'layout', sub: 'c1', seq: 1, what: 'drawings', instrument: 'fake:DEMO' });
+    ws.receive({ type: 'layout', sub: 'c1', seq: 2, what: 'access' });
+    expect(changes).toEqual([
+      ['drawings', 'fake:DEMO'],
+      ['access', undefined],
+    ]);
+    ws.receive({ type: 'error', sub: 'c1', code: 'not_found', message: 'gone' });
+    expect(errors).toEqual(['not_found']);
+
+    ws.drop(1006);
+    vi.runOnlyPendingTimers();
+    socket().open();
+    expect(socket().sent).toEqual([]);
+  });
+
   test('loads the newest history again after a backfill, holding updates meanwhile', async () => {
     series('fake:DEMO');
     const ws = socket();

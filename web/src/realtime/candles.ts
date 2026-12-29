@@ -153,7 +153,19 @@ export interface SummaryOptions {
   onError?(code: string, message: string): void;
 }
 
-const isSeries = (o: SeriesOptions | SummaryOptions): o is SeriesOptions => 'loadHistory' in o;
+export interface LayoutOptions {
+  layout: string;
+  /** Gets what changed: the layout, its drawings on an instrument, or who may see it. */
+  onChange(what: 'layout' | 'drawings' | 'access', instrument?: string): void;
+  onStatus?(status: 'connected' | 'reconnecting' | 'unreachable'): void;
+  /** not_found when the layout is deleted or no longer shared with the user. */
+  onError?(code: string, message: string): void;
+}
+
+type Options = SeriesOptions | SummaryOptions | LayoutOptions;
+
+const isSeries = (o: Options): o is SeriesOptions => 'loadHistory' in o;
+const isLayout = (o: Options): o is LayoutOptions => 'layout' in o;
 
 /** Unsubscribes a series when called. */
 export interface Series {
@@ -164,7 +176,7 @@ export interface Series {
 
 interface Subscription {
   id: string;
-  opts: SeriesOptions | SummaryOptions;
+  opts: Options;
   stitch?: Stitcher | undefined;
   history?: AbortController;
   retry?: ReturnType<typeof setTimeout>;
@@ -217,6 +229,13 @@ export class CandleConnection {
 
   /** Streams summaries of instruments until the returned function is called. */
   summarise(opts: SummaryOptions): () => void {
+    const sub: Subscription = { id: this.newID(), opts, failures: 0 };
+    this.add(sub);
+    return () => this.unsubscribe(sub);
+  }
+
+  /** Follows changes to a layout until the returned function is called. */
+  follow(opts: LayoutOptions): () => void {
     const sub: Subscription = { id: this.newID(), opts, failures: 0 };
     this.add(sub);
     return () => this.unsubscribe(sub);
@@ -310,6 +329,10 @@ export class CandleConnection {
 
   private sendSubscribe(sub: Subscription): void {
     const o = sub.opts;
+    if (isLayout(o)) {
+      this.send({ type: 'subscribe', sub: sub.id, channel: 'layout', layout: o.layout });
+      return;
+    }
     this.send(
       isSeries(o)
         ? {
@@ -334,6 +357,8 @@ export class CandleConnection {
       code?: string;
       message?: string;
       items?: SummaryItem[];
+      what?: 'layout' | 'drawings' | 'access';
+      instrument?: string;
     } | null;
     try {
       msg = JSON.parse(data);
@@ -349,7 +374,9 @@ export class CandleConnection {
     const sub = msg?.sub === undefined ? undefined : this.subs.get(msg.sub);
     if (!sub) return;
     const opts = sub.opts;
-    if (msg?.type === 'summary' && !isSeries(opts)) {
+    if (msg?.type === 'layout' && isLayout(opts)) {
+      opts.onChange(msg.what ?? 'layout', msg.instrument);
+    } else if (msg?.type === 'summary' && !isSeries(opts) && !isLayout(opts)) {
       opts.onSummary(msg.items ?? []);
     } else if (msg?.type === 'subscribed' && !isSeries(opts)) {
       this.failures = 0;
@@ -384,6 +411,8 @@ export class CandleConnection {
       }, delay(sub.failures));
       sub.failures++;
     } else if (msg?.type === 'error') {
+      // The server ended it, so a reconnect does not subscribe it again.
+      if (isLayout(opts) && msg.code === 'not_found') this.subs.delete(sub.id);
       sub.opts.onError?.(msg.code ?? 'error', msg.message ?? '');
     }
   }

@@ -66,6 +66,8 @@ const drawingStore = (layout: string, instrument: string) => {
         } catch (err) {
           if (err instanceof ProblemError && err.problem.type === 'urn:wickframe:problem:conflict')
             throw new Conflict((err.problem as unknown as DrawingConflict).items);
+          if (err instanceof ProblemError && err.problem.status === 403)
+            throw new Invalid('access');
           if (err instanceof ProblemError && err.problem.status === 422) {
             const at = err.problem.errors?.[0]?.location ?? '';
             const m = /^body\.(upserts|deletes)\[(\d+)\]\.?(.*)$/.exec(at);
@@ -81,6 +83,15 @@ const drawingStore = (layout: string, instrument: string) => {
     });
     drawingStores.set(key, store);
     syncTabs(store, key);
+    if (typeof WebSocket === 'function') {
+      const s = store;
+      sharedConnection().follow({
+        layout,
+        onChange: (what, changed) => {
+          if (what === 'drawings' && changed === instrument) void s.refresh().catch(() => {});
+        },
+      });
+    }
   }
   return store;
 };
@@ -325,7 +336,9 @@ export function LiveChart({
       // Only a conflict or a load changes what is shown, and a save may land mid-drag.
       if (state === undefined || state === 'conflict') reload();
       else chart.redraw();
-      if (state === 'invalid')
+      if (state === 'invalid' && field === 'access')
+        setSaved('Drawings are not saved: this layout is shared with you read only');
+      else if (state === 'invalid')
         setSaved(`A drawing was not saved: its ${field} was refused. Edit or delete it`);
       else if (state) setSaved(saveLabels[state]);
     });
