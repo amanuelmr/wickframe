@@ -448,11 +448,24 @@ describe('CandleConnection', () => {
     }
   });
 
-  test('does not reconnect after 1008 or after close', async () => {
+  test('reconnects once after 1008, and no more if that does not open', async () => {
     series('fake:DEMO');
+    socket().open();
     socket().drop(1008);
+    expect(FakeSocket.all).toHaveLength(2);
+    socket().drop(1006);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  test('a session renewed under an open socket resumes on the reconnect after 1008', () => {
+    series('fake:DEMO');
+    socket().open();
+    socket().drop(1008);
+    socket().open();
+    expect(socket().sent.map((m) => m.channel)).toEqual(['candles']);
+    socket().drop(1008);
+    expect(FakeSocket.all).toHaveLength(3);
   });
 
   test('a history failure starts only that series over', async () => {

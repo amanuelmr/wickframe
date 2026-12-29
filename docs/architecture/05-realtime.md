@@ -145,12 +145,14 @@ Example:
 |---|---|
 | 1000 | Normal closure (client unsubscribe-all, logout) |
 | 1001 | Server shutting down; the client should reconnect with backoff |
-| 1008 | Policy violation (auth failure, protocol abuse); an origin mismatch is refused before the upgrade |
+| 1008 | Policy violation (auth failure, protocol abuse), or the session or token the connection opened with no longer signs it in; an origin mismatch is refused before the upgrade |
 | 1011 | Unexpected server error |
 | 1013 | Try again later (lagging client disconnected, server overloaded) |
 
 Clients reconnect with exponential backoff and full jitter (0.5 s → 30 s cap),
-except after 1008, where they must re-authenticate first.
+except after 1008. Then they reconnect once at once, which succeeds when the
+session was only renewed, as when the user confirms who they are, and
+otherwise wait for the user to sign in again.
 
 ### 2.7 Versioning
 
