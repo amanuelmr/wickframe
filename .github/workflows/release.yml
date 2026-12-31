@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Builds, signs and publishes a release from a vX.Y.Z tag, or a pre-release
 # from a vX.Y.Z-rc.N tag (ADR-0015): archives and checksums on the GitHub
-# release, the image on ghcr.io, SPDX SBOMs for both, cosign keyless
-# signatures, and build provenance attestations. Any failed step fails the
-# release, and so does the upgrade test from earlier releases.
+# release, the image and Helm chart on ghcr.io, SPDX SBOMs for the archives
+# and image, cosign keyless signatures, and build provenance attestations.
+# Any failed step fails the release, and so does the upgrade test from
+# earlier releases.
 name: Release
 
 on:
@@ -77,6 +78,21 @@ jobs:
           # With an rc and its final tag on one commit, GoReleaser would pick
           # either; release the one that started this run.
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Publish the chart to ghcr.io and sign it
+        env:
+          TAG: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=${TAG#v}
+          helm package deploy/helm/wickframe --version "$version" --app-version "$version" -d "$RUNNER_TEMP"
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
+          helm push "$RUNNER_TEMP/wickframe-$version.tgz" oci://ghcr.io/amanuelmr/charts 2>&1 | tee "$RUNNER_TEMP/push.log"
+          digest=$(awk '/^Digest:/ {print $2}' "$RUNNER_TEMP/push.log")
+          cosign sign --yes "ghcr.io/amanuelmr/charts/wickframe@${digest:?helm push printed no digest}"
       - name: Subjects for the attestations
         id: subjects
         env:

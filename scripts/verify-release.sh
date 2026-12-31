@@ -3,11 +3,12 @@
 
 # Verifies the published release for the tag in $1, as release-process §2 says:
 # the cosign signature of checksums.txt, the linux/amd64 archive's checksum and
-# provenance, an SBOM for every archive, the OpenAPI document, and the image's
-# signature, provenance and SBOM. For a vX.Y.Z-rc.N tag it also checks that the
-# release is a pre-release, is not the latest release, and that the image's
-# latest tag is not the rc. The release workflow runs it after publishing; by
-# hand it needs gh (signed in), cosign, docker and jq.
+# provenance, an SBOM for every archive, the OpenAPI document, the image's
+# signature, provenance and SBOM, and the Helm chart's signature. For a
+# vX.Y.Z-rc.N tag it also checks that the release is a pre-release, is not
+# the latest release, and that the image's latest tag is not the rc. The
+# release workflow runs it after publishing; by hand it needs gh (signed in),
+# cosign, docker and jq.
 set -euo pipefail
 
 tag=$1
@@ -39,6 +40,7 @@ done
 
 cosign verify "$image" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null
 gh attestation verify "oci://$image" --repo "$repo"
+cosign verify "ghcr.io/${repo%/*}/charts/wickframe:$version" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null
 docker buildx imagetools inspect "$image" --format '{{json .SBOM}}' | jq -e 'length > 0' >/dev/null ||
   { echo "no SBOM attached to $image" >&2; exit 1; }
 
