@@ -154,10 +154,11 @@ companion test covers who may subscribe to each WebSocket channel. In short:
   (default: none), so clients can't spoof their IP.
 * Security headers on every response: `Content-Security-Policy` (see
   [frontend §8](10-frontend.md#8-security-client-side)), `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY` (for browsers without `frame-ancestors`),
   `Referrer-Policy: strict-origin-when-cross-origin`,
-  `Strict-Transport-Security` (when served over TLS),
-  `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` (deny
-  unneeded features).
+  `Cross-Origin-Opener-Policy: same-origin`, and `Permissions-Policy` denying
+  the camera, microphone, location, payment and device APIs. The reverse proxy
+  that terminates TLS sets `Strict-Transport-Security`.
 * Server timeouts: `ReadHeaderTimeout` 10 s, `ReadTimeout` 30 s, `WriteTimeout` 60 s
   (not applied to WebSocket connections, which use per-message deadlines),
   `IdleTimeout` 120 s; `MaxHeaderBytes` 64 KiB; request body limits per route

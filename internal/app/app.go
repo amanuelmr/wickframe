@@ -112,7 +112,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	reqCtx, endRequests := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer endRequests(ws.ErrShutdown)
 	srv := &http.Server{
-		Handler:           instrument(metrics, clk, root),
+		Handler:           instrument(metrics, clk, securityHeaders(root)),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 	}
