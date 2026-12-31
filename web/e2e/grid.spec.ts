@@ -9,7 +9,7 @@ test('a 2x2 grid charts each pane in its own timeframe, syncs the interval and o
   await page.goto('/?symbol=fake:DEMO&tf=1m');
   await mark(page, firstPaintMark);
   const layout = new URL(page.url()).pathname.split('/').at(-1) ?? '';
-  const charts = page.locator('div[tabindex="-1"]:has(canvas)');
+  const charts = page.locator('div[role="application"]');
   const labels = page.getByRole('button', { name: /^fake:DEMO · / });
   await page.getByLabel('Grid').selectOption('2x2');
   await expect(charts).toHaveCount(4);

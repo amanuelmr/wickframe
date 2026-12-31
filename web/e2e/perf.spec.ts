@@ -132,7 +132,7 @@ test.describe('NFR-PERF-02', () => {
       // The other three charts copy the first, with its indicators, and stream alongside it.
       if (grid === '2x2') {
         await page.getByLabel('Grid').selectOption('2x2');
-        await expect(page.locator('div[tabindex="-1"]:has(canvas)')).toHaveCount(4);
+        await expect(page.locator('div[role="application"]')).toHaveCount(4);
         await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
       }
       const p = await openPage(page, rate);

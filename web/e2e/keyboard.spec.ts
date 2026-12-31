@@ -159,3 +159,30 @@ test('reduced motion turns animations and transitions off (WCAG 2.3.3)', async (
   );
   expect(moving).toBe(0);
 });
+
+test.describe('with stored bars', () => {
+  test.use({ bars: 300 });
+
+  test('the keyboard pans and zooms the chart, and the data table follows (NFR-UX-02)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Data table' }).click();
+    const table = page.getByRole('table', { name: /the bars in view/ });
+    const newest = table.getByRole('rowheader').first();
+    await expect(newest).toBeVisible();
+    const before = await newest.textContent();
+
+    await page.getByRole('application', { name: /fake:DEMO/ }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(newest).not.toHaveText(before ?? '');
+    const utc = (t: string | null) => Date.parse(`${t?.replace(' ', 'T')}Z`);
+    expect(utc(await newest.textContent())).toBeLessThan(utc(before));
+    const rows = await table.getByRole('row').count();
+    await page.keyboard.press('+');
+    await expect.poll(() => table.getByRole('row').count()).toBeLessThan(rows);
+    const zoomed = await table.getByRole('row').count();
+    await page.keyboard.press('-');
+    await expect.poll(() => table.getByRole('row').count()).toBeGreaterThan(zoomed);
+  });
+});

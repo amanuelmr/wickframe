@@ -18,7 +18,7 @@ async function open(page: Page) {
   await page.goto('/?symbol=fake:DEMO&tf=1m');
   await mark(page, firstPaintMark);
   const layout = new URL(page.url()).pathname.split('/').at(-1) ?? '';
-  const chart = page.locator('div[tabindex="-1"]:has(canvas)');
+  const chart = page.locator('div[role="application"]');
   const box = await chart.boundingBox();
   if (!box) throw new Error('the chart is not shown');
   // A point at fractions of the chart's width and height.

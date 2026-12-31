@@ -75,7 +75,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
       test('a selected drawing with its position form open', async ({ page }) => {
         await page.goto('/');
-        const box = await page.locator('div[tabindex="-1"]:has(canvas)').boundingBox();
+        const box = await page.locator('div[role="application"]').boundingBox();
         if (!box) throw new Error('the chart is not shown');
         await page
           .getByRole('toolbar', { name: 'Drawing tools' })

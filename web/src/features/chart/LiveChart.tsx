@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ProblemError } from '../../api/fetch';
 import {
   type AlertPage,
@@ -213,6 +213,7 @@ export function LiveChart({
     hidden: 0,
   });
   const [saved, setSaved] = useState<string | null>(null);
+  const described = useId();
   // The visible bars while the data table is shown, refreshed as the view settles.
   const [table, setTable] = useState<readonly Bar[] | null>(null);
   const tableShown = useRef(false);
@@ -332,6 +333,28 @@ export function LiveChart({
         formatPrice(p, shown.current.tickSize ? decimalsFromTick(shown.current.tickSize) : 2),
     });
     layer.current = drawings.layer;
+    // The keyboard pans and zooms the focused chart, when the selected drawing doesn't take the key.
+    const container = el.current;
+    const navigate = (e: KeyboardEvent) => {
+      const v = chart.view();
+      if (e.defaultPrevented || !v || e.ctrlKey || e.metaKey || e.altKey) return;
+      const span = v.to - v.from;
+      const pan = e.shiftKey ? span : span / 10;
+      const next =
+        e.key === 'ArrowLeft'
+          ? { from: v.from - pan, to: v.to - pan }
+          : e.key === 'ArrowRight'
+            ? { from: v.from + pan, to: v.to + pan }
+            : e.key === '+' || e.key === '='
+              ? { from: v.to - span / 1.25, to: v.to }
+              : e.key === '-'
+                ? { from: v.to - span * 1.25, to: v.to }
+                : null;
+      if (!next) return;
+      e.preventDefault();
+      chart.setView(next);
+    };
+    container.addEventListener('keydown', navigate);
     peers.add(reload);
     shownAlerts.current.reload = reload;
     reload();
@@ -531,6 +554,7 @@ export function LiveChart({
       },
     });
     return () => {
+      container.removeEventListener('keydown', navigate);
       leave?.();
       peers.delete(reload);
       shownAlerts.current.reload = () => {};
@@ -670,8 +694,8 @@ export function LiveChart({
           </button>
         </div>
       )}
-      <p className="sr-only">
-        {`Chart of ${instrument}, ${tf}.`}
+      <p id={described} className="sr-only">
+        The arrow keys pan, with Shift a screen at a time, and plus and minus zoom.
         {tools && ' The data table lists the values of the bars in view.'}
       </p>
       <div
@@ -680,8 +704,14 @@ export function LiveChart({
       >
         <div
           ref={el}
-          // Takes focus on a click, so Delete, Escape and the arrow keys reach the drawings.
-          tabIndex={-1}
+          // Takes focus on a click or Tab, so the keys reach the drawings and the view; an
+          // application, so a screen reader passes them on.
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas is operated by keyboard.
+          tabIndex={0}
+          role="application"
+          aria-roledescription="chart"
+          aria-label={`${instrument} ${tf}`}
+          aria-describedby={described}
           className="h-full w-full focus-visible:outline-2 focus-visible:outline-accent"
         />
         <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-sm">
