@@ -4,6 +4,8 @@
 allowBuilds:
   esbuild: false
 
-# orval -> execa pins cross-spawn 7.0.6, which has three Windows-only advisories.
+# orval -> execa pins cross-spawn 7.0.6, which has three Windows-only
+# advisories, and orval pins js-yaml 4.3.2 (GHSA-2xrw-5p2q-h55j).
 overrides:
   cross-spawn: 7.1.2
+  js-yaml: 4.3.3
