@@ -1,0 +1,7 @@
+Wickframe is starting. Until it is reachable elsewhere, forward its port:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "wickframe.fullname" . }} 7317:{{ .Values.service.port }}
+
+Then open http://127.0.0.1:7317/setup and enter the setup token from:
+
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "wickframe.fullname" . }}

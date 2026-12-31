@@ -1,0 +1,12 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-only */}}
+{{- if .Values.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "wickframe.fullname" . }}
+  labels: {{- include "wickframe.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "wickframe.selectorLabels" . | nindent 6 }}
+{{- end }}
