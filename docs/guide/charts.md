@@ -7,9 +7,10 @@ you work: the instrument, timeframe, type, scales, indicators and drawings.
 ## Keyboard and screen readers
 
 Tab reaches the chart. With it focused, the arrow keys pan, a screen at a time with
-Shift, and `+` and `-` zoom; with a drawing selected, they move the drawing instead.
-**Data table** above the chart lists the bars in view, newest first, and follows
-the chart as it pans and zooms. The [accessibility audit](../accessibility.md) has
+Shift, `+` and `-` zoom and `0` resets the view; with a drawing selected, the arrow
+keys move the drawing instead. The **View** buttons above the chart do the same by
+click or tap. **Data table** lists the bars in view, newest first, with each
+indicator's values, and follows the chart as it pans and zooms. The [accessibility audit](../accessibility.md) has
 the rest.
 
 ## Drawing tools

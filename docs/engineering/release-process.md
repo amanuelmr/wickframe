@@ -43,7 +43,11 @@ always listed under "Breaking changes" in the notes.
 
    Then the upgrade test from the previous minor version (automatic), and the
    manual exploratory checklist (new features, onboarding on each operating
-   system via the binaries and the container).
+   system via the binaries and the container). It includes the desktop app's
+   webviews, which CI's axe audit (Chromium only) doesn't reach: on WebView2,
+   WKWebView and WebKitGTK, Tab through the chart route, pan and zoom by keyboard
+   and with the View buttons, open the data table, and check the focus ring shows
+   ([accessibility audit](../accessibility.md)).
 4. **Final:** signed tag `vX.Y.Z` on the **same commit** as the validated rc
    (`git tag -s vX.Y.Z -m vX.Y.Z vX.Y.Z-rc.N^{}`). The release workflow builds
    again from that commit, rather than copying the rc's files, so the final
