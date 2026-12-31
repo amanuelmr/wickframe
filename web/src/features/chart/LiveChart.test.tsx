@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Bar, IndicatorLines, IndicatorPoint } from '../../chart/engine/candle-chart';
@@ -93,6 +93,10 @@ vi.mock('../../chart/engine/candle-chart', async () => {
         setView: (r: { from: number; to: number }) => {
           chart.view = r;
         },
+        resetView: () => {
+          chart.view = null;
+        },
+        indicatorPoints: () => chart.points,
         destroy() {},
       };
     },
@@ -437,6 +441,25 @@ test('with Ichimoku, keeps no range for a view reaching past the newest bar into
   chart.viewChanged();
   vi.advanceTimersByTime(2_000);
   expect(onView.mock.calls).toEqual([[{ from: time(4200), to: time(4700) }], [undefined]]);
+});
+
+test('the view buttons pan, zoom and reset the chart, and its data table lists the indicators (WCAG 2.5.7, 1.1.1)', async () => {
+  chart.view = null;
+  await scrolledBack();
+  chart.view = { from: time(4991), to: time(5000) };
+  fireEvent.click(screen.getByRole('button', { name: 'Data table' }));
+  const table = screen.getByRole('table', { name: /the bars in view/ });
+  expect(within(table).getAllByRole('columnheader').at(-1)?.textContent).toBe('SMA');
+  expect(within(table).getAllByRole('row')).toHaveLength(11);
+  expect(within(table).getAllByRole('row')[1]?.lastChild?.textContent).toBe('1.0');
+
+  const view = within(screen.getByRole('group', { name: 'View' }));
+  fireEvent.click(view.getByRole('button', { name: 'Pan left' }));
+  expect(chart.view).toEqual({ from: time(4991) - 54_000, to: time(5000) - 54_000 });
+  fireEvent.click(view.getByRole('button', { name: 'Zoom in' }));
+  expect(chart.view).toEqual({ from: time(5000) - 54_000 - 432_000, to: time(5000) - 54_000 });
+  fireEvent.click(view.getByRole('button', { name: 'Reset view' }));
+  expect(chart.view).toBeNull();
 });
 
 test("takes the price format from the instrument's tick size", async () => {

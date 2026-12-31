@@ -17,6 +17,17 @@ export interface ReadoutIndicator {
 
 const none = '—';
 
+/** An indicator's value as the legend and the data table show it. */
+export function formatIndicator(
+  ind: ReadoutIndicator,
+  output: string,
+  x: number | null | undefined,
+  decimals: number,
+): string {
+  if (x == null) return none;
+  return ind.volumes?.includes(output) ? formatVolume(x) : formatPrice(x, ind.range ? 2 : decimals);
+}
+
 const day = (t: number) =>
   new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const hours = (t: number) => new Date(t).toISOString().slice(11, 16);
@@ -98,14 +109,7 @@ export function readoutView(
         const x = r?.values[output];
         const target = values[i] as HTMLElement;
         target.style.color = r?.color ?? '';
-        write(
-          target,
-          x == null
-            ? none
-            : ind.volumes?.includes(output)
-              ? formatVolume(x)
-              : formatPrice(x, ind.range ? 2 : decimals),
-        );
+        write(target, formatIndicator(ind, output, x, decimals));
       }
     }
   };
