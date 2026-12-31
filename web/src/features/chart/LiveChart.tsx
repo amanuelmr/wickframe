@@ -39,6 +39,7 @@ import { problemText } from '../auth/problem';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { freshnessOf } from '../sources';
 import { alertLines, movedAlert } from './alert-lines';
+import { BarTable } from './BarTable';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
 import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
@@ -212,6 +213,14 @@ export function LiveChart({
     hidden: 0,
   });
   const [saved, setSaved] = useState<string | null>(null);
+  // The visible bars while the data table is shown, refreshed as the view settles.
+  const [table, setTable] = useState<readonly Bar[] | null>(null);
+  const tableShown = useRef(false);
+  const visibleBars = () => {
+    const c = shown.current.chart;
+    const v = c?.view();
+    setTable((c?.bars() ?? []).filter((b) => !v || (b.t >= v.from && b.t <= v.to)));
+  };
   const alerts = useListAlerts({ pageSize: 200 }).data?.items;
   const lines = useMemo(() => alertLines(alerts, instrument, tf), [alerts, instrument, tf]);
   // Read by the chart, which reloads its drawings when they change.
@@ -413,8 +422,13 @@ export function LiveChart({
     // Unset until the bars load and the range is restored, so that is not reported.
     let reported: string | undefined;
     let settle: ReturnType<typeof setTimeout> | undefined;
+    let tableSettle: ReturnType<typeof setTimeout> | undefined;
     chart.onViewChange(() => {
       scroll.check();
+      if (tableShown.current) {
+        clearTimeout(tableSettle);
+        tableSettle = setTimeout(visibleBars, 200);
+      }
       if (joined) joined.grid.viewed(joined.pane);
       if (reported === undefined) return;
       clearTimeout(settle);
@@ -637,6 +651,18 @@ export function LiveChart({
           </details>
           <button
             type="button"
+            aria-pressed={table !== null}
+            onClick={() => {
+              tableShown.current = table === null;
+              if (tableShown.current) visibleBars();
+              else setTable(null);
+            }}
+            className="rounded-md border border-border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+          >
+            Data table
+          </button>
+          <button
+            type="button"
             onClick={() => exportPNG().catch(() => setSaved('The PNG could not be made'))}
             className="rounded-md border border-border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
           >
@@ -644,6 +670,10 @@ export function LiveChart({
           </button>
         </div>
       )}
+      <p className="sr-only">
+        {`Chart of ${instrument}, ${tf}.`}
+        {tools && ' The data table lists the values of the bars in view.'}
+      </p>
       <div
         className={`relative w-full ${height}`}
         onPointerEnter={() => sync?.grid.lead(sync.pane)}
@@ -707,6 +737,13 @@ export function LiveChart({
         </div>
         {notice && <ChartNotice notice={notice} onRetry={() => sharedConnection().retry()} />}
       </div>
+      {table && (
+        <BarTable
+          caption={`${instrument} ${tf}, the bars in view`}
+          bars={table}
+          decimals={tickSize ? decimalsFromTick(tickSize) : 2}
+        />
+      )}
     </div>
   );
 }
