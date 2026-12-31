@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **Last reviewed** | 2026-11-13 |
+| **Last reviewed** | 2026-12-31 |
 | **Requirements** | NFR-MAINT-01/02, FR-IND-02, all NFR-PERF/REL |
 
 ## 1. Quality scenarios (arc42 §10)
@@ -108,3 +108,13 @@ A release candidate passes: all PR gates; the nightly suites (load, chaos, all
 browsers, fuzz without new crashers); the upgrade test from the previous minor
 version; a manual exploratory checklist for new features; and updated docs and
 changelog.
+
+## 6. Milestone exit records
+
+### M3, v0.5.0
+
+| Exit criterion ([roadmap](../product/roadmap.md#m3--desktop-and-teams-v04v05)) | Met by | Test |
+|---|---|---|
+| Desktop smoke tests pass on 3 operating systems | #69 | [`scripts/desktop-smoke.sh`](../../scripts/desktop-smoke.sh), run by the `desktop` CI job on Linux, macOS and Windows: the app starts, its window signs in through the handoff, a chart loads, and it quits within the shutdown budget |
+| WCAG 2.2 AA audit of all routes | #70 | [`web/e2e/a11y.spec.ts`](../../web/e2e/a11y.spec.ts) (axe on every route and state, both themes) and [`web/e2e/keyboard.spec.ts`](../../web/e2e/keyboard.spec.ts), in the `e2e` CI job; the criteria axe can't settle are in the [audit](../accessibility.md) |
+| Multi-user authorisation matrix tests complete | #67 | [`internal/app/authz_matrix_test.go`](../../internal/app/authz_matrix_test.go): every registered operation against every principal and resource, and every WebSocket channel |

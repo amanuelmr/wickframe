@@ -147,9 +147,9 @@ companion test covers who may subscribe to each WebSocket channel. In short:
 
 ## 6. Transport and HTTP hardening
 
-* TLS is terminated at a reverse proxy (recommended) or built in
-  (`server.tls.certFile/keyFile`, or ACME via `autocert`). TLS 1.2 minimum, 1.3
-  preferred, Go's default cipher suites.
+* TLS is terminated at a reverse proxy, such as Caddy, Traefik or an Ingress;
+  the server itself speaks plain HTTP and has no TLS settings. Use TLS 1.2 at
+  least, 1.3 preferred.
 * `server.trustedProxies` controls whether `X-Forwarded-*` headers are honoured
   (default: none), so clients can't spoof their IP.
 * Security headers on every response: `Content-Security-Policy` (see

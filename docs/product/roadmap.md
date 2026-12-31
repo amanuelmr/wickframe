@@ -79,6 +79,9 @@ NFR-REL-01…05 met; SSRF and webhook-signing tests green; upgrade test from v0.
 **Exit criteria:** desktop smoke tests pass on 3 operating systems; WCAG 2.2 AA
 audit of all routes; multi-user authorisation matrix tests complete.
 
+**Met** for v0.5.0, each criterion linked to its test in
+[14 Quality §6](../architecture/14-quality.md#m3-v050).
+
 ## M4 — Extensibility (v0.6+)
 
 | Area | Requirements |
