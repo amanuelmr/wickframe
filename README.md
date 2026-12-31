@@ -9,7 +9,7 @@
 Professional charts, indicators, drawings and 24/7 alerts that run on your own
 machine or server, using market data you connect yourself.
 
-> **Status: pre-alpha.** M3 (v0.4–v0.5) is in progress.
+> **Status: pre-alpha.** M3 (v0.5) is complete; M4 (extensibility) is next.
 > Wickframe is not ready for production use.
 
 What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
@@ -87,6 +87,14 @@ What works today (documentation: <https://amanuelmr.github.io/wickframe/>):
   ([importing guide](docs/guide/importing.md)).
 - Charts show raw prices or prices adjusted for splits and dividends, from Alpaca
   or an imported file ([charts guide](docs/guide/charts.md#adjusted-prices)).
+- A desktop app for macOS, Windows and Linux: personal mode in its own window,
+  with a tray icon, one instance at a time, and a server that admits only that
+  window ([guide](docs/guide/desktop.md)).
+- A Helm chart for Kubernetes, with SQLite on a volume or an external PostgreSQL,
+  published signed to ghcr.io ([guide](docs/guide/kubernetes.md)).
+- Accessible to WCAG 2.2 AA: every route works by keyboard alone, reflows to
+  320 px and passes an axe audit in both themes, and the chart's bars in view show
+  as a data table for screen readers ([audit](docs/accessibility.md)).
 - Prometheus metrics at `/metrics`, with alerting rules and four Grafana
   dashboards that the Compose files start under an `observability` profile
   ([observability](docs/architecture/12-observability.md#31-dashboards-and-alerting-rules)).
@@ -122,10 +130,17 @@ See the [roadmap](docs/product/roadmap.md) for milestones.
 
 ## Install
 
-Signed release archives, a signed container image and two Docker Compose files:
-see the [install guide](docs/guide/install.md), which also covers verifying a
-download, the first start, upgrading and rolling back. To build from source, see the
-[Quick start](#quick-start).
+- **Server:** signed release archives, a signed container image and two Docker
+  Compose files: see the [install guide](docs/guide/install.md), which also covers
+  verifying a download, the first start, upgrading and rolling back.
+- **Kubernetes:** `helm install wickframe oci://ghcr.io/amanuelmr/charts/wickframe --version <version>`,
+  with the secrets and values in the [Kubernetes guide](docs/guide/kubernetes.md).
+- **Desktop:** download `wickframe-desktop_<version>_<os>_<arch>` from
+  [GitHub Releases](https://github.com/amanuelmr/wickframe/releases), a zip for
+  macOS and Windows and a tar.gz for Linux. The app is not code-signed; the
+  [desktop guide](docs/guide/desktop.md) shows how to verify and open it.
+
+To build from source, see the [Quick start](#quick-start).
 
 ## Quick start
 
