@@ -20,7 +20,7 @@ export const seedbars = path.join(root, 'bin', 'seedbars');
 export type Server = {
   origin: string;
   /** In server mode, the token that makes the first admin. */
-  setupToken?: string;
+  setupToken?: string | undefined;
   /** When the process was started, in Unix ms. */
   startedAt: number;
   log: string[];
