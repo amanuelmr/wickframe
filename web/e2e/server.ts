@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +19,8 @@ export const seedbars = path.join(root, 'bin', 'seedbars');
 /** A wickframe server on a fresh data directory. */
 export type Server = {
   origin: string;
+  /** In server mode, the token that makes the first admin. */
+  setupToken?: string;
   /** When the process was started, in Unix ms. */
   startedAt: number;
   log: string[];
@@ -29,7 +32,10 @@ export type Server = {
  * source, on a free loopback port, with bars of fake:DEMO stored first, and
  * returns once it is ready.
  */
-export async function startServer(bars: number): Promise<Server> {
+export async function startServer(
+  bars: number,
+  mode: 'personal' | 'server' = 'personal',
+): Promise<Server> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'wickframe-e2e-'));
   if (bars > 0) execFileSync(seedbars, ['--data-dir', dataDir, '--bars', String(bars)]);
   const startedAt = Date.now();
@@ -38,6 +44,11 @@ export async function startServer(bars: number): Promise<Server> {
     ['serve', '--sources', 'fake', '--data-dir', dataDir, '--addr', '127.0.0.1:0'],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        WICKFRAME_MODE: mode,
+        WICKFRAME_SECURITY_SECRET_KEY: randomBytes(32).toString('base64'),
+      },
     },
   );
   const exited = once(proc, 'exit');
@@ -62,8 +73,10 @@ export async function startServer(bars: number): Promise<Server> {
     if (res?.ok) break;
     await new Promise((r) => setTimeout(r, 20));
   }
+  const setupToken = log.join('\n').match(/setup token ([A-Za-z0-9_-]+)/)?.[1];
   return {
     origin,
+    setupToken,
     startedAt,
     log,
     stop: async () => {
