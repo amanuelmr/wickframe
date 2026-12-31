@@ -243,6 +243,64 @@ jobs:
           curl -fsS http://127.0.0.1:9090/api/v1/rules | jq -e '[.data.groups[].rules[]] | length == 8'
           curl -fsS -u admin:admin 'http://127.0.0.1:3000/api/search?tag=wickframe' | jq -e 'length == 4'
 
+  helm:
+    name: helm (${{ matrix.driver }})
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [sqlite, postgres]
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    env:
+      CHART: deploy/helm/wickframe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Lint, and validate what every option renders
+        env:
+          DRIVER: ${{ matrix.driver }}
+        run: |
+          set -- --set secretKey.existingSecret=wickframe --set database.driver="$DRIVER" --set database.postgres.existingSecret=wickframe
+          helm lint --strict "$CHART" "$@"
+          helm template wf "$CHART" "$@" --set ingress.enabled=true --set serviceMonitor.enabled=true \
+            --set podDisruptionBudget.enabled=true --set oidc.existingSecret=wickframe |
+            go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0 -strict -summary -kubernetes-version 1.29.0 \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+      - name: Install into kind, wait until ready, /livez and /readyz through the Service
+        env:
+          DRIVER: ${{ matrix.driver }}
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o image/linux/amd64/wickframe ./cmd/wickframe
+          docker build --platform linux/amd64 -f Dockerfile -t wickframe:ci image
+          kind load docker-image wickframe:ci --name chart-testing
+          trap 'kubectl get pods; kubectl logs deploy/wf-wickframe --tail 30' EXIT
+          dsn=
+          if [ "$DRIVER" = postgres ]; then
+            kubectl run db --image=postgres:18 --port=5432 --expose \
+              --env=POSTGRES_USER=wickframe --env=POSTGRES_PASSWORD=ci --env=POSTGRES_DB=wickframe
+            dsn=postgres://wickframe:ci@db:5432/wickframe?sslmode=disable
+          fi
+          kubectl create secret generic wickframe --from-literal=secret-key="$(openssl rand -base64 32)" --from-literal=dsn="$dsn"
+          helm install wf "$CHART" --wait --timeout 5m \
+            --set image.repository=wickframe --set image.tag=ci --set image.pullPolicy=Never \
+            --set secretKey.existingSecret=wickframe --set database.driver="$DRIVER" --set database.postgres.existingSecret=wickframe \
+            --set env.WICKFRAME_SOURCES=fake
+          kubectl port-forward svc/wf-wickframe 7317:7317 &
+          for i in $(seq 15); do curl -fsS http://127.0.0.1:7317/livez && break; sleep 1; done
+          curl -fsS -i http://127.0.0.1:7317/readyz
+
   observability:
     timeout-minutes: 10
     runs-on: ubuntu-latest
