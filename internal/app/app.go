@@ -56,6 +56,9 @@ type Options struct {
 	// SourcesGiven is whether Sources were given rather than the default.
 	SourcesGiven bool
 	Version      string
+	// Wrap, if set, wraps every route but the probes and metrics, as the
+	// desktop app admits only its own window.
+	Wrap func(http.Handler) http.Handler
 }
 
 // Run serves the web UI and the APIs on ln until ctx is done, with market
@@ -93,13 +96,17 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 		go func() { served <- admin.Serve(aln) }()
 		defer func() { _ = admin.Close() }()
 	}
-	root.Handle("/", names.check(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var site http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if next := handler.Load(); next != nil {
 			(*next).ServeHTTP(w, r)
 			return
 		}
 		reply(w, http.StatusServiceUnavailable, "starting")
-	})))
+	})
+	if opts.Wrap != nil {
+		site = opts.Wrap(site)
+	}
+	root.Handle("/", names.check(site))
 	// Requests, WebSockets included, end when shutdown begins, after
 	// server.shutdownDelay.
 	reqCtx, endRequests := context.WithCancelCause(context.WithoutCancel(ctx))
