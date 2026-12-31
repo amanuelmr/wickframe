@@ -381,10 +381,14 @@ most 100 points, and the rest once every 100 bars ([perf.md](../perf.md)).
 
 ## 8. Security (client side)
 
-* **Content Security Policy** served by the backend: `default-src 'self'`;
-  `script-src 'self'` (no inline scripts, no `eval`); `connect-src 'self'` (plus
-  `wss:` on the same origin); `img-src 'self' data:`; `frame-ancestors 'none'`.
-  Vite's build is configured to emit no inline scripts.
+* **Content Security Policy** served by the backend on every response:
+  `default-src 'self'`; `script-src 'self'` (no inline scripts, no `eval`);
+  `style-src 'self'` plus the hash of the one stylesheet Lightweight Charts
+  inserts for its attribution logo (no `'unsafe-inline'`); `connect-src 'self'`,
+  which covers the WebSocket on the same origin; `img-src 'self' data:`;
+  `base-uri 'none'`; `frame-ancestors 'none'`. Vite's build emits no inline
+  scripts. Every e2e test fails on a policy violation in the console, so a
+  chart library upgrade that changes the stylesheet shows up there.
 * No `dangerouslySetInnerHTML`, enforced by a lint rule. User-provided strings
   (layout names, alert messages) are rendered as text only.
 * No tokens in `localStorage`. Browser auth uses HttpOnly cookies only.
