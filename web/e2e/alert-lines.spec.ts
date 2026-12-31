@@ -34,7 +34,7 @@ test('dragging an alert line moves its threshold, and undo puts it back', async 
 
   await page.goto('/?symbol=fake:DEMO&tf=1m');
   await mark(page, firstPaintMark);
-  const chart = page.locator('div[tabindex="-1"]:has(canvas)');
+  const chart = page.locator('div[role="application"]');
   const box = await chart.boundingBox();
   if (!box) throw new Error('the chart is not shown');
   // The line is where the chart's hover cursor says a drawing can be moved.
