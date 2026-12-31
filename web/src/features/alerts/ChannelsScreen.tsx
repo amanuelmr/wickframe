@@ -14,6 +14,7 @@ import {
   useListChannelKinds,
   useListChannels,
 } from '../../api/generated/wickframe';
+import { ScrollRegion } from '../../ui/ScrollRegion';
 import { field, problemText } from '../auth/problem';
 import { ChannelForm, type ChannelFormValues } from './ChannelForm';
 import { kindLabels } from './labels';
@@ -79,25 +80,27 @@ export function ChannelsScreen() {
           </button>
         </div>
       )}
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-border text-muted-foreground">
-          <tr>
-            <th className="py-1 font-normal">Name</th>
-            <th className="py-1 font-normal">Kind</th>
-            <th className="py-1 font-normal">Enabled</th>
-            <th className="py-1 font-normal">Secrets set</th>
-            <th className="py-1 font-normal">Problem</th>
-            <th className="py-1 font-normal">
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {channels?.map((c) => (
-            <Row key={c.id} channel={c} kind={kinds?.find((k) => k.kind === c.kind)} run={run} />
-          ))}
-        </tbody>
-      </table>
+      <ScrollRegion label="Channels">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-border text-muted-foreground">
+            <tr>
+              <th className="py-1 font-normal">Name</th>
+              <th className="py-1 font-normal">Kind</th>
+              <th className="py-1 font-normal">Enabled</th>
+              <th className="py-1 font-normal">Secrets set</th>
+              <th className="py-1 font-normal">Problem</th>
+              <th className="py-1 font-normal">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {channels?.map((c) => (
+              <Row key={c.id} channel={c} kind={kinds?.find((k) => k.kind === c.kind)} run={run} />
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
       {channels?.length === 0 && <p className="text-sm">No channels yet.</p>}
       {adding ? (
         <ChannelForm

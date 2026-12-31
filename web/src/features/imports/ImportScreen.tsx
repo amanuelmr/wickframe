@@ -9,6 +9,7 @@ import {
   startCandleImport,
   useGetCandleImport,
 } from '../../api/generated/wickframe';
+import { ScrollRegion } from '../../ui/ScrollRegion';
 import { uploadImport } from './upload';
 
 const problemText = (err: unknown) =>
@@ -41,7 +42,7 @@ const layouts = [
 
 const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
-const field = 'rounded border border-border bg-background px-2 py-1';
+const field = 'max-w-full rounded border border-border bg-background px-2 py-1';
 
 /** Uploads a file of candles, shows its check and first bars, then imports it and follows its progress. */
 export function ImportScreen({ instrument: initial = '' }: { instrument?: string | undefined }) {
@@ -129,7 +130,7 @@ export function ImportScreen({ instrument: initial = '' }: { instrument?: string
               onChange={(e) => setInstrument(e.target.value)}
             />
           </label>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <label className="flex flex-col gap-1">
               Timeframe of its bars
               <select className={field} value={tf} onChange={(e) => setTf(e.target.value)}>
@@ -138,7 +139,7 @@ export function ImportScreen({ instrument: initial = '' }: { instrument?: string
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex min-w-0 flex-col gap-1">
               Layout
               <select className={field} value={layout} onChange={(e) => setLayout(e.target.value)}>
                 {layouts.map(([id, name]) => (
@@ -195,30 +196,32 @@ function Check({
         {r.from !== undefined && r.to !== undefined && `, ${utc(r.from)} to ${utc(r.to)}`}.
       </p>
       {r.first.length > 0 && (
-        <table className="num w-full text-left">
-          <caption className="text-left text-muted-foreground">The first bars</caption>
-          <thead className="border-b border-border text-muted-foreground">
-            <tr>
-              {['Time', 'Open', 'High', 'Low', 'Close', 'Volume'].map((h) => (
-                <th key={h} className="py-1 font-normal">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {r.first.map((b) => (
-              <tr key={b.t}>
-                <td>{utc(b.t)}</td>
-                <td>{b.o}</td>
-                <td>{b.h}</td>
-                <td>{b.l}</td>
-                <td>{b.c}</td>
-                <td>{b.v}</td>
+        <ScrollRegion label="First rows">
+          <table className="num w-full text-left">
+            <caption className="text-left text-muted-foreground">The first bars</caption>
+            <thead className="border-b border-border text-muted-foreground">
+              <tr>
+                {['Time', 'Open', 'High', 'Low', 'Close', 'Volume'].map((h) => (
+                  <th key={h} className="py-1 font-normal">
+                    {h}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {r.first.map((b) => (
+                <tr key={b.t}>
+                  <td>{utc(b.t)}</td>
+                  <td>{b.o}</td>
+                  <td>{b.h}</td>
+                  <td>{b.l}</td>
+                  <td>{b.c}</td>
+                  <td>{b.v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollRegion>
       )}
       {r.badRows > 0 && (
         <div className="flex flex-col gap-1">

@@ -15,6 +15,7 @@ import {
   useListConnectors,
   useListSources,
 } from '../../api/generated/wickframe';
+import { ScrollRegion } from '../../ui/ScrollRegion';
 import { freshnessLabel, statusLabel, utcTime } from './labels';
 import { SourceForm, type SourceFormValues } from './SourceForm';
 
@@ -63,31 +64,33 @@ export function SourcesScreen() {
           {notice}
         </p>
       )}
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-border text-muted-foreground">
-          <tr>
-            <th className="py-1 font-normal">Name</th>
-            <th className="py-1 font-normal">Connector</th>
-            <th className="py-1 font-normal">Status</th>
-            <th className="py-1 font-normal">Freshness</th>
-            <th className="py-1 font-normal">Enabled</th>
-            <th className="py-1 font-normal">Last error</th>
-            <th className="py-1 font-normal">
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {sources?.map((s) => (
-            <Row
-              key={s.id}
-              source={s}
-              connector={connectors?.find((c) => c.id === s.connector)}
-              run={run}
-            />
-          ))}
-        </tbody>
-      </table>
+      <ScrollRegion label="Sources">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-border text-muted-foreground">
+            <tr>
+              <th className="py-1 font-normal">Name</th>
+              <th className="py-1 font-normal">Connector</th>
+              <th className="py-1 font-normal">Status</th>
+              <th className="py-1 font-normal">Freshness</th>
+              <th className="py-1 font-normal">Enabled</th>
+              <th className="py-1 font-normal">Last error</th>
+              <th className="py-1 font-normal">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {sources?.map((s) => (
+              <Row
+                key={s.id}
+                source={s}
+                connector={connectors?.find((c) => c.id === s.connector)}
+                run={run}
+              />
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
       {adding ? (
         <SourceForm
           connector={adding}
@@ -196,8 +199,8 @@ function Row({
           />
         </td>
         <td className="max-w-xs break-words text-muted-foreground">{s.status.lastError}</td>
-        <td className="whitespace-nowrap text-right">
-          <span className="flex justify-end gap-2">
+        <td className="text-right">
+          <span className="flex flex-wrap justify-end gap-x-2">
             <button type="button" aria-label={`Test ${s.name}`} onClick={() => void runTest()}>
               Test
             </button>

@@ -11,6 +11,7 @@ import {
   updateUser,
   useListUsers,
 } from '../../api/generated/wickframe';
+import { ScrollRegion } from '../../ui/ScrollRegion';
 import { field, problemText } from './problem';
 
 /** Lists the users, for an admin to add them and change their roles. */
@@ -49,19 +50,21 @@ export function UsersScreen() {
       )}
       {!list.isError && (
         <>
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border text-muted-foreground">
-              <tr>
-                <th className="py-1 font-normal">Username</th>
-                <th className="py-1 font-normal">Role</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {users?.map((u) => (
-                <Row key={u.id} user={u} run={run} />
-              ))}
-            </tbody>
-          </table>
+          <ScrollRegion label="Users">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-normal">Username</th>
+                  <th className="py-1 font-normal">Role</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {users?.map((u) => (
+                  <Row key={u.id} user={u} run={run} />
+                ))}
+              </tbody>
+            </table>
+          </ScrollRegion>
           <AddUser run={run} />
         </>
       )}

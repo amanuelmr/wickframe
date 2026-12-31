@@ -17,6 +17,7 @@ import {
   useListDeliveries,
   useListIndicators,
 } from '../../api/generated/wickframe';
+import { ScrollRegion } from '../../ui/ScrollRegion';
 import { problemText } from '../auth/problem';
 import { conditionLabel, policyLabels } from './labels';
 
@@ -133,30 +134,32 @@ function History({ id }: { id: string }) {
   if (items.length === 0)
     return <p className="text-sm text-muted-foreground">It has not fired yet.</p>;
   return (
-    <table className="w-full text-left text-sm">
-      <thead className="border-b border-border text-muted-foreground">
-        <tr>
-          <th className="py-1 font-normal">Bar</th>
-          <th className="py-1 font-normal">Fired</th>
-          <th className="py-1 font-normal">Value</th>
-          <th className="py-1 font-normal">
-            <span className="sr-only">Late</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-border">
-        {items.map((e) => (
-          <tr key={e.id}>
-            <td className="py-1 tabular-nums">{utc(e.barT)}</td>
-            <td className="py-1 tabular-nums">{utc(e.firedAt)}</td>
-            <td className="py-1 tabular-nums">{e.values.a ?? '—'}</td>
-            <td className="py-1">
-              {e.late && <span title="On a bar recovered after an outage">Late</span>}
-            </td>
+    <ScrollRegion label="Firings">
+      <table className="w-full text-left text-sm">
+        <thead className="border-b border-border text-muted-foreground">
+          <tr>
+            <th className="py-1 font-normal">Bar</th>
+            <th className="py-1 font-normal">Fired</th>
+            <th className="py-1 font-normal">Value</th>
+            <th className="py-1 font-normal">
+              <span className="sr-only">Late</span>
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {items.map((e) => (
+            <tr key={e.id}>
+              <td className="py-1 tabular-nums">{utc(e.barT)}</td>
+              <td className="py-1 tabular-nums">{utc(e.firedAt)}</td>
+              <td className="py-1 tabular-nums">{e.values.a ?? '—'}</td>
+              <td className="py-1">
+                {e.late && <span title="On a bar recovered after an outage">Late</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollRegion>
   );
 }
 
@@ -184,39 +187,41 @@ function Deliveries({ alert }: { alert: string }) {
     await qc.invalidateQueries({ queryKey: deliveries.queryKey });
   };
   return (
-    <table className="w-full text-left text-sm">
-      <caption className="py-1 text-left text-muted-foreground">Notifications</caption>
-      <thead className="border-b border-border text-muted-foreground">
-        <tr>
-          <th className="py-1 font-normal">Made</th>
-          <th className="py-1 font-normal">Channel</th>
-          <th className="py-1 font-normal">Status</th>
-          <th className="py-1 font-normal">Attempts</th>
-          <th className="py-1 font-normal">Last error</th>
-          <th className="py-1 font-normal">
-            <span className="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-border">
-        {items.map((d) => (
-          <DeliveryRow
-            key={d.id}
-            delivery={d}
-            open={open === d.id}
-            onToggle={() => setOpen(open === d.id ? '' : d.id)}
-            onRetry={() => void retry(d)}
-          />
-        ))}
-        {notice && (
+    <ScrollRegion label="Deliveries">
+      <table className="w-full text-left text-sm">
+        <caption className="py-1 text-left text-muted-foreground">Notifications</caption>
+        <thead className="border-b border-border text-muted-foreground">
           <tr>
-            <td colSpan={6} role="alert" className="font-medium">
-              {notice}
-            </td>
+            <th className="py-1 font-normal">Made</th>
+            <th className="py-1 font-normal">Channel</th>
+            <th className="py-1 font-normal">Status</th>
+            <th className="py-1 font-normal">Attempts</th>
+            <th className="py-1 font-normal">Last error</th>
+            <th className="py-1 font-normal">
+              <span className="sr-only">Actions</span>
+            </th>
           </tr>
-        )}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {items.map((d) => (
+            <DeliveryRow
+              key={d.id}
+              delivery={d}
+              open={open === d.id}
+              onToggle={() => setOpen(open === d.id ? '' : d.id)}
+              onRetry={() => void retry(d)}
+            />
+          ))}
+          {notice && (
+            <tr>
+              <td colSpan={6} role="alert" className="font-medium">
+                {notice}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </ScrollRegion>
   );
 }
 

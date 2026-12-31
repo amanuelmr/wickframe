@@ -11,6 +11,7 @@ import {
   useGetSession,
   useListTokens,
 } from '../../api/generated/wickframe';
+import { ScrollRegion } from '../../ui/ScrollRegion';
 import { field, problemText } from './problem';
 
 const scopeLabels = { read: 'Read', write: 'Write', alerts: 'Alerts', admin: 'Admin' } as const;
@@ -58,38 +59,40 @@ export function TokensScreen() {
           <code className="break-all font-mono">{secret}</code>
         </div>
       )}
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-border text-muted-foreground">
-          <tr>
-            <th className="py-1 font-normal">Name</th>
-            <th className="py-1 font-normal">Scopes</th>
-            <th className="py-1 font-normal">Expires</th>
-            <th className="py-1 font-normal">Last used</th>
-            <th className="py-1 font-normal">
-              <span className="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {tokens.data?.items.map((t: Token) => (
-            <tr key={t.id}>
-              <td className="py-1">{t.name}</td>
-              <td className="py-1">{t.scopes.join(', ')}</td>
-              <td className="py-1">{date(t.expiresAt)}</td>
-              <td className="py-1">{t.lastUsedAt ? date(t.lastUsedAt) : 'Not yet'}</td>
-              <td className="py-1">
-                <button
-                  type="button"
-                  aria-label={`Revoke ${t.name}`}
-                  onClick={() => void run(() => revokeToken(t.id))}
-                >
-                  Revoke
-                </button>
-              </td>
+      <ScrollRegion label="API tokens">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-border text-muted-foreground">
+            <tr>
+              <th className="py-1 font-normal">Name</th>
+              <th className="py-1 font-normal">Scopes</th>
+              <th className="py-1 font-normal">Expires</th>
+              <th className="py-1 font-normal">Last used</th>
+              <th className="py-1 font-normal">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {tokens.data?.items.map((t: Token) => (
+              <tr key={t.id}>
+                <td className="py-1">{t.name}</td>
+                <td className="py-1">{t.scopes.join(', ')}</td>
+                <td className="py-1">{date(t.expiresAt)}</td>
+                <td className="py-1">{t.lastUsedAt ? date(t.lastUsedAt) : 'Not yet'}</td>
+                <td className="py-1">
+                  <button
+                    type="button"
+                    aria-label={`Revoke ${t.name}`}
+                    onClick={() => void run(() => revokeToken(t.id))}
+                  >
+                    Revoke
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
       <NewToken
         scopes={isAdmin ? ['read', 'write', 'alerts', 'admin'] : ['read', 'write', 'alerts']}
         onCreate={async (body) => {

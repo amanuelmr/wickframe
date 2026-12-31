@@ -8,11 +8,11 @@ import { Logo } from '../ui/Logo';
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <>
-      <header className="flex items-center justify-between border-b px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <h1>
           <Logo className="h-5 w-auto" />
         </h1>
-        <nav aria-label="Settings" className="flex items-center gap-3">
+        <nav aria-label="Settings" className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link to="/alerts" className="text-sm underline">
             Alerts
           </Link>
