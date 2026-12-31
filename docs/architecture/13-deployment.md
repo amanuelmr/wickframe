@@ -18,7 +18,7 @@ store distribution ([vision](../product/vision.md#5-non-goals)).
 | GitHub Releases | `wickframe_<ver>_<os>_<arch>.tar.gz/.zip` plus checksums, signatures, SBOMs | Everyone | M1 |
 | Container registry | `ghcr.io/amanuelmr/wickframe:<ver>` (multi-arch, distroless, non-root) | Server and homelab | M1 |
 | Docker Compose | `deploy/compose/docker-compose.yml` (Wickframe + PostgreSQL), plus a SQLite-only variant | Server and homelab | M1 |
-| Desktop installers | Wails v3 packages (Windows, macOS, Linux), attached to GitHub Releases | P1 users | M3 |
+| Desktop app | `wickframe-desktop_<ver>_<os>_<arch>` archives (Windows, macOS, Linux), unsigned, attached to GitHub Releases ([guide](../guide/desktop.md)) | P1 users | M3 |
 | Helm chart | `deploy/helm/wickframe`, published as `oci://ghcr.io/amanuelmr/charts/wickframe` ([guide](../guide/kubernetes.md)) | Kubernetes users | M3 |
 | Package managers | Homebrew tap, Scoop, AUR (community) | Convenience | Post-M3 |
 

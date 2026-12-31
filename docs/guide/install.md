@@ -77,6 +77,11 @@ docker compose logs wickframe | grep 'setup token'      # for the first start, b
 Pin the image by digest in production: see
 [Deployment](../architecture/13-deployment.md#4-reference-docker-compose-server-mode).
 
+## Desktop app
+
+The desktop app runs personal mode in its own window, with no terminal: see
+[Desktop app](desktop.md).
+
 ## Kubernetes
 
 The Helm chart runs the same image on SQLite or an external PostgreSQL: see
