@@ -1,0 +1,114 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-only */}}
+{{- $postgres := eq .Values.database.driver "postgres" }}
+{{- if not (has .Values.database.driver (list "sqlite" "postgres")) }}
+{{- fail "database.driver must be sqlite or postgres" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "wickframe.fullname" . }}
+  labels: {{- include "wickframe.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # One pod at a time: SQLite has one writer, and the hub is in-process.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "wickframe.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "wickframe.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}{{ toYaml . | nindent 8 }}{{ end }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 40 # shutdown takes up to 30 s (NFR-REL-04)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wickframe
+          image: {{ include "wickframe.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve]
+          ports:
+            - name: http
+              containerPort: 7317
+          env:
+            - name: WICKFRAME_SECURITY_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "secretKey.existingSecret is required" .Values.secretKey.existingSecret }}
+                  key: {{ .Values.secretKey.key }}
+            {{- if $postgres }}
+            - name: WICKFRAME_DATABASE_DRIVER
+              value: postgres
+            - name: WICKFRAME_DATABASE_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "database.postgres.existingSecret is required with the postgres driver" .Values.database.postgres.existingSecret }}
+                  key: {{ .Values.database.postgres.key }}
+            {{- end }}
+            {{- with .Values.oidc.existingSecret }}
+            - name: WICKFRAME_AUTH_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.oidc.key }}
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}{{ toYaml . | nindent 12 }}{{ end }}
+          startupProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 2
+            failureThreshold: 90 # migrations run before the server listens
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if and (not $postgres) .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (include "wickframe.fullname" .) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

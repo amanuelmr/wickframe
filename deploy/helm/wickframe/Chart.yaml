@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+apiVersion: v2
+name: wickframe
+description: Self-hosted charting and alerts with market data you connect yourself, in server mode
+type: application
+# The release workflow packages the chart with the tag's version for both.
+version: 0.4.0
+appVersion: "0.4.0"
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/amanuelmr/wickframe
+sources: [https://github.com/amanuelmr/wickframe]
+annotations:
+  artifacthub.io/license: AGPL-3.0-only

@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Wickframe runs as a single replica: real-time fan-out is in-process
+# (ADR-0008), and SQLite allows one writer.
+
+image:
+  repository: ghcr.io/amanuelmr/wickframe
+  tag: "" # defaults to the chart's appVersion
+  digest: "" # sha256:…, used instead of the tag when set
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Required. A Secret holding the base64 key that seals data source
+# credentials (`openssl rand -base64 32`). Back it up.
+secretKey:
+  existingSecret: ""
+  key: secret-key
+
+database:
+  driver: sqlite # or postgres
+  postgres:
+    # Required with the postgres driver: a Secret holding the DSN.
+    existingSecret: ""
+    key: dsn
+
+# Optional: a Secret holding the OIDC client secret (docs/guide/auth.md).
+oidc:
+  existingSecret: ""
+  key: client-secret
+
+# Any configuration key as its environment variable (docs/guide/configuration.md).
+# Set WICKFRAME_SERVER_PUBLIC_URL to the URL users open, such as the Ingress host.
+env:
+  WICKFRAME_SOURCES: binance
+  WICKFRAME_SERVER_SHUTDOWN_DELAY: 5s
+extraEnv: []
+
+# The SQLite database lives here; with postgres the data directory is an emptyDir.
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+
+service:
+  type: ClusterIP
+  port: 7317
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: charts.example.test
+      paths: [/]
+  tls: []
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

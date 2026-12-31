@@ -1,0 +1,20 @@
+{{/* SPDX-License-Identifier: AGPL-3.0-only */}}
+{{- with .Values.persistence }}
+{{- if and .enabled (not .existingClaim) (eq $.Values.database.driver "sqlite") }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "wickframe.fullname" $ }}
+  labels: {{- include "wickframe.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep # holds the database
+spec:
+  accessModes: {{- toYaml .accessModes | nindent 4 }}
+  {{- with .storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .size }}
+{{- end }}
+{{- end }}
