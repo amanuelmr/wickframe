@@ -88,6 +88,7 @@ export default defineConfig({
           { text: 'Importing candles', link: '/guide/importing' },
           { text: 'Alerts', link: '/guide/alerts' },
           { text: 'Performance budgets', link: '/perf' },
+          { text: 'Accessibility', link: '/accessibility' },
         ],
       },
       { text: 'Product', collapsed: true, items: pages('product') },

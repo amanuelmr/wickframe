@@ -21,6 +21,7 @@
 | [sharing.md](guide/sharing.md) | Sharing layouts and watchlists with other users, read only or to edit |
 | [data-sources.md](guide/data-sources.md) | The connectors, adding and managing sources, credentials |
 | [perf.md](perf.md) | The performance budgets, how they are measured, and the numbers |
+| [accessibility.md](accessibility.md) | The WCAG 2.2 AA audit: what axe tests, and each criterion it can't |
 
 ## Product
 

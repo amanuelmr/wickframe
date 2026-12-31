@@ -4,6 +4,14 @@ A chart shows one instrument at one timeframe, as candles, bars, a line or an ar
 with volume and indicators. It belongs to a layout, which saves everything on it as
 you work: the instrument, timeframe, type, scales, indicators and drawings.
 
+## Keyboard and screen readers
+
+Tab reaches the chart. With it focused, the arrow keys pan, a screen at a time with
+Shift, and `+` and `-` zoom; with a drawing selected, they move the drawing instead.
+**Data table** above the chart lists the bars in view, newest first, and follows
+the chart as it pans and zooms. The [accessibility audit](../accessibility.md) has
+the rest.
+
 ## Drawing tools
 
 Pick a tool in the toolbar above the chart, then click on the chart to place its
@@ -24,7 +32,8 @@ A position is long when its target is above the entry and short when it is below
 
 Click a drawing to select it, then drag it or one of its points, or change its
 colour, width and dash in the toolbar. The arrow keys move it by one bar or one
-price step, ten with Shift; Delete or Backspace deletes it. A locked drawing can be
+price step, ten with Shift, and **Position** in the toolbar moves it to typed prices
+and UTC times, as it does an alert line; Delete or Backspace deletes it. A locked drawing can be
 selected but not moved or deleted, and a hidden one is not drawn until you show it
 again.
 
