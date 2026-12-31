@@ -77,6 +77,11 @@ docker compose logs wickframe | grep 'setup token'      # for the first start, b
 Pin the image by digest in production: see
 [Deployment](../architecture/13-deployment.md#4-reference-docker-compose-server-mode).
 
+## Kubernetes
+
+The Helm chart runs the same image on SQLite or an external PostgreSQL: see
+[Kubernetes](kubernetes.md).
+
 ## First start
 
 Wickframe needs no configuration file. On the first start it creates its data

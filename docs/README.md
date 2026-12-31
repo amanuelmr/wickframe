@@ -13,7 +13,8 @@
 
 | Document | Content |
 |---|---|
-| [install.md](guide/install.md) | Binary, container image, Docker Compose, verifying a download, first start, upgrading, rolling back |
+| [install.md](guide/install.md) | Binary, container image, Docker Compose, Kubernetes, verifying a download, first start, upgrading, rolling back |
+| [kubernetes.md](guide/kubernetes.md) | The Helm chart: secrets, SQLite or PostgreSQL, values, Ingress and metrics |
 | [configuration.md](guide/configuration.md) | Every configuration key, generated from the code |
 | [auth.md](guide/auth.md) | Server mode sign-in: single sign-on with OpenID Connect, passkeys, authenticator apps and recovery codes |
 | [sharing.md](guide/sharing.md) | Sharing layouts and watchlists with other users, read only or to edit |
