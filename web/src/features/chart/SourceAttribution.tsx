@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { type Source, useListSources } from '../../api/generated/wickframe';
+import { openExternal } from '../../lib/external';
 import { freshnessLabel, statusLabel } from '../sources';
 
 /** Where a chart's data is from, with its status and freshness, as the chart says it. */
@@ -19,7 +20,13 @@ export function SourceAttribution({ instrument }: { instrument: string }) {
   return (
     <p className="text-sm text-muted-foreground">
       {attributionText(source)} ·{' '}
-      <a href={source.termsURL} target="_blank" rel="noopener noreferrer" className="underline">
+      <a
+        href={source.termsURL}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={openExternal}
+        className="underline"
+      >
         Terms of use
       </a>
     </p>
