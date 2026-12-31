@@ -367,7 +367,7 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         name: Smoke test under Xvfb, with a session bus for the tray
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-0 xvfb dbus
+          sudo apt-get update -q && sudo apt-get install -y -q libgtk-4-1 libwebkitgtk-6.0-4 xvfb dbus
           xvfb-run -a dbus-run-session -- scripts/desktop-smoke.sh bin/wickframe-desktop
       - if: matrix.os != 'ubuntu-latest'
         name: Smoke test
