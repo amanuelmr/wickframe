@@ -41,7 +41,8 @@ func serve(t *testing.T) func(method, path, body string, out any) int {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), nil), slog.New(slog.DiscardHandler)) }()
+	opts := options(t, t.TempDir(), nil) // before the cleanup below, which closes the database
+	go func() { done <- Run(ctx, ln, opts, slog.New(slog.DiscardHandler)) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {

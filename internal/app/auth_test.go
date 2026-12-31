@@ -79,7 +79,8 @@ func runServer(t *testing.T, set map[string]any) (base string, logs *syncBuffer,
 	logs = new(syncBuffer)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, ln, options(t, t.TempDir(), all), slog.New(slog.NewTextHandler(logs, nil))) }()
+	opts := options(t, t.TempDir(), all) // before stop's cleanup, which must close the database before the directory is removed
+	go func() { done <- Run(ctx, ln, opts, slog.New(slog.NewTextHandler(logs, nil))) }()
 	stop = sync.OnceFunc(func() {
 		cancel()
 		if err := <-done; err != nil {
