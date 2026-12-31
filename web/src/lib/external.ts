@@ -1,13 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { MouseEvent } from 'react';
-
 /**
- * An external link's click handler: in the desktop app, whose window shows only Wickframe, it asks
- * the app to open the link in the system browser instead.
+ * In the desktop app, whose window shows only Wickframe, sends every click on a link to another
+ * site, such as the chart library's attribution logo, to the app to open in the system browser.
  */
-export function openExternal(e: MouseEvent<HTMLAnchorElement>) {
-  if (!document.cookie.split('; ').includes('wickframe_shell=desktop')) return;
-  e.preventDefault();
-  void fetch(`/desktop/open?url=${encodeURIComponent(e.currentTarget.href)}`, { method: 'POST' });
+export function routeExternalLinks(doc: Document = document) {
+  if (!doc.cookie.split('; ').includes('wickframe_shell=desktop')) return;
+  doc.addEventListener(
+    'click',
+    (e) => {
+      const a = (e.target as Element | null)?.closest('a[href]');
+      if (
+        !(a instanceof HTMLAnchorElement) ||
+        a.origin === location.origin ||
+        !/^https?:$/.test(a.protocol)
+      )
+        return;
+      e.preventDefault();
+      void fetch(`/desktop/open?url=${encodeURIComponent(a.href)}`, { method: 'POST' });
+    },
+    true,
+  );
 }

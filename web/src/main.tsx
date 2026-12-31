@@ -7,8 +7,10 @@ import { createRoot } from 'react-dom/client';
 import { ProblemError } from './api/fetch';
 import { getGetSessionQueryKey } from './api/generated/wickframe';
 import { routeTree } from './app/routeTree.gen';
+import { routeExternalLinks } from './lib/external';
 import './styles.css';
 
+routeExternalLinks();
 const router = createRouter({ routeTree });
 const queryClient = new QueryClient({
   defaultOptions: {
