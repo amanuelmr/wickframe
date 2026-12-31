@@ -109,12 +109,34 @@ export function LayoutMenu({
       </span>
       {open && (
         <dialog
-          open
+          // Modal, so the chart controls it covers can't be reached behind it (WCAG 2.4.11,
+          // 2.5.8); jsdom has no showModal.
+          ref={(d) => {
+            if (!d || d.open) return;
+            if (typeof d.showModal === 'function') d.showModal();
+            else d.setAttribute('open', '');
+            d.querySelector('button')?.focus();
+          }}
           aria-label="Layouts"
           onKeyDown={(e) => {
             if (e.key === 'Escape') close();
           }}
-          className="absolute top-full left-0 z-30 m-0 mt-1 flex w-72 flex-col gap-2 rounded border bg-surface p-2 text-foreground shadow"
+          onCancel={(e) => e.preventDefault()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            if (
+              e.clientX < r.left ||
+              e.clientX > r.right ||
+              e.clientY < r.top ||
+              e.clientY > r.bottom
+            )
+              close();
+          }}
+          style={{
+            top: (toggle.current?.getBoundingClientRect().bottom ?? 0) + 4,
+            left: toggle.current?.getBoundingClientRect().left ?? 0,
+          }}
+          className="fixed z-30 m-0 flex w-72 flex-col gap-2 rounded border bg-surface p-2 text-foreground shadow backdrop:bg-transparent"
         >
           {mode === 'list' && (
             <>

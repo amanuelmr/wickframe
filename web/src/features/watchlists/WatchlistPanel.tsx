@@ -341,7 +341,7 @@ function Rows({
               <button
                 type="button"
                 aria-label={`Remove ${l.key}`}
-                className="px-1 text-muted-foreground"
+                className="min-h-6 min-w-6 px-1 text-muted-foreground"
                 onClick={() => change((s) => removeRow(s, l.section, l.index))}
               >
                 ×
