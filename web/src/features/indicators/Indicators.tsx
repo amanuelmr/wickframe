@@ -48,7 +48,7 @@ export function Indicators({
             const d = descriptor(e.target.value);
             if (d) save([...indicators, { id: d.id, params: defaultParams(d) }]);
           }}
-          className="rounded border px-2 py-1"
+          className="max-w-full rounded border px-2 py-1"
         >
           <option value="">
             {indicators.length >= maxIndicators ? `At most ${maxIndicators}` : 'Add indicator…'}
