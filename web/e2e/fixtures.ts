@@ -10,13 +10,16 @@ export const liveMark = 'wickframe:live';
 type Fixtures = {
   /** How many 1m bars of fake:DEMO the server's store holds when it starts. */
   bars: number;
+  /** The server's mode: personal, or server, which requires sign-in. */
+  mode: 'personal' | 'server';
   server: Server;
 };
 
 export const test = base.extend<Fixtures>({
   bars: [0, { option: true }],
-  server: async ({ bars }, use, testInfo) => {
-    const server = await startServer(bars);
+  mode: ['personal', { option: true }],
+  server: async ({ bars, mode }, use, testInfo) => {
+    const server = await startServer(bars, mode);
     await use(server);
     await server.stop();
     if (testInfo.status !== testInfo.expectedStatus) {
