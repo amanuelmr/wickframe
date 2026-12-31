@@ -27,10 +27,15 @@ export const test = base.extend<Fixtures>({
     }
   },
   baseURL: async ({ server }, use) => use(server.origin),
-  // Only the server may be reached, over HTTP or WebSocket: anything else fails the test.
+  // Only the server may be reached, over HTTP or WebSocket, and nothing may break its Content
+  // Security Policy: anything else fails the test.
   context: async ({ context, server }, use) => {
     const host = new URL(server.origin).host;
     const elsewhere: string[] = [];
+    const violations: string[] = [];
+    context.on('console', (m) => {
+      if (m.text().includes('Content Security Policy')) violations.push(m.text());
+    });
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.host === host) return route.continue();
@@ -44,6 +49,7 @@ export const test = base.extend<Fixtures>({
     });
     await use(context);
     expect(elsewhere, 'requests to hosts other than the server').toEqual([]);
+    expect(violations, 'Content Security Policy violations').toEqual([]);
   },
 });
 
