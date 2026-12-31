@@ -1,44 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openExternal } from './external';
+import { routeExternalLinks } from './external';
 
-const click = () => {
-  const a = document.createElement('a');
-  a.href = 'https://example.test/terms?a=1';
-  a.addEventListener('click', (e) => openExternal(e as never));
-  document.body.append(a);
-  const notCancelled = fireEvent.click(a);
-  a.remove();
-  return notCancelled;
+// A document per test, so listeners from one test don't reach the next.
+const click = (cookie: string, href: string) => {
+  const doc = document.implementation.createHTMLDocument();
+  vi.spyOn(doc, 'cookie', 'get').mockReturnValue(cookie);
+  routeExternalLinks(doc);
+  const a = doc.createElement('a');
+  a.href = href;
+  const inner = doc.createElement('span');
+  a.append(inner);
+  doc.body.append(a);
+  return inner.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 };
 
-describe('openExternal', () => {
-  afterEach(() => {
-    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API
-    document.cookie = 'wickframe_shell=; max-age=0';
-    vi.restoreAllMocks();
-  });
+describe('routeExternalLinks', () => {
+  afterEach(() => vi.restoreAllMocks());
 
-  it('leaves the link to the browser outside the desktop app', () => {
+  it('leaves links to the browser outside the desktop app', () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
-    expect(click()).toBe(true);
+    expect(click('', 'https://example.test/terms')).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('asks the desktop app to open the link in the system browser', () => {
-    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API
-    document.cookie = 'wickframe_shell=desktop';
+  it('asks the desktop app to open a link to another site in the system browser', () => {
     const fetch = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(null, { status: 204 }));
-    expect(click()).toBe(false);
+    expect(click('a=1; wickframe_shell=desktop', 'https://example.test/terms?a=1')).toBe(false);
     expect(fetch).toHaveBeenCalledWith(
       `/desktop/open?url=${encodeURIComponent('https://example.test/terms?a=1')}`,
       {
         method: 'POST',
       },
     );
+  });
+
+  it('leaves links within Wickframe to the app', () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    expect(click('wickframe_shell=desktop', `${location.origin}/chart/1`)).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
