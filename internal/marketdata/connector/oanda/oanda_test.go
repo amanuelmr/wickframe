@@ -418,6 +418,10 @@ func runStream(t *testing.T, c *oanda.Connector, each func(int), want int, chang
 				each(len(got))
 			}
 		case err := <-done:
+			// select may pick done over updates the sink queued before Stream returned.
+			for len(updates) > 0 {
+				got = append(got, <-updates)
+			}
 			return got, err
 		case <-time.After(10 * time.Second):
 			t.Fatalf("got %d updates in 10s, want %d", len(got), want)
