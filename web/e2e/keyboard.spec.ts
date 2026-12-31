@@ -184,5 +184,16 @@ test.describe('with stored bars', () => {
     const zoomed = await table.getByRole('row').count();
     await page.keyboard.press('-');
     await expect.poll(() => table.getByRole('row').count()).toBeGreaterThan(zoomed);
+
+    // The same without the keyboard or a drag: the View buttons (WCAG 2.5.7).
+    const view = page.getByRole('group', { name: 'View' });
+    const panned = await newest.textContent();
+    await view.getByRole('button', { name: 'Pan left' }).click();
+    await expect(newest).not.toHaveText(panned ?? '');
+    await view.getByRole('button', { name: 'Reset view' }).click();
+    // Back to the newest bars, of which the fake source may have made another meanwhile.
+    await expect
+      .poll(async () => utc(await newest.textContent()))
+      .toBeGreaterThanOrEqual(utc(before));
   });
 });
