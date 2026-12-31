@@ -41,3 +41,39 @@ it('shows only the newest rows of a long view, and says so', () => {
   });
   expect(within(table).getAllByRole('row')).toHaveLength(tableRows + 1);
 });
+
+it('adds a column for each output of each indicator, formatted as the legend formats it', () => {
+  const macd = { key: 'm', label: 'MACD 12 26 9', outputs: ['macd', 'signal'], range: false };
+  const vol = { key: 'v', label: 'Volume', outputs: ['volume'], volumes: ['volume'], range: false };
+  render(
+    <BarTable
+      caption="with indicators"
+      bars={[bar(0), bar(1)]}
+      indicators={[
+        { ind: macd, points: [{ t: bar(1).t, values: { macd: 0.123456, signal: null } }] },
+        { ind: vol, points: [{ t: bar(1).t, values: { volume: 1_500_000 } }] },
+      ]}
+      decimals={4}
+    />,
+  );
+  const table = screen.getByRole('table', { name: 'with indicators' });
+  expect(
+    within(table)
+      .getAllByRole('columnheader')
+      .slice(6)
+      .map((h) => h.textContent),
+  ).toEqual(['MACD 12 26 9 macd', 'MACD 12 26 9 signal', 'Volume']);
+  const [newest, older] = within(table).getAllByRole('row').slice(1) as HTMLElement[];
+  expect(
+    within(newest as HTMLElement)
+      .getAllByRole('cell')
+      .slice(5)
+      .map((c) => c.textContent),
+  ).toEqual(['0.1235', '—', '1.5M']);
+  expect(
+    within(older as HTMLElement)
+      .getAllByRole('cell')
+      .slice(5)
+      .map((c) => c.textContent),
+  ).toEqual(['—', '—', '—']);
+});

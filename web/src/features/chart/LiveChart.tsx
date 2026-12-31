@@ -39,7 +39,7 @@ import { problemText } from '../auth/problem';
 import { type ChartIndicator, indicatorKey, indicatorLabel } from '../indicators';
 import { freshnessOf } from '../sources';
 import { alertLines, movedAlert } from './alert-lines';
-import { BarTable } from './BarTable';
+import { BarTable, type TableIndicator } from './BarTable';
 import { ChartNotice, type Notice } from './ChartNotice';
 import { DrawingToolbar } from './DrawingToolbar';
 import { Conflict, DrawingStore, Invalid, type SaveState } from './drawing-store';
@@ -55,6 +55,27 @@ import { barLength, type Staleness, staleAfter, staleLabels, staleness } from '.
 
 // One per layout and instrument, so drawings carry over a change of timeframe without a reload.
 const drawingStores = new Map<string, DrawingStore>();
+type ViewStep = 'left' | 'right' | 'page left' | 'page right' | 'in' | 'out' | 'reset';
+
+const viewKeys: Record<string, ViewStep> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  'Shift+ArrowLeft': 'page left',
+  'Shift+ArrowRight': 'page right',
+  '+': 'in',
+  '=': 'in',
+  '-': 'out',
+  '0': 'reset',
+};
+
+const viewControls: [ViewStep, string, string][] = [
+  ['left', 'Pan left', '‹'],
+  ['right', 'Pan right', '›'],
+  ['in', 'Zoom in', '+'],
+  ['out', 'Zoom out', '−'],
+  ['reset', 'Reset view', '⟲'],
+];
+
 const drawingStore = (layout: string, instrument: string) => {
   const key = `${layout} ${instrument}`;
   let store = drawingStores.get(key);
@@ -215,13 +236,26 @@ export function LiveChart({
   const [saved, setSaved] = useState<string | null>(null);
   const described = useId();
   // The visible bars while the data table is shown, refreshed as the view settles.
-  const [table, setTable] = useState<readonly Bar[] | null>(null);
+  const [table, setTable] = useState<{
+    bars: readonly Bar[];
+    indicators: TableIndicator[];
+  } | null>(null);
   const tableShown = useRef(false);
+  const legend = useRef<ReadoutIndicator[]>([]);
   const visibleBars = () => {
     const c = shown.current.chart;
     const v = c?.view();
-    setTable((c?.bars() ?? []).filter((b) => !v || (b.t >= v.from && b.t <= v.to)));
+    const inView = (x: { t: number }) => !v || (x.t >= v.from && x.t <= v.to);
+    setTable({
+      bars: (c?.bars() ?? []).filter(inView),
+      indicators: legend.current.map((ind) => ({
+        ind,
+        points: (c?.indicatorPoints(ind.key) ?? []).filter(inView),
+      })),
+    });
   };
+  // Pans, zooms or resets the view, from the keyboard or the view buttons.
+  const moveView = useRef((_: ViewStep) => {});
   const alerts = useListAlerts({ pageSize: 200 }).data?.items;
   const lines = useMemo(() => alertLines(alerts, instrument, tf), [alerts, instrument, tf]);
   // Read by the chart, which reloads its drawings when they change.
@@ -280,6 +314,7 @@ export function LiveChart({
     if (specs.length > 0 && !catalogue) return;
     const lines: IndicatorLines[] = [];
     const named: ReadoutIndicator[] = [];
+    legend.current = named;
     for (const spec of specs) {
       const d = catalogue?.indicators.find((d) => d.id === spec.id);
       if (!d) continue;
@@ -333,26 +368,29 @@ export function LiveChart({
         formatPrice(p, shown.current.tickSize ? decimalsFromTick(shown.current.tickSize) : 2),
     });
     layer.current = drawings.layer;
+    moveView.current = (step) => {
+      const v = chart.view();
+      if (step === 'reset' || !v) return chart.resetView();
+      const span = v.to - v.from;
+      const pan = step === 'page left' || step === 'page right' ? span : span / 10;
+      chart.setView(
+        step === 'in'
+          ? { from: v.to - span / 1.25, to: v.to }
+          : step === 'out'
+            ? { from: v.to - span * 1.25, to: v.to }
+            : step === 'left' || step === 'page left'
+              ? { from: v.from - pan, to: v.to - pan }
+              : { from: v.from + pan, to: v.to + pan },
+      );
+    };
     // The keyboard pans and zooms the focused chart, when the selected drawing doesn't take the key.
     const container = el.current;
     const navigate = (e: KeyboardEvent) => {
-      const v = chart.view();
-      if (e.defaultPrevented || !v || e.ctrlKey || e.metaKey || e.altKey) return;
-      const span = v.to - v.from;
-      const pan = e.shiftKey ? span : span / 10;
-      const next =
-        e.key === 'ArrowLeft'
-          ? { from: v.from - pan, to: v.to - pan }
-          : e.key === 'ArrowRight'
-            ? { from: v.from + pan, to: v.to + pan }
-            : e.key === '+' || e.key === '='
-              ? { from: v.to - span / 1.25, to: v.to }
-              : e.key === '-'
-                ? { from: v.to - span * 1.25, to: v.to }
-                : null;
-      if (!next) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const step = viewKeys[`${e.shiftKey ? 'Shift+' : ''}${e.key}`] ?? viewKeys[e.key];
+      if (!step) return;
       e.preventDefault();
-      chart.setView(next);
+      moveView.current(step);
     };
     container.addEventListener('keydown', navigate);
     peers.add(reload);
@@ -648,6 +686,23 @@ export function LiveChart({
     a.download = '';
     a.click();
   };
+  const viewButtons = (
+    <fieldset className="flex gap-1">
+      <legend className="sr-only">View</legend>
+      {viewControls.map(([step, label, mark]) => (
+        <button
+          key={step}
+          type="button"
+          aria-label={label}
+          title={label}
+          onClick={() => moveView.current(step)}
+          className="min-h-6 min-w-6 rounded-md border border-border px-1.5 text-xs focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+        >
+          <span aria-hidden="true">{mark}</span>
+        </button>
+      ))}
+    </fieldset>
+  );
   return (
     <div className="flex flex-col gap-2">
       {tools && (
@@ -673,6 +728,7 @@ export function LiveChart({
               )}
             </div>
           </details>
+          {viewButtons}
           <button
             type="button"
             aria-pressed={table !== null}
@@ -695,7 +751,8 @@ export function LiveChart({
         </div>
       )}
       <p id={described} className="sr-only">
-        The arrow keys pan, with Shift a screen at a time, and plus and minus zoom.
+        The arrow keys pan, with Shift a screen at a time, plus and minus zoom, and 0 resets the
+        view.
         {tools && ' The data table lists the values of the bars in view.'}
       </p>
       <div
@@ -767,10 +824,12 @@ export function LiveChart({
         </div>
         {notice && <ChartNotice notice={notice} onRetry={() => sharedConnection().retry()} />}
       </div>
+      {!tools && viewButtons}
       {table && (
         <BarTable
           caption={`${instrument} ${tf}, the bars in view`}
-          bars={table}
+          bars={table.bars}
+          indicators={table.indicators}
           decimals={tickSize ? decimalsFromTick(tickSize) : 2}
         />
       )}

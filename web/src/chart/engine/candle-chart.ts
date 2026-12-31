@@ -181,6 +181,10 @@ export interface CandleChart {
   view(): { from: number; to: number } | null;
   /** Shows the times from from to to, before the first bar and after the last too. */
   setView(range: { from: number; to: number }): void;
+  /** Shows the newest bars at the default spacing, as the chart opens. */
+  resetView(): void;
+  /** An indicator's values shown, oldest first. */
+  indicatorPoints(key: string): readonly IndicatorPoint[];
   /**
    * Calls f with the readout whenever the crosshair moves, the bars or values change, or
    * how they are shown does.
@@ -898,6 +902,8 @@ export function createCandleChart(
       if (a !== null && b !== null)
         timeScale.setVisibleLogicalRange({ from: a as Logical, to: b as Logical });
     },
+    resetView: () => timeScale.resetTimeScale(),
+    indicatorPoints: (key) => points.get(key) ?? [],
     onReadout: (f) => {
       onReadout = f;
       changed();
