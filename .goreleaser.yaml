@@ -23,14 +23,52 @@ builds:
     flags: [-trimpath, -buildvcs=true]
     ldflags: ["-s -w -X main.version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
+  # The desktop app (ADR-0009), unsigned: with purego it loads the system
+  # webview, so it needs no cgo. On macOS it is the executable of an app bundle.
+  - &desktop
+    id: wickframe-desktop
+    dir: cmd/wickframe-desktop
+    main: .
+    binary: wickframe-desktop
+    env: [CGO_ENABLED=0]
+    tags: [purego]
+    goos: [linux, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+    flags: [-trimpath, -buildvcs=true]
+    ldflags: ["-s -w -X main.version={{ .Version }}{{ if eq .Os \"windows\" }} -H=windowsgui{{ end }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - <<: *desktop
+    id: wickframe-desktop-macos
+    binary: Wickframe.app/Contents/MacOS/Wickframe
+    goos: [darwin]
 
 archives:
-  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - ids: [wickframe]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
     files: [LICENSE, README.md]
+  - id: desktop
+    ids: [wickframe-desktop]
+    name_template: "{{ .ProjectName }}-desktop_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE]
+  - id: desktop-macos
+    ids: [wickframe-desktop-macos]
+    name_template: "{{ .ProjectName }}-desktop_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [zip]
+    files:
+      - LICENSE
+      - src: cmd/wickframe-desktop/macos/Info.plist
+        dst: Wickframe.app/Contents/Info.plist
 
 checksum:
   name_template: checksums.txt
