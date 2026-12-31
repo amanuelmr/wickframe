@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useState } from 'react';
 import { type Colour, type Drawing, maxText, type Tool } from '../../chart/drawings/drawing';
 import type { DrawingLayer } from '../../chart/drawings/layer';
 import { drawingAlerts } from '../alerts/AlertForm';
@@ -98,7 +99,7 @@ export function DrawingToolbar({
               checked={d.style.dash}
               disabled={d.locked}
               onChange={(e) => edit({ style: { ...d.style, dash: e.target.checked } })}
-              className="accent-accent"
+              className="m-1 size-4 accent-accent"
             />
             Dashed
           </label>
@@ -138,6 +139,68 @@ export function DrawingToolbar({
           </button>
         </fieldset>
       )}
+      {state.selected && <Position key={state.selected.id} layer={layer} d={state.selected} />}
     </div>
+  );
+}
+
+/** Moves the selected drawing, or alert line, by typed prices and times: dragging's alternative. */
+function Position({ layer, d }: { layer: DrawingLayer | undefined; d: Drawing }) {
+  const [open, setOpen] = useState(false);
+  // Read when opened: the toolbar is not re-rendered as a drag moves the anchors.
+  const anchors = layer?.selection()?.anchors ?? d.anchors;
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)} className="relative text-xs">
+      <summary className={`${button} cursor-pointer list-none`}>Position</summary>
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            layer?.edit(d.id, {
+              anchors: anchors.map((a, i) => ({
+                t: d.alert ? a.t : Date.parse(`${f.get(`t${i}`)}Z`),
+                p: Number(f.get(`p${i}`)),
+              })),
+            });
+          }}
+          className="absolute z-20 mt-1 flex flex-col gap-1 rounded border bg-surface p-2 shadow"
+        >
+          {anchors.map((a, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: anchors have no identity but their place.
+            <fieldset key={i} className="flex gap-1">
+              <legend className="sr-only">Point {i + 1}</legend>
+              <label className="flex flex-col">
+                Price
+                <input
+                  name={`p${i}`}
+                  type="number"
+                  step="any"
+                  required
+                  defaultValue={a.p}
+                  className="w-28 rounded border px-1 py-0.5"
+                />
+              </label>
+              {!d.alert && (
+                <label className="flex flex-col">
+                  Time (UTC)
+                  <input
+                    name={`t${i}`}
+                    type="datetime-local"
+                    step="1"
+                    required
+                    defaultValue={new Date(a.t).toISOString().slice(0, 19)}
+                    className="rounded border px-1 py-0.5"
+                  />
+                </label>
+              )}
+            </fieldset>
+          ))}
+          <button type="submit" disabled={d.locked} className={`${button} disabled:opacity-50`}>
+            Move
+          </button>
+        </form>
+      )}
+    </details>
   );
 }
