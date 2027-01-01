@@ -89,7 +89,7 @@ audit of all routes; multi-user authorisation matrix tests complete.
 | Scripting | FR-IND-06, 07: the script-engine spike (ADR-0011), then implementation |
 | Plugins | Out-of-process connector plugins (ADR-0016) |
 | Charting | FR-CHART-15 (Heikin-Ashi, Renko, range) |
-| Analysis | Backtesting design (new ADR) |
+| Analysis | Backtesting design ([ADR-0021](../adr/0021-backtesting.md)) |
 
 ## v1.0 — Stability
 
