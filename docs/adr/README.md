@@ -23,7 +23,7 @@ Start new records from the [template](template.md).
 | [0015](0015-supply-chain-and-release.md) | Supply chain: GoReleaser, cosign, SBOM, provenance, distroless | Accepted | 2026-11-13 |
 | [0016](0016-connector-extension-model.md) | Built-in connectors in-process; third-party plugins out-of-process (M4) | Accepted | 2026-11-13 |
 | [0017](0017-cross-process-event-bus.md) | Cross-process event bus: PostgreSQL NOTIFY doorbell first, embedded NATS at scale | Accepted | 2026-11-14 |
-| [0018](0018-user-script-engine.md) | Starlark as the user-script engine (pending the M4 spike) | Proposed | 2026-11-14 |
+| [0018](0018-user-script-engine.md) | Starlark as the user-script engine, run in a worker process | Accepted | 2027-01-01 |
 | [0019](0019-typescript-api-client-generator.md) | Generate the web UI's API client with orval | Accepted | 2026-11-14 |
 | [0020](0020-parquet-export-library.md) | Write Parquet exports with Apache arrow-go | Accepted | 2026-11-14 |
 | [0021](0021-backtesting.md) | Backtesting indicator and script signals on stored bars | Proposed | 2027-01-01 |
@@ -32,5 +32,4 @@ Start new records from the [template](template.md).
 
 | Topic | Needed by | Notes |
 |---|---|---|
-| Confirm or replace the user-script engine | M4 | [ADR-0018](0018-user-script-engine.md) is *proposed*; the spike criteria are listed there |
 | Accept or revise the backtesting design | M4 | [ADR-0021](0021-backtesting.md) is *proposed* |
