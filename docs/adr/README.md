@@ -26,10 +26,11 @@ Start new records from the [template](template.md).
 | [0018](0018-user-script-engine.md) | Starlark as the user-script engine (pending the M4 spike) | Proposed | 2026-11-14 |
 | [0019](0019-typescript-api-client-generator.md) | Generate the web UI's API client with orval | Accepted | 2026-11-14 |
 | [0020](0020-parquet-export-library.md) | Write Parquet exports with Apache arrow-go | Accepted | 2026-11-14 |
+| [0021](0021-backtesting.md) | Backtesting indicator and script signals on stored bars | Proposed | 2027-01-01 |
 
 ## Pending decisions
 
 | Topic | Needed by | Notes |
 |---|---|---|
 | Confirm or replace the user-script engine | M4 | [ADR-0018](0018-user-script-engine.md) is *proposed*; the spike criteria are listed there |
-| Backtesting design | After v1.0 | See the [roadmap](../product/roadmap.md) |
+| Accept or revise the backtesting design | M4 | [ADR-0021](0021-backtesting.md) is *proposed* |
