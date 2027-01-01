@@ -93,7 +93,7 @@ func TestAClientEndsWithTheReplayedValuesAfterABackfillRacesALiveClose(t *testin
 		}
 		hub, gaps := bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap]()
 		history := marketdata.NewHistory(store, noGaps{}, clock.System{}, nil)
-		c := cache.New(indicator.Builtins, store, history, hub, gaps, bus.New[cache.Event](), slog.New(slog.DiscardHandler))
+		c := cache.New(cache.Registry(indicator.Builtins), store, history, hub, gaps, bus.New[cache.Event](), slog.New(slog.DiscardHandler))
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go func() { _ = c.Run(ctx) }()

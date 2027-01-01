@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -269,6 +270,66 @@ func TestRawAndSplitAdjustedSeriesAreKeptApart_FRDATA12(t *testing.T) {
 	}
 }
 
+// batching is the built-ins, each closing bars in runs as a script in a
+// worker does, and failing as the worker's dying would when told to.
+type batching struct {
+	news atomic.Int64
+	fail atomic.Bool
+}
+
+func (c *batching) Lookup(_ context.Context, id string) (indicator.Descriptor, bool) {
+	return indicator.Builtins.Lookup(id)
+}
+
+func (c *batching) New(d indicator.Descriptor, p indicator.Params) (indicator.Indicator, error) {
+	ind, err := indicator.Builtins.New(d.ID, p)
+	c.news.Add(1)
+	return &batched{Indicator: ind, c: c}, err //nolint:wrapcheck // as the registry's
+}
+
+type batched struct {
+	indicator.Indicator
+	c      *batching
+	failed bool
+}
+
+func (b *batched) CloseAll(bars []marketdata.Candle) []indicator.Output {
+	outs := make([]indicator.Output, len(bars))
+	for i, bar := range bars {
+		outs[i] = b.Close(bar)
+	}
+	return outs
+}
+
+func (b *batched) Failed() error {
+	if b.c.fail.CompareAndSwap(true, false) {
+		b.failed = true
+	}
+	if b.failed {
+		return errors.New("the worker stopped")
+	}
+	return nil
+}
+
+func TestASeriesWhoseIndicatorFailedIsComputedAgain(t *testing.T) {
+	all := walk(1, 300)
+	r := newRig(t, all[:290], nil)
+	h := r.acquire("sma", map[string]any{"length": 20})
+	r.store.upsert(all[290:]...)
+	for i, b := range all[290:] {
+		if i == 5 {
+			r.catalog.fail.Store(true)
+		}
+		if got, ok := h.Value(t.Context(), r.publish(update(b, true))); !ok || !same(got, fresh(t, "sma", 20, all[:indexOf(all, b.T)+1], nil)) {
+			t.Fatalf("closed bar %d: got %v %v", b.T, got[0], ok)
+		}
+	}
+	if n := r.catalog.news.Load(); n != 2 {
+		t.Errorf("the series made %d instances, want 2", n)
+	}
+	r.expectSeries(t, "sma", 20, all, all)
+}
+
 func TestAcquireRejectsUnknownIndicatorsAndBadParams(t *testing.T) {
 	r := newRig(t, nil, nil)
 	if _, err := r.cache.Acquire(t.Context(), in, marketdata.TF1m, marketdata.Raw, "nope", nil); err == nil {
@@ -283,6 +344,7 @@ func TestAcquireRejectsUnknownIndicatorsAndBadParams(t *testing.T) {
 
 type rig struct {
 	cache    *cache.Cache
+	catalog  *batching
 	adjuster *marketdata.Adjuster
 	store    *memStore
 	candles  *bus.Hub[marketdata.CandleUpdate]
@@ -304,7 +366,8 @@ func newRig(t *testing.T, stored []marketdata.Candle, src *source) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.adjuster = marketdata.NewAdjuster(r.store, r.store, connectors, clk, log)
 	history := marketdata.NewHistory(r.store, r.store, clk, connectors, marketdata.WithAdjuster(r.adjuster))
-	r.cache = cache.New(indicator.Builtins, r.store, history, r.candles, r.gaps, r.events, log)
+	r.catalog = &batching{}
+	r.cache = cache.New(r.catalog, r.store, history, r.candles, r.gaps, r.events, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

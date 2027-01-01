@@ -179,7 +179,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err := service.Start(ctx, opts.Sources, opts.SourcesGiven); err != nil {
 		return err
 	}
-	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
+	indicators := cache.New(cache.Registry(indicator.Builtins), store, history, hub, backfills, bus.New[cache.Event](), log)
 	workspaces := workspace.NewService(store, clk)
 	layoutChanges := bus.New[workspace.Event]()
 	workspaces.OnChange(func(e workspace.Event) { layoutChanges.Publish(workspace.Topic(e.Kind, e.Resource), e) })

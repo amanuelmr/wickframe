@@ -72,9 +72,32 @@ type Event struct {
 	Closed  bool
 }
 
+// Catalog is the indicators a cache computes.
+type Catalog interface {
+	// Lookup returns the descriptor of indicator id, if the user of ctx, if
+	// any, may use it.
+	Lookup(ctx context.Context, id string) (indicator.Descriptor, bool)
+	// New returns an instance of the indicator d describes, with params p.
+	New(d indicator.Descriptor, p indicator.Params) (indicator.Indicator, error)
+}
+
+// Registry is the Catalog of a registry's indicators, which every user may
+// use.
+func Registry(reg *indicator.Registry) Catalog { return registry{reg} }
+
+type registry struct{ reg *indicator.Registry }
+
+func (r registry) Lookup(_ context.Context, id string) (indicator.Descriptor, bool) {
+	return r.reg.Lookup(id)
+}
+
+func (r registry) New(d indicator.Descriptor, p indicator.Params) (indicator.Indicator, error) {
+	return r.reg.New(d.ID, p) //nolint:wrapcheck // the cache names the series
+}
+
 // Cache holds the indicator series in use.
 type Cache struct {
-	reg     *indicator.Registry
+	catalog Catalog
 	store   marketdata.CandleRepository
 	history *marketdata.History
 	candles *bus.Hub[marketdata.CandleUpdate]
@@ -91,11 +114,11 @@ type Cache struct {
 // New returns a Cache that reads each series' candles from the candles hub
 // under its CandleTopic, its recovered gaps from gaps, stored bars from store
 // and missing ones through history, and publishes on events.
-func New(reg *indicator.Registry, store marketdata.CandleRepository, history *marketdata.History,
+func New(catalog Catalog, store marketdata.CandleRepository, history *marketdata.History,
 	candles *bus.Hub[marketdata.CandleUpdate], gaps *bus.Hub[marketdata.Gap], events *bus.Hub[Event], log *slog.Logger,
 ) *Cache {
 	return &Cache{
-		reg: reg, store: store, history: history, candles: candles, gaps: gaps, events: events, log: log,
+		catalog: catalog, store: store, history: history, candles: candles, gaps: gaps, events: events, log: log,
 		series: make(map[Key]*series),
 	}
 }
@@ -125,9 +148,9 @@ func (c *Cache) start(runCtx context.Context, s *series) {
 }
 
 // Resolve returns the key of indicator id with params on an instrument's
-// series, and its descriptor.
-func (c *Cache) Resolve(in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any) (Key, indicator.Descriptor, indicator.Params, error) {
-	d, ok := c.reg.Lookup(id)
+// series, and its descriptor, if the user of ctx may use it.
+func (c *Cache) Resolve(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any) (Key, indicator.Descriptor, indicator.Params, error) {
+	d, ok := c.catalog.Lookup(ctx, id)
 	if !ok {
 		return Key{}, d, nil, fmt.Errorf("%w: %q", indicator.ErrUnknown, id)
 	}
@@ -146,7 +169,7 @@ func (c *Cache) Resolve(in marketdata.Instrument, tf marketdata.Timeframe, adj m
 // the handle the user reads it through. IdleTimeout after its last user
 // releases it, the series is evicted.
 func (c *Cache) Acquire(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any) (*Handle, error) {
-	key, d, p, err := c.Resolve(in, tf, adj, id, params)
+	key, d, p, err := c.Resolve(ctx, in, tf, adj, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +235,7 @@ func (c *Cache) Users(key Key) (int, bool) {
 func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketdata.Timeframe, adj marketdata.Adjustment, id string, params map[string]any,
 	r marketdata.Range, limit int,
 ) (marketdata.Page, []indicator.Output, indicator.Descriptor, error) {
-	key, d, p, err := c.Resolve(in, tf, adj, id, params)
+	key, d, p, err := c.Resolve(ctx, in, tf, adj, id, params)
 	if err != nil {
 		return marketdata.Page{}, nil, d, err
 	}
@@ -245,28 +268,27 @@ func (c *Cache) Series(ctx context.Context, in marketdata.Instrument, tf marketd
 			return marketdata.Page{}, nil, d, err //nolint:wrapcheck // as above
 		}
 	}
-	ind, err := c.reg.New(id, params)
+	ind, err := c.catalog.New(d, p)
 	if err != nil {
 		return marketdata.Page{}, nil, d, fmt.Errorf("indicator series: %w", err)
 	}
 	fresh := ind.Snapshot()
 	gaps := slices.Concat(warm.Gaps, page.Gaps)
-	prev := int64(math.MinInt64)
-	closeBar := func(b marketdata.Candle) indicator.Output {
-		if marketdata.GapBetween(gaps, prev, b.T) {
-			restore(ind, fresh)
+	all := slices.Concat(warm.Candles, bars)
+	outs := make([]indicator.Output, 0, len(all))
+	for i := 0; i < len(all); {
+		j := i + 1
+		for j < len(all) && !marketdata.GapBetween(gaps, all[j-1].T, all[j].T) {
+			j++
 		}
-		prev = b.T
-		return ind.Close(b)
+		restore(ind, fresh)
+		outs = append(outs, closeAll(ind, all[i:j])...)
+		i = j
 	}
-	for _, b := range warm.Candles {
-		closeBar(b)
+	if err := failed(ind); err != nil {
+		return marketdata.Page{}, nil, d, fmt.Errorf("indicator series: %w", err)
 	}
-	outs := make([]indicator.Output, len(bars))
-	for i, b := range bars {
-		outs[i] = closeBar(b)
-	}
-	return page, outs, d, nil
+	return page, outs[len(warm.Candles):], d, nil
 }
 
 // Handle is one user's hold on a live series.
@@ -462,10 +484,13 @@ func (s *series) follow(ctx context.Context) error {
 		case u := <-candles:
 			s.apply(u)
 			s.mu.Lock()
-			stale := s.stale
+			stale, err := s.stale, failed(s.ind)
 			s.mu.Unlock()
 			if stale {
 				return errAdjustedAgain
+			}
+			if err != nil {
+				return err
 			}
 		case g := <-gaps:
 			if err := s.backfill(ctx, g); err != nil && ctx.Err() == nil {
@@ -496,7 +521,7 @@ func forward[T any](ctx context.Context, sub *bus.Sub[T], to chan<- T) error {
 // load computes the series over its newest RingSize bars, with WarmUp plus
 // Settle bars before them, loaded cache-first, then applies the seed.
 func (s *series) load(ctx context.Context) error {
-	ind, err := s.c.reg.New(s.key.ID, s.p)
+	ind, err := s.c.catalog.New(s.d, s.p)
 	if err != nil {
 		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
@@ -512,8 +537,24 @@ func (s *series) load(ctx context.Context) error {
 	s.ind, s.fresh = ind, ind.Snapshot()
 	s.ring, s.base = nil, 0
 	s.snaps = []snapshot{{0, s.fresh}}
-	for i, b := range bars {
-		s.commit(b, i > 0 && marketdata.GapBetween(page.Gaps, bars[i-1].T, b.T))
+	gap := func(i int) bool { return i > 0 && marketdata.GapBetween(page.Gaps, bars[i-1].T, bars[i].T) }
+	// Close the bars in runs that end before a gap or at a snapshot.
+	for i := 0; i < len(bars); {
+		n, j := s.base+len(s.ring), i+1
+		for j < len(bars) && (n+j-i)%SnapshotEvery != 0 && !gap(j) {
+			j++
+		}
+		if gap(i) {
+			restore(s.ind, s.fresh)
+		}
+		for k, out := range closeAll(s.ind, bars[i:j]) {
+			s.record(bars[i+k], out, k == 0 && gap(i))
+		}
+		i = j
+	}
+	if err := failed(ind); err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("indicator series %s: %w", s.key, err)
 	}
 	if len(bars) > 0 {
 		s.first, s.pos = bars[0].T, bars[len(bars)-1].T
@@ -645,7 +686,11 @@ func (s *series) commit(b marketdata.Candle, restart bool) Event {
 	if restart {
 		restore(s.ind, s.fresh)
 	}
-	out := s.ind.Close(b)
+	return s.record(b, s.ind.Close(b), restart)
+}
+
+// record adds a closed bar with its outputs to the ring, as commit does.
+func (s *series) record(b marketdata.Candle, out indicator.Output, restart bool) Event {
 	s.ring = append(s.ring, entry{b, out, restart})
 	if n := s.base + len(s.ring); n%SnapshotEvery == 0 {
 		s.snaps = append(s.snaps, snapshot{n, s.ind.Snapshot()})
@@ -752,6 +797,30 @@ func (s *series) publish(events []Event) {
 			s.c.events.PublishConflatable(topic, e)
 		}
 	}
+}
+
+// closeAll closes bars in order, in one call for an indicator that computes
+// elsewhere.
+func closeAll(ind indicator.Indicator, bars []marketdata.Candle) []indicator.Output {
+	if b, ok := ind.(interface {
+		CloseAll([]marketdata.Candle) []indicator.Output
+	}); ok {
+		return b.CloseAll(bars)
+	}
+	outs := make([]indicator.Output, len(bars))
+	for i, b := range bars {
+		outs[i] = ind.Close(b)
+	}
+	return outs
+}
+
+// failed returns why an indicator that computes elsewhere lost its state,
+// after which its series must be computed again by a new instance.
+func failed(ind indicator.Indicator) error {
+	if f, ok := ind.(interface{ Failed() error }); ok {
+		return f.Failed() //nolint:wrapcheck // the callers name the series
+	}
+	return nil
 }
 
 // restore sets an indicator to a state it took itself.
