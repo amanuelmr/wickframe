@@ -79,11 +79,14 @@ flowchart TD
         nt["notify"]
         idn["identity"]
         aud["audit"]
+        sc["script"]
     end
     al --> ind
     al --> md
     ind --> md
     al --> nt
+    sc --> ind
+    sc --> md
     domain --> plat["internal/platform/* · internal/bus (interfaces)"]
 ```
 
@@ -94,8 +97,9 @@ Rules (enforced by `internal/archtest`, which runs in CI):
    modules shown as edges in the diagram. The graph must be **acyclic**.
 2. Domain modules must **not** import `internal/api/*`, `internal/store/*`,
    connector packages, `net/http` servers, database drivers, or any third-party
-   I/O library. (Exception: `internal/alert` may import `expr-lang/expr`, a pure
-   computation library.)
+   I/O library. (Exceptions: `internal/alert` may import `expr-lang/expr` and
+   `internal/script` may import `go.starlark.net`, both interpreters that do no
+   I/O of their own.)
 3. **Adapters** import the domain; the domain never imports adapters.
 4. Only `internal/app` imports concrete adapters, and the test programs under
    `internal/e2e`, which set up data as the app would and which nothing can import.

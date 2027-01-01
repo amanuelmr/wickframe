@@ -17,17 +17,19 @@ import (
 
 const module = "github.com/amanuelmr/wickframe"
 
-var domainModules = []string{"marketdata", "indicator", "workspace", "alert", "notify", "identity", "audit"}
+var domainModules = []string{"marketdata", "indicator", "workspace", "alert", "notify", "identity", "audit", "script"}
 
 // Domain modules may import these other domain modules.
 var domainEdges = map[string][]string{
 	"indicator": {"marketdata"},
 	"alert":     {"indicator", "marketdata", "notify"},
+	"script":    {"indicator", "marketdata"},
 }
 
 // The only third-party code a domain module may use.
 var domainThirdParty = map[string][]string{
-	"alert": {"github.com/expr-lang/expr"},
+	"alert":  {"github.com/expr-lang/expr"},
+	"script": {"go.starlark.net"},
 }
 
 // Domain code does no I/O of its own.

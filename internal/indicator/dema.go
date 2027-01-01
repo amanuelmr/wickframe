@@ -42,11 +42,11 @@ func newEMAChain(p Params, depth int) *emaChain {
 func (c *emaChain) WarmUp() int { return c.depth * (c.emas[0].length - 1) }
 
 func (c *emaChain) Update(b marketdata.Candle) Output {
-	return output(c.step(c.source.price(b), false))
+	return output(c.step(c.source.Price(b), false))
 }
 
 func (c *emaChain) Close(b marketdata.Candle) Output {
-	return output(c.step(c.source.price(b), true))
+	return output(c.step(c.source.Price(b), true))
 }
 
 func (c *emaChain) step(x float64, commit bool) float64 {

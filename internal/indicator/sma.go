@@ -44,10 +44,10 @@ func newSMAOf(length int) sma { return sma{length: length, ring: make([]float64,
 func (s *sma) WarmUp() int { return s.length - 1 }
 
 func (s *sma) Update(b marketdata.Candle) Output {
-	return output(s.value(s.source.price(b)))
+	return output(s.value(s.source.Price(b)))
 }
 
-func (s *sma) Close(b marketdata.Candle) Output { return output(s.push(s.source.price(b))) }
+func (s *sma) Close(b marketdata.Candle) Output { return output(s.push(s.source.Price(b))) }
 
 // push commits x and returns the average with it.
 func (s *sma) push(x float64) float64 {

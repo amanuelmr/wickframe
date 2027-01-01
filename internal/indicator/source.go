@@ -21,9 +21,9 @@ const (
 // Sources lists every Source, close first.
 var Sources = []Source{SourceClose, SourceOpen, SourceHigh, SourceLow, SourceHL2, SourceHLC3, SourceOHLC4}
 
-// price returns b's price for s. The averages add in TA-Lib's order
+// Price returns b's price for s. The averages add in TA-Lib's order
 // (MEDPRICE, TYPPRICE, AVGPRICE), so they match it to the last bit.
-func (s Source) price(b marketdata.Candle) float64 {
+func (s Source) Price(b marketdata.Candle) float64 {
 	switch s {
 	case SourceClose:
 		return b.C

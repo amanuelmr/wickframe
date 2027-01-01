@@ -44,11 +44,11 @@ func newVWMA(p Params) Indicator {
 func (w *vwma) WarmUp() int { return w.length - 1 }
 
 func (w *vwma) Update(b marketdata.Candle) Output {
-	return output(w.value(w.source.price(b), b.V))
+	return output(w.value(w.source.Price(b), b.V))
 }
 
 func (w *vwma) Close(b marketdata.Candle) Output {
-	x := w.source.price(b)
+	x := w.source.Price(b)
 	out := output(w.value(x, b.V))
 	w.prices[w.next], w.volumes[w.next] = x, b.V
 	w.next = (w.next + 1) % w.length

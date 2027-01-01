@@ -46,6 +46,7 @@ linters:
             - "**/internal/notify/**"
             - "**/internal/identity/**"
             - "**/internal/audit/**"
+            - "**/internal/script/**"
           deny:
             - pkg: github.com/amanuelmr/wickframe/internal/api
               desc: domain modules must not import the API adapters

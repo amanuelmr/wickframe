@@ -38,10 +38,10 @@ func newCCI(p Params) Indicator {
 
 func (c *cci) WarmUp() int { return c.length - 1 }
 
-func (c *cci) Update(b marketdata.Candle) Output { return output(c.value(SourceHLC3.price(b))) }
+func (c *cci) Update(b marketdata.Candle) Output { return output(c.value(SourceHLC3.Price(b))) }
 
 func (c *cci) Close(b marketdata.Candle) Output {
-	tp := SourceHLC3.price(b)
+	tp := SourceHLC3.Price(b)
 	v := c.value(tp)
 	c.ring[c.next] = tp
 	c.next = (c.next + 1) % len(c.ring)

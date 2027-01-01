@@ -52,11 +52,11 @@ func newKeltner(p Params) Indicator {
 func (k *keltner) WarmUp() int { return max(k.ema.length-1, k.atr.length) }
 
 func (k *keltner) Update(b marketdata.Candle) Output {
-	return k.channel(k.ema.value(k.source.price(b)), k.atr.value(b))
+	return k.channel(k.ema.value(k.source.Price(b)), k.atr.value(b))
 }
 
 func (k *keltner) Close(b marketdata.Candle) Output {
-	return k.channel(k.ema.push(k.source.price(b)), k.atr.push(b))
+	return k.channel(k.ema.push(k.source.Price(b)), k.atr.push(b))
 }
 
 func (k *keltner) channel(middle, atr float64) Output {

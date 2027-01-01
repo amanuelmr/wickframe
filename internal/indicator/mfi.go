@@ -68,7 +68,7 @@ func (m *mfi) Close(b marketdata.Candle) Output {
 // step returns the MFI at b, b's typical price and its money flow. A window
 // with no flow either way is the neutral 50.
 func (m *mfi) step(b marketdata.Candle) (v, tp, flow float64) {
-	tp = SourceHLC3.price(b)
+	tp = SourceHLC3.Price(b)
 	if m.n == 0 {
 		return nan, tp, 0
 	}

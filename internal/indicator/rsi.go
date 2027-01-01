@@ -38,12 +38,12 @@ func newRSI(p Params) Indicator {
 func (r *rsi) WarmUp() int { return r.length }
 
 func (r *rsi) Update(b marketdata.Candle) Output {
-	v, _, _ := r.step(r.source.price(b))
+	v, _, _ := r.step(r.source.Price(b))
 	return output(v)
 }
 
 func (r *rsi) Close(b marketdata.Candle) Output {
-	x := r.source.price(b)
+	x := r.source.Price(b)
 	v, gain, loss := r.step(x)
 	r.prev, r.gain, r.loss = x, gain, loss
 	if r.n <= r.length {
