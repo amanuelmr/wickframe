@@ -3,6 +3,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -49,6 +50,26 @@ type Declaration struct {
 	Lookback int
 	Params   []indicator.Param
 	Plots    []indicator.OutputDesc
+}
+
+// UnmarshalJSON implements json.Unmarshaler, restoring the Go types of the
+// params' defaults that JSON loses.
+func (d *Declaration) UnmarshalJSON(b []byte) error {
+	type plain Declaration
+	if err := json.Unmarshal(b, (*plain)(d)); err != nil {
+		return err //nolint:wrapcheck // the caller says what it was reading
+	}
+	for i, p := range d.Params {
+		switch v := p.Default.(type) {
+		case float64:
+			if p.Kind == indicator.ParamInt {
+				d.Params[i].Default = int(v)
+			}
+		case string:
+			d.Params[i].Default = indicator.Source(v)
+		}
+	}
+	return nil
 }
 
 // Descriptor returns the indicator descriptor of a script stored as id at

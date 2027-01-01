@@ -250,6 +250,17 @@ type RecoveryCode struct {
 	CreatedAt int64
 }
 
+type Script struct {
+	ID          []byte
+	OwnerID     []byte
+	Source      string
+	Declaration string
+	Disabled    string
+	Version     int64
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type Session struct {
 	Token  string
 	Data   []byte

@@ -250,6 +250,17 @@ type RecoveryCode struct {
 	CreatedAt int64
 }
 
+type Script struct {
+	ID          pgtype.UUID
+	OwnerID     pgtype.UUID
+	Source      string
+	Declaration []byte
+	Disabled    string
+	Version     int32
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type Session struct {
 	Token  string
 	Data   []byte
