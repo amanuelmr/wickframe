@@ -25,7 +25,7 @@ import (
 func withIndicators(t *testing.T, cfg *Config, store *candleStore) *cache.Cache {
 	t.Helper()
 	history := marketdata.NewHistory(store, noGaps{}, clock.System{}, nil)
-	c := cache.New(indicator.Builtins, store, history, cfg.Hub, cfg.Backfills, bus.New[cache.Event](), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c := cache.New(cache.Registry(indicator.Builtins), store, history, cfg.Hub, cfg.Backfills, bus.New[cache.Event](), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -106,7 +106,7 @@ func TestEachCandleIsFollowedByItsIndicatorValues(t *testing.T) {
 	expect(t, c, `{"type":"indicator","sub":"c1","seq":5,"key":"fast","t":240000,"values":{"sma":6},"state":"forming"}`)
 	expect(t, c, `{"type":"indicator","sub":"c1","seq":6,"key":"slow","t":240000,"values":{"sma":null},"state":"forming"}`)
 
-	key, _, _, _ := indicators.Resolve(marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}, marketdata.TF1m, marketdata.Raw, "sma", map[string]any{"length": 2})
+	key, _, _, _ := indicators.Resolve(t.Context(), marketdata.Instrument{ID: 1, Source: "fake", Symbol: "DEMO"}, marketdata.TF1m, marketdata.Raw, "sma", map[string]any{"length": 2})
 	if n, _ := indicators.Users(key); n != 1 {
 		t.Fatalf("users = %d, want 1", n)
 	}

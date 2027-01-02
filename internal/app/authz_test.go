@@ -60,6 +60,7 @@ func kindOf(path string) string {
 	for prefix, kind := range map[string]string{
 		"/api/v1/layouts/{id}": "layout", "/api/v1/drawings": "layout", "/api/v1/watchlists/{id}": "watchlist",
 		"/api/v1/alerts/{id}": "alert", "/api/v1/notification-channels/{id}": "channel", "/api/v1/tokens/{id}": "token",
+		"/api/v1/scripts/{id}": "script",
 	} {
 		if strings.HasPrefix(path, prefix) {
 			return kind
@@ -168,6 +169,12 @@ func (w *authzWorld) fixtures(kind string) map[string]map[string]string {
 			c.must(http.StatusCreated, http.MethodPost, "/api/v1/notification-channels", map[string]any{
 				"kind": "ntfy", "name": newID(), "settings": map[string]string{"server": "https://ntfy.invalid", "topic": "t"},
 			}, &out)
+			return out.ID
+		case "script":
+			var out struct {
+				ID string `json:"id"`
+			}
+			c.must(http.StatusCreated, http.MethodPost, "/api/v1/scripts", map[string]string{"source": smaScript}, &out)
 			return out.ID
 		case "token":
 			var out struct {

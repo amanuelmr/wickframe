@@ -11,9 +11,12 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"syscall"
 
 	"github.com/spf13/cobra"
+
+	"github.com/amanuelmr/wickframe/internal/script/worker"
 
 	"github.com/amanuelmr/wickframe/internal/app"
 	"github.com/amanuelmr/wickframe/internal/config"
@@ -52,6 +55,20 @@ func newRootCmd() *cobra.Command {
 		newImportCmd(),
 		newBackupCmd(),
 		newRestoreCmd(),
+		&cobra.Command{
+			Use:    worker.Command + " <memory-mib>",
+			Short:  "Run users' scripts for the server; the server starts it",
+			Hidden: true,
+			Args:   cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				mib, err := strconv.Atoi(args[0])
+				if err != nil || mib <= 0 {
+					return fmt.Errorf("want the memory in MiB, not %q", args[0])
+				}
+				worker.Main(mib)
+				return nil
+			},
+		},
 		&cobra.Command{
 			Use:   "openapi",
 			Short: "Print the HTTP API's OpenAPI document as YAML",

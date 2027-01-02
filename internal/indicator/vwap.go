@@ -55,7 +55,7 @@ func (w *vwap) step(b marketdata.Candle) (v float64, period int64, pv, vol neuma
 	if period != w.period {
 		pv, vol = neumaier{}, neumaier{}
 	}
-	pv, vol = pv.add(w.source.price(b)*b.V), vol.add(b.V)
+	pv, vol = pv.add(w.source.Price(b)*b.V), vol.add(b.V)
 	if vol.value() == 0 {
 		return nan, period, pv, vol
 	}

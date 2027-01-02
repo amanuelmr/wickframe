@@ -17,6 +17,7 @@ const categoryNames: Record<DescriptorCategory, string> = {
   momentum: 'Momentum',
   trend: 'Trend',
   volume: 'Volume',
+  script: 'My scripts',
 };
 
 /** The chart's indicators, with a picker to add one and a form to edit each. */

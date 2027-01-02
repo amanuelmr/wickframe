@@ -17,17 +17,19 @@ import (
 
 const module = "github.com/amanuelmr/wickframe"
 
-var domainModules = []string{"marketdata", "indicator", "workspace", "alert", "notify", "identity", "audit"}
+var domainModules = []string{"marketdata", "indicator", "workspace", "alert", "notify", "identity", "audit", "script"}
 
 // Domain modules may import these other domain modules.
 var domainEdges = map[string][]string{
 	"indicator": {"marketdata"},
 	"alert":     {"indicator", "marketdata", "notify"},
+	"script":    {"indicator", "marketdata"},
 }
 
 // The only third-party code a domain module may use.
 var domainThirdParty = map[string][]string{
-	"alert": {"github.com/expr-lang/expr"},
+	"alert":  {"github.com/expr-lang/expr"},
+	"script": {"go.starlark.net"},
 }
 
 // Domain code does no I/O of its own.
@@ -70,9 +72,10 @@ func check(pkg, imp string) string {
 }
 
 // domainModule returns the domain module that pkg belongs to, or "".
-// Connectors live under marketdata but are adapters.
+// Connectors, channels and the script worker live under their modules but
+// are adapters.
 func domainModule(pkg string) string {
-	if within(pkg, "internal/marketdata/connector") || within(pkg, "internal/notify/channel") {
+	if within(pkg, "internal/marketdata/connector") || within(pkg, "internal/notify/channel") || within(pkg, "internal/script/worker") {
 		return ""
 	}
 	for _, m := range domainModules {

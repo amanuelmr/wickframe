@@ -50,13 +50,14 @@ type Descriptor struct {
 // Category groups indicators in the catalogue.
 type Category string
 
-// The categories of the built-in indicators.
+// The categories of the built-in indicators, and of user scripts.
 const (
 	CategoryMovingAverage Category = "moving_average"
 	CategoryMomentum      Category = "momentum"
 	CategoryVolatility    Category = "volatility"
 	CategoryTrend         Category = "trend"
 	CategoryVolume        Category = "volume"
+	CategoryScript        Category = "script"
 )
 
 // Pane is where an indicator is drawn by default.

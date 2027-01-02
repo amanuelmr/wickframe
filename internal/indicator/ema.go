@@ -35,11 +35,11 @@ func newEMA(p Params) Indicator {
 func (e *emaIndicator) WarmUp() int { return e.ema.length - 1 }
 
 func (e *emaIndicator) Update(b marketdata.Candle) Output {
-	return output(e.ema.value(e.source.price(b)))
+	return output(e.ema.value(e.source.Price(b)))
 }
 
 func (e *emaIndicator) Close(b marketdata.Candle) Output {
-	return output(e.ema.push(e.source.price(b)))
+	return output(e.ema.push(e.source.Price(b)))
 }
 
 func (e *emaIndicator) Snapshot() State { return *e }

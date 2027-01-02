@@ -28,7 +28,7 @@ type descriptor struct {
 	ID        string             `json:"id"`
 	Name      string             `json:"name"`
 	ShortName string             `json:"shortName"`
-	Category  indicator.Category `json:"category" enum:"moving_average,momentum,volatility,trend,volume"`
+	Category  indicator.Category `json:"category" enum:"moving_average,momentum,volatility,trend,volume,script"`
 	Version   int                `json:"version" doc:"Bumped when the outputs' meaning changes; saved layouts record it."`
 	Params    []param            `json:"params" doc:"In the order the settings form shows them."`
 	Outputs   []output           `json:"outputs"`
@@ -36,6 +36,7 @@ type descriptor struct {
 	Levels    []float64          `json:"levels" doc:"Default horizontal guides."`
 	Range     *[2]float64        `json:"range,omitempty" doc:"The fixed range of the values, if they have one."`
 	Reference reference          `json:"reference"`
+	Disabled  string             `json:"disabled,omitempty" doc:"Why a script stopped, if it has; its values are then null."`
 }
 
 type param struct {
@@ -102,12 +103,21 @@ func registerIndicators(api huma.API, s Services) {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/indicators",
 		Summary:     "Indicator catalogue",
-		Description: "Returns the indicators and what the UI needs to configure and draw them.",
+		Description: "Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts.",
 		Tags:        []string{"Indicators"},
-	}, func(context.Context, *struct{}) (*catalogueOutput, error) {
+	}, func(ctx context.Context, _ *struct{}) (*catalogueOutput, error) {
 		out := &catalogueOutput{}
 		for _, d := range indicator.Builtins.Descriptors() {
 			out.Body.Indicators = append(out.Body.Indicators, newDescriptor(d))
+		}
+		scs, err := s.Scripts.List(ctx, owner(ctx))
+		if err != nil {
+			return nil, scriptError(ctx, s, err)
+		}
+		for _, sc := range scs {
+			d := newDescriptor(sc.Descriptor())
+			d.Disabled = sc.Disabled
+			out.Body.Indicators = append(out.Body.Indicators, d)
 		}
 		return out, nil
 	})
@@ -122,9 +132,6 @@ func registerIndicators(api huma.API, s Services) {
 		Tags:   []string{"Indicators"},
 		Errors: []int{http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusBadGateway},
 	}, func(ctx context.Context, in *seriesInput) (*seriesOutput, error) {
-		if _, ok := indicator.Builtins.Lookup(in.ID); !ok {
-			return nil, huma.Error404NotFound("unknown indicator " + in.ID)
-		}
 		var params map[string]any
 		if in.Params != "" {
 			if err := json.Unmarshal([]byte(in.Params), &params); err != nil {
@@ -149,6 +156,9 @@ func registerIndicators(api huma.API, s Services) {
 			return nil, huma.Error422UnprocessableEntity("invalid param "+pe.Param, &huma.ErrorDetail{
 				Location: "query.params." + pe.Param, Message: pe.Err.Error(), Value: params[pe.Param],
 			})
+		}
+		if errors.Is(err, indicator.ErrUnknown) {
+			return nil, huma.Error404NotFound("unknown indicator " + in.ID)
 		}
 		if source := (*marketdata.SourceError)(nil); errors.As(err, &source) {
 			s.Log.WarnContext(ctx, "load history from the source", logx.KeyErr, err)
@@ -183,7 +193,7 @@ func registerIndicators(api huma.API, s Services) {
 func newDescriptor(d indicator.Descriptor) descriptor {
 	out := descriptor{
 		ID: d.ID, Name: d.Name, ShortName: d.ShortName, Category: d.Category, Version: d.Version,
-		Pane: d.Pane, Levels: d.Levels, Range: d.Range, Reference: reference{d.Reference.TALib, d.Reference.Doc},
+		Pane: d.Pane, Levels: d.Levels, Range: d.Range, Reference: reference{d.Reference.TALib, d.Reference.Doc}, Params: []param{},
 	}
 	if out.Levels == nil {
 		out.Levels = []float64{}

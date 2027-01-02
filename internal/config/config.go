@@ -34,6 +34,7 @@ type Config struct {
 	Auth     Auth     `koanf:"auth"`
 	Log      Log      `koanf:"log"`
 	Notify   Notify   `koanf:"notify"`
+	Scripts  Scripts  `koanf:"scripts"`
 }
 
 // Server is where the server listens and what it is called.
@@ -131,6 +132,14 @@ type Notify struct {
 	AllowPrivateHosts []string `koanf:"allowPrivateHosts"`
 }
 
+// Scripts bounds users' scripts (ADR-0018), in whole numbers.
+type Scripts struct {
+	StepsPerBar     string `koanf:"stepsPerBar"`
+	StepsPerHistory string `koanf:"stepsPerHistory"`
+	MaxStateValues  string `koanf:"maxStateValues"`
+	WorkerMemoryMB  string `koanf:"workerMemoryMB"`
+}
+
 // Log is how the server logs.
 type Log struct {
 	Level  string `koanf:"level"`
@@ -194,6 +203,10 @@ var keys = []key{
 	{name: "auth.passkeys.rpID", def: "", doc: "Server mode: the WebAuthn relying party ID, a domain; by default the host of `server.publicURL`. Passkeys stay off without one."},
 	{name: "auth.passkeys.origins", def: []string{}, doc: "The origins passkeys are used from, comma-separated; by default that of `server.publicURL`."},
 	{name: "notify.allowPrivateHosts", def: []string{}, doc: "The CIDRs, comma-separated, such as `192.168.1.20/32`, that notification channels may reach though they are not public; cloud metadata addresses never."},
+	{name: "scripts.stepsPerBar", def: "100000", doc: "The most Starlark steps a script may take on one bar; past it, the script is disabled."},
+	{name: "scripts.stepsPerHistory", def: "2000000000", doc: "The most steps a script may take computing one history range."},
+	{name: "scripts.maxStateValues", def: "10000", doc: "The most values a script's state may hold after a bar."},
+	{name: "scripts.workerMemoryMB", def: "512", doc: "The memory of each user's script worker, in MiB: past half of it the running script is stopped, and past all of it the worker ends."},
 	{name: "log.level", def: "info", doc: "`debug`, `info`, `warn` or `error`."},
 	{name: "log.format", def: "auto", doc: "`json`, `text`, or `auto`: text on a terminal, JSON otherwise."},
 }
@@ -475,6 +488,19 @@ func (c Config) validate(o Origins) error {
 	}
 	if n, err := strconv.ParseInt(c.Server.MaxExportBars, 10, 32); err != nil || n <= 0 {
 		errs = append(errs, bad("server.maxExportBars", c.Server.MaxExportBars, "want a whole number of bars, such as 5000000"))
+	}
+	for _, k := range []struct {
+		name, v string
+		least   int64
+	}{
+		{"scripts.stepsPerBar", c.Scripts.StepsPerBar, 1},
+		{"scripts.stepsPerHistory", c.Scripts.StepsPerHistory, 1},
+		{"scripts.maxStateValues", c.Scripts.MaxStateValues, 1},
+		{"scripts.workerMemoryMB", c.Scripts.WorkerMemoryMB, 64},
+	} {
+		if n, err := strconv.ParseInt(k.v, 10, 64); err != nil || n < k.least {
+			errs = append(errs, bad(k.name, k.v, fmt.Sprintf("want a whole number of at least %d", k.least)))
+		}
 	}
 	if d, err := time.ParseDuration(c.Server.ShutdownDelay); err != nil || d < 0 || d > MaxShutdownDelay {
 		errs = append(errs, bad("server.shutdownDelay", c.Server.ShutdownDelay, "want a duration from 0s to "+MaxShutdownDelay.String()+", such as 5s"))

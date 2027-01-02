@@ -8,12 +8,12 @@ package app
 // answer to an anonymous caller, then to a member and to an admin.
 //
 // For an operation on a layout (with its drawings), watchlist, alert,
-// notification channel or API token, the four answers are for the caller's
-// own, one of another user's shared with them read-only, one shared with them
-// to edit, and one of another user's not shared with them. "-" is a share the
-// kind cannot have: only layouts and watchlists are shared, so alerts,
-// channels and tokens stay private. An operation on none of these has one
-// answer per principal.
+// notification channel, script or API token, the four answers are for the
+// caller's own, one of another user's shared with them read-only, one shared
+// with them to edit, and one of another user's not shared with them. "-" is a
+// share the kind cannot have: only layouts and watchlists are shared, so
+// alerts, channels, scripts and tokens stay private. An operation on none of
+// these has one answer per principal.
 //
 // "ok" is any answer that let the request through to the operation: a 2xx,
 // or one about the request itself, such as 409, 412, 422, 428 or 429. 401,
@@ -68,6 +68,13 @@ POST    /api/v1/notification-channels/{id}:test             401 | ok - - 404    
 GET     /api/v1/notification-deliveries                     401 | ok              | ok
 GET     /api/v1/notification-deliveries/{id}                401 | 404             | 404
 POST    /api/v1/notification-deliveries/{id}:retry          401 | 404             | 404
+GET     /api/v1/scripts                                     401 | ok              | ok
+POST    /api/v1/scripts                                     401 | ok              | ok
+GET     /api/v1/scripts/{id}                                401 | ok - - 404      | ok - - 404
+PUT     /api/v1/scripts/{id}                                401 | ok - - 404      | ok - - 404
+DELETE  /api/v1/scripts/{id}                                401 | ok - - 404      | ok - - 404
+GET     /api/v1/scripts/{id}/source                         401 | ok - - 404      | ok - - 404
+POST    /api/v1/scripts:validate                            401 | ok              | ok
 GET     /api/v1/session                                     ok  | ok              | ok
 POST    /api/v1/session                                     401 | 401             | 401
 DELETE  /api/v1/session                                     401 | ok              | ok

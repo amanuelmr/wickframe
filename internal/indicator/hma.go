@@ -40,7 +40,7 @@ func newHMA(p Params) Indicator {
 func (h *hma) WarmUp() int { return h.full.length - 1 + h.diff.length - 1 }
 
 func (h *hma) Update(b marketdata.Candle) Output {
-	x := h.source.price(b)
+	x := h.source.Price(b)
 	d := 2*h.half.value(x) - h.full.value(x)
 	if math.IsNaN(d) {
 		return output(nan)
@@ -49,7 +49,7 @@ func (h *hma) Update(b marketdata.Candle) Output {
 }
 
 func (h *hma) Close(b marketdata.Candle) Output {
-	x := h.source.price(b)
+	x := h.source.Price(b)
 	d := 2*h.half.push(x) - h.full.push(x)
 	if math.IsNaN(d) {
 		return output(nan)

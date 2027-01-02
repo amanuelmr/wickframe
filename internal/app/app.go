@@ -28,7 +28,6 @@ import (
 	"github.com/amanuelmr/wickframe/internal/bus"
 	"github.com/amanuelmr/wickframe/internal/config"
 	"github.com/amanuelmr/wickframe/internal/identity"
-	"github.com/amanuelmr/wickframe/internal/indicator"
 	"github.com/amanuelmr/wickframe/internal/indicator/cache"
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/notify"
@@ -39,6 +38,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/platform/password"
 	"github.com/amanuelmr/wickframe/internal/platform/secret"
 	"github.com/amanuelmr/wickframe/internal/platform/supervise"
+	"github.com/amanuelmr/wickframe/internal/script"
 	"github.com/amanuelmr/wickframe/internal/store/postgres"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/webui"
@@ -179,7 +179,13 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	if err := service.Start(ctx, opts.Sources, opts.SourcesGiven); err != nil {
 		return err
 	}
-	indicators := cache.New(indicator.Builtins, store, history, hub, backfills, bus.New[cache.Event](), log)
+	pool, err := newPool(ctx, opts.Scripts, log)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	scripts := script.NewService(store, pool, clk, log)
+	indicators := cache.New(&catalog{scripts: scripts, pool: pool, log: log, newest: map[id.ID]script.Script{}}, store, history, hub, backfills, bus.New[cache.Event](), log)
 	workspaces := workspace.NewService(store, clk)
 	layoutChanges := bus.New[workspace.Event]()
 	workspaces.OnChange(func(e workspace.Event) { layoutChanges.Publish(workspace.Topic(e.Kind, e.Resource), e) })
@@ -216,7 +222,7 @@ func Run(ctx context.Context, ln net.Listener, opts Options, log *slog.Logger) (
 	maxExportBars, _ := strconv.Atoi(opts.Server.MaxExportBars) // config validated it
 	services := httpapi.Services{
 		Instruments: store, History: history, Indicators: indicators, Sources: service, Workspace: workspaces,
-		Alerts: alerts, Reconciler: reconciler, Channels: channels, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
+		Alerts: alerts, Reconciler: reconciler, Channels: channels, Scripts: scripts, Identity: ids, Audit: audit.NewService(store, clk), Clock: clk, Log: log,
 		Imports: imports, MaxImportBytes: -1, Exports: store, MaxExportBars: maxExportBars, Adjuster: adjuster,
 		SignInsChanged: gateway.Recheck,
 	}
@@ -330,6 +336,7 @@ type store interface {
 	audit.Repository
 	alert.Repository
 	notify.Repository
+	script.Repository
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error
 	CountErrors(failed func())

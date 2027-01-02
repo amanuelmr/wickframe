@@ -46,10 +46,10 @@ func newBBands(p Params) Indicator {
 
 func (b *bbands) WarmUp() int { return b.length - 1 }
 
-func (b *bbands) Update(c marketdata.Candle) Output { return b.value(b.source.price(c)) }
+func (b *bbands) Update(c marketdata.Candle) Output { return b.value(b.source.Price(c)) }
 
 func (b *bbands) Close(c marketdata.Candle) Output {
-	x := b.source.price(c)
+	x := b.source.Price(c)
 	out := b.value(x)
 	b.ring[b.next] = x
 	b.next = (b.next + 1) % b.length

@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/desktop"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/script/worker"
 )
 
 //go:embed icon.png
@@ -38,6 +40,12 @@ var icon []byte
 var version = "dev"
 
 func main() {
+	// The app runs users' scripts in copies of this binary.
+	if len(os.Args) == 3 && os.Args[1] == worker.Command {
+		mib, _ := strconv.Atoi(os.Args[2])
+		worker.Main(mib)
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "wickframe desktop:", err)
 		os.Exit(1)

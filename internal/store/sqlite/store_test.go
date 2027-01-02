@@ -15,6 +15,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
+	"github.com/amanuelmr/wickframe/internal/script"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
@@ -89,6 +90,9 @@ func TestContract(t *testing.T) {
 	})
 	t.Run("channels", func(t *testing.T) {
 		storetest.TestChannels(t, func(t *testing.T) storetest.OutboxStore { return newStore(t) })
+	})
+	t.Run("scripts", func(t *testing.T) {
+		storetest.TestScripts(t, func(t *testing.T) script.Repository { return newStore(t) })
 	})
 	t.Run("audit", func(t *testing.T) {
 		storetest.TestAudit(t, func(t *testing.T) audit.Repository { return newStore(t) })

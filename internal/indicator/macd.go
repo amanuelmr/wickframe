@@ -45,7 +45,7 @@ func newMACD(p Params) Indicator {
 func (m *macd) WarmUp() int { return max(m.fast.length, m.slow.length) + m.signal.length - 2 }
 
 func (m *macd) Update(b marketdata.Candle) Output {
-	x := m.source.price(b)
+	x := m.source.Price(b)
 	line := m.fast.value(x) - m.slow.value(x)
 	if math.IsNaN(line) {
 		return Output{nan, nan, nan, nan, nan}
@@ -55,7 +55,7 @@ func (m *macd) Update(b marketdata.Candle) Output {
 }
 
 func (m *macd) Close(b marketdata.Candle) Output {
-	x := m.source.price(b)
+	x := m.source.Price(b)
 	line := m.fast.push(x) - m.slow.push(x)
 	// The signal line starts with the first MACD value, not before it.
 	if math.IsNaN(line) {

@@ -36,11 +36,11 @@ func newWMA(p Params) Indicator {
 func (w *wmaIndicator) WarmUp() int { return w.wma.length - 1 }
 
 func (w *wmaIndicator) Update(b marketdata.Candle) Output {
-	return output(w.wma.value(w.source.price(b)))
+	return output(w.wma.value(w.source.Price(b)))
 }
 
 func (w *wmaIndicator) Close(b marketdata.Candle) Output {
-	return output(w.wma.push(w.source.price(b)))
+	return output(w.wma.push(w.source.Price(b)))
 }
 
 func (w *wmaIndicator) Snapshot() State { return wmaIndicator{w.source, w.wma.clone()} }

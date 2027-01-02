@@ -244,7 +244,7 @@ func TestAnOutagesBarsAreBackfilledAndFireLateInOrder_QS3(t *testing.T) {
 // Alerts evaluate raw bars, whatever adjustment a chart shows (07-alerts §2),
 // so a split never moves an alert's threshold or replays its state.
 func TestAlertIndicatorsReadRawBars_FRDATA12(t *testing.T) {
-	c := cache.New(indicator.Builtins, nil, nil, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), slog.New(slog.DiscardHandler))
+	c := cache.New(cache.Registry(indicator.Builtins), nil, nil, bus.New[marketdata.CandleUpdate](), bus.New[marketdata.Gap](), bus.New[cache.Event](), slog.New(slog.DiscardHandler))
 	h, err := alertIndicators{c}.Acquire(t.Context(), marketdata.Instrument{ID: 1}, marketdata.TF1D, "sma", nil)
 	if err != nil {
 		t.Fatal(err)
