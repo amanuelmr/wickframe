@@ -493,8 +493,10 @@ func (c Config) validate(o Origins) error {
 		name, v string
 		least   int64
 	}{
-		{"scripts.stepsPerBar", c.Scripts.StepsPerBar, 1}, {"scripts.stepsPerHistory", c.Scripts.StepsPerHistory, 1},
-		{"scripts.maxStateValues", c.Scripts.MaxStateValues, 1}, {"scripts.workerMemoryMB", c.Scripts.WorkerMemoryMB, 64},
+		{"scripts.stepsPerBar", c.Scripts.StepsPerBar, 1},
+		{"scripts.stepsPerHistory", c.Scripts.StepsPerHistory, 1},
+		{"scripts.maxStateValues", c.Scripts.MaxStateValues, 1},
+		{"scripts.workerMemoryMB", c.Scripts.WorkerMemoryMB, 64},
 	} {
 		if n, err := strconv.ParseInt(k.v, 10, 64); err != nil || n < k.least {
 			errs = append(errs, bad(k.name, k.v, fmt.Sprintf("want a whole number of at least %d", k.least)))

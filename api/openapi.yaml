@@ -1266,6 +1266,10 @@ components:
             - volatility
             - trend
             - volume
+            - script
+          type: string
+        disabled:
+          description: Why a script stopped, if it has; its values are then null.
           type: string
         id:
           type: string
@@ -1860,6 +1864,17 @@ components:
       required:
         - items
       type: object
+    ListScriptsResponse:
+      additionalProperties: false
+      properties:
+        items:
+          description: Oldest first, without their source.
+          items:
+            $ref: "#/components/schemas/UserScript"
+          type: array
+      required:
+        - items
+      type: object
     OidcLink:
       additionalProperties: false
       properties:
@@ -2226,6 +2241,16 @@ components:
           type: string
       required:
         - name
+      type: object
+    ScriptSource:
+      additionalProperties: false
+      properties:
+        source:
+          description: The Starlark source, as a .star file holds it.
+          maxLength: 65536
+          type: string
+      required:
+        - source
       type: object
     SecretState:
       additionalProperties: false
@@ -2668,6 +2693,41 @@ components:
         - role
         - version
         - createdAt
+      type: object
+    UserScript:
+      additionalProperties: false
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        descriptor:
+          $ref: "#/components/schemas/Descriptor"
+          description: The script as an indicator, with the id script:<id>.
+        disabled:
+          description: Why the script stopped at this version, if it has; a new version starts enabled.
+          type: string
+        id:
+          format: uuid
+          type: string
+        source:
+          description: The Starlark source; only on a single script.
+          type: string
+        title:
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+        version:
+          description: The stored version, also sent as the ETag.
+          format: int32
+          type: integer
+      required:
+        - id
+        - title
+        - descriptor
+        - version
+        - createdAt
+        - updatedAt
       type: object
     UsersOutputBody:
       additionalProperties: false
@@ -3821,7 +3881,7 @@ paths:
         - Archive
   /api/v1/indicators:
     get:
-      description: Returns the indicators and what the UI needs to configure and draw them.
+      description: "Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts."
       operationId: listIndicators
       responses:
         "200":
@@ -4987,6 +5047,270 @@ paths:
       summary: Retry a failed delivery now
       tags:
         - Notifications
+  /api/v1/scripts:
+    get:
+      operationId: listScripts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListScriptsResponse"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Error
+      summary: List your scripts
+      tags:
+        - Scripts
+    post:
+      description: Compiles and saves a script, such as an imported .star file, as yours.
+      operationId: createScript
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScriptSource"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserScript"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Add a script
+      tags:
+        - Scripts
+  /api/v1/scripts/{id}:
+    delete:
+      operationId: deleteScript
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Delete a script
+      tags:
+        - Scripts
+    get:
+      operationId: getScript
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserScript"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: A script
+      tags:
+        - Scripts
+    put:
+      description: Replaces the source; the new version starts enabled.
+      operationId: updateScript
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - description: The ETag of the version the change was made to; required.
+          in: header
+          name: If-Match
+          schema:
+            description: The ETag of the version the change was made to; required.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScriptSource"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserScript"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "412":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Failed
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "428":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Precondition Required
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Change a script
+      tags:
+        - Scripts
+  /api/v1/scripts/{id}/source:
+    get:
+      description: Downloads the script's source as a .star file, which imports back as it is.
+      operationId: getScriptSource
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            text/plain: {}
+          description: The file.
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Export a script
+      tags:
+        - Scripts
+  /api/v1/scripts:validate:
+    post:
+      description: Compiles a script without saving it, and returns it as an indicator, as an import shows it before saving.
+      operationId: validateScript
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScriptSource"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Descriptor"
+          description: OK
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Check a script
+      tags:
+        - Scripts
   /api/v1/session:
     delete:
       description: Ends this session at once.

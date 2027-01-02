@@ -41,5 +41,9 @@ shows each value and where it came from, but never a secret's value.
 | `auth.passkeys.rpID` | `WICKFRAME_AUTH_PASSKEYS_RP_ID` |  |  | Server mode: the WebAuthn relying party ID, a domain; by default the host of `server.publicURL`. Passkeys stay off without one. |
 | `auth.passkeys.origins` | `WICKFRAME_AUTH_PASSKEYS_ORIGINS` |  |  | The origins passkeys are used from, comma-separated; by default that of `server.publicURL`. |
 | `notify.allowPrivateHosts` | `WICKFRAME_NOTIFY_ALLOW_PRIVATE_HOSTS` |  |  | The CIDRs, comma-separated, such as `192.168.1.20/32`, that notification channels may reach though they are not public; cloud metadata addresses never. |
+| `scripts.stepsPerBar` | `WICKFRAME_SCRIPTS_STEPS_PER_BAR` |  | `100000` | The most Starlark steps a script may take on one bar; past it, the script is disabled. |
+| `scripts.stepsPerHistory` | `WICKFRAME_SCRIPTS_STEPS_PER_HISTORY` |  | `2000000000` | The most steps a script may take computing one history range. |
+| `scripts.maxStateValues` | `WICKFRAME_SCRIPTS_MAX_STATE_VALUES` |  | `10000` | The most values a script's state may hold after a bar. |
+| `scripts.workerMemoryMB` | `WICKFRAME_SCRIPTS_WORKER_MEMORY_MB` |  | `512` | The memory of each user's script worker, in MiB: past half of it the running script is stopped, and past all of it the worker ends. |
 | `log.level` | `WICKFRAME_LOG_LEVEL` |  | `info` | `debug`, `info`, `warn` or `error`. |
 | `log.format` | `WICKFRAME_LOG_FORMAT` |  | `auto` | `json`, `text`, or `auto`: text on a terminal, JSON otherwise. |

@@ -315,6 +315,9 @@ func TestASeriesWhoseIndicatorFailedIsComputedAgain(t *testing.T) {
 	all := walk(1, 300)
 	r := newRig(t, all[:290], nil)
 	h := r.acquire("sma", map[string]any{"length": 20})
+	if _, ok := h.Value(t.Context(), update(all[289], true)); !ok {
+		t.Fatal("the series did not load")
+	}
 	r.store.upsert(all[290:]...)
 	for i, b := range all[290:] {
 		if i == 5 {

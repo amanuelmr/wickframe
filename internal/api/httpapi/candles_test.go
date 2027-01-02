@@ -25,6 +25,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/marketdata"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/id"
+	"github.com/amanuelmr/wickframe/internal/script"
 	"github.com/amanuelmr/wickframe/internal/store/sqlite"
 	"github.com/amanuelmr/wickframe/internal/store/storetest"
 	"github.com/amanuelmr/wickframe/internal/workspace"
@@ -82,6 +83,7 @@ func handler(candles marketdata.CandleRepository, store *sqlite.Store, connector
 		Sources:     marketdata.NewSourceService(store, nil, nil, marketdata.NewRegistry(context.Background(), nil, store, nil, nil, clock.System{}, log), clock.System{}, log),
 		Workspace:   workspace.NewService(store, clock.System{}),
 		Alerts:      alert.NewService(store, clock.System{}, func(id.ID) {}),
+		Scripts:     script.NewService(store, nil, clock.System{}, log),
 		Log:         log,
 	})
 	return mux

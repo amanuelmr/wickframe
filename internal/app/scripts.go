@@ -29,7 +29,7 @@ func newPool(ctx context.Context, c config.Scripts, log *slog.Logger) (*worker.P
 	if err != nil {
 		return nil, err //nolint:wrapcheck // says what failed
 	}
-	n := func(v string) uint64 { i, _ := strconv.ParseUint(v, 10, 64); return i } // config validated them
+	n := func(v string) uint64 { i, _ := strconv.ParseUint(v, 10, 64); return i }                                                          // config validated them
 	limits := scriptrt.Limits{StepsPerBar: n(c.StepsPerBar), StepsPerHistory: n(c.StepsPerHistory), StateValues: int(n(c.MaxStateValues))} //nolint:gosec // as above
 	return worker.NewPool(func() *exec.Cmd {
 		return exec.CommandContext(ctx, exe, worker.Command, c.WorkerMemoryMB) //nolint:gosec // this binary

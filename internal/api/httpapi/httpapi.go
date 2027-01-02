@@ -25,6 +25,7 @@ import (
 	"github.com/amanuelmr/wickframe/internal/notify"
 	"github.com/amanuelmr/wickframe/internal/platform/clock"
 	"github.com/amanuelmr/wickframe/internal/platform/logx"
+	"github.com/amanuelmr/wickframe/internal/script"
 	"github.com/amanuelmr/wickframe/internal/workspace"
 )
 
@@ -40,6 +41,7 @@ type Services struct {
 	// Reconciler puts right alerts a failed Redraw left on old drawings.
 	Reconciler *alert.Reconciler
 	Channels   *notify.ChannelService
+	Scripts    *script.Service
 	Identity   *identity.Service
 	Audit      *audit.Service
 	Imports    *marketdata.ImportQueue
@@ -100,6 +102,7 @@ func New(mux *http.ServeMux, s Services) *API {
 	registerArchive(api, s)
 	registerAlerts(api, s)
 	registerChannels(api, s)
+	registerScripts(api, s)
 	registerCandles(api, s)
 	registerExports(api, s)
 	registerActions(api, s)

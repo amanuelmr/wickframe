@@ -919,6 +919,7 @@ export const DescriptorCategory = {
   volatility: 'volatility',
   trend: 'trend',
   volume: 'volume',
+  script: 'script',
 } as const;
 
 export type OutputKind = typeof OutputKind[keyof typeof OutputKind];
@@ -987,6 +988,8 @@ export interface Reference {
 
 export interface Descriptor {
   category: DescriptorCategory;
+  /** Why a script stopped, if it has; its values are then null. */
+  disabled?: string;
   id: string;
   /** Default horizontal guides. */
   levels: number[];
@@ -1539,6 +1542,26 @@ export interface ListConnectorsResponse {
   items: ConnectorType[];
 }
 
+export interface UserScript {
+  createdAt: string;
+  /** The script as an indicator, with the id script:<id>. */
+  descriptor: Descriptor;
+  /** Why the script stopped at this version, if it has; a new version starts enabled. */
+  disabled?: string;
+  id: string;
+  /** The Starlark source; only on a single script. */
+  source?: string;
+  title: string;
+  updatedAt: string;
+  /** The stored version, also sent as the ETag. */
+  version: number;
+}
+
+export interface ListScriptsResponse {
+  /** Oldest first, without their source. */
+  items: UserScript[];
+}
+
 export interface OidcLink {
   createdAt: string;
   email?: string;
@@ -1736,6 +1759,14 @@ export interface RenamePasskeyInputBody {
      * @maxLength 64
      */
   name: string;
+}
+
+export interface ScriptSource {
+  /**
+     * The Starlark source, as a .star file holds it.
+     * @maxLength 65536
+     */
+  source: string;
 }
 
 export interface SecretState {
@@ -4336,7 +4367,7 @@ export const getListIndicatorsUrl = () => {
 }
 
 /**
- * Returns the indicators and what the UI needs to configure and draw them.
+ * Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts.
  * @summary Indicator catalogue
  */
 export const listIndicators = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Catalogue> => {
@@ -4384,7 +4415,7 @@ export type ListIndicatorsQueryError = ErrorType<Problem>
 
 
 /**
- * Returns the indicators and what the UI needs to configure and draw them.
+ * Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts.
  * @summary Indicator catalogue
  */
 export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
@@ -4398,7 +4429,7 @@ export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicato
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the indicators and what the UI needs to configure and draw them.
+ * Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts.
  * @summary Indicator catalogue
  */
 export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
@@ -4412,7 +4443,7 @@ export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicato
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the indicators and what the UI needs to configure and draw them.
+ * Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts.
  * @summary Indicator catalogue
  */
 export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
@@ -4420,7 +4451,7 @@ export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicato
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Returns the indicators and what the UI needs to configure and draw them.
+ * Returns the indicators and what the UI needs to configure and draw them: the built-ins, then your scripts.
  * @summary Indicator catalogue
  */
 export function useListIndicators<TData = Awaited<ReturnType<typeof listIndicators>>, TError = ErrorType<Problem>>(
@@ -6625,6 +6656,623 @@ export const useRetryDelivery = <TError = ErrorType<Problem>,
         TContext
       > => {
       return useMutation(getRetryDeliveryMutationOptions(options), queryClient);
+    }
+
+export const getListScriptsUrl = () => {
+
+
+
+
+  return `/api/v1/scripts`
+}
+
+/**
+ * @summary List your scripts
+ */
+export const listScripts = async ( options?: Parameters<typeof apiFetch>[1]): Promise<ListScriptsResponse> => {
+
+  return apiFetch<ListScriptsResponse>(getListScriptsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListScriptsQueryKey = () => {
+    return [
+    `/api/v1/scripts`
+    ] as const;
+    }
+
+
+export const getListScriptsQueryOptions = <TData = Awaited<ReturnType<typeof listScripts>>, TError = ErrorType<Problem>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScripts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListScriptsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listScripts>>> = ({ signal }) => listScripts({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listScripts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListScriptsQueryResult = NonNullable<Awaited<ReturnType<typeof listScripts>>>
+export type ListScriptsQueryError = ErrorType<Problem>
+
+
+/** @summary List your scripts */
+export function useListScripts<TData = Awaited<ReturnType<typeof listScripts>>, TError = ErrorType<Problem>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScripts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listScripts>>,
+          TError,
+          Awaited<ReturnType<typeof listScripts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your scripts */
+export function useListScripts<TData = Awaited<ReturnType<typeof listScripts>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScripts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listScripts>>,
+          TError,
+          Awaited<ReturnType<typeof listScripts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your scripts */
+export function useListScripts<TData = Awaited<ReturnType<typeof listScripts>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScripts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List your scripts */
+export function useListScripts<TData = Awaited<ReturnType<typeof listScripts>>, TError = ErrorType<Problem>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listScripts>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListScriptsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateScriptUrl = () => {
+
+
+
+
+  return `/api/v1/scripts`
+}
+
+/**
+ * Compiles and saves a script, such as an imported .star file, as yours.
+ * @summary Add a script
+ */
+export const createScript = async (scriptSource: ScriptSource, options?: Parameters<typeof apiFetch>[1]): Promise<UserScript> => {
+
+  return apiFetch<UserScript>(getCreateScriptUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scriptSource)
+  }
+);}
+
+
+
+
+
+export const getCreateScriptMutationKey = () => ['createScript'] as const;
+
+export const getCreateScriptMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScript>>, TError,CreateScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createScript>>, TError,CreateScriptMutationVariables, TContext> => {
+
+const mutationKey = getCreateScriptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScript>>, CreateScriptMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createScript(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateScriptMutationResult = NonNullable<Awaited<ReturnType<typeof createScript>>>
+    export type CreateScriptMutationBody = ScriptSource
+    export type CreateScriptMutationError = ErrorType<Problem>
+    export type CreateScriptMutationVariables = {data: ScriptSource}
+
+    /**
+ * Compiles and saves a script, such as an imported .star file, as yours.
+ * @summary Add a script
+ */
+export const useCreateScript = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScript>>, TError,CreateScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createScript>>,
+        TError,
+        CreateScriptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateScriptMutationOptions(options), queryClient);
+    }
+
+export const getDeleteScriptUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/scripts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary Delete a script
+ */
+export const deleteScript = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteScriptUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteScriptMutationKey = () => ['deleteScript'] as const;
+
+export const getDeleteScriptMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScript>>, TError,DeleteScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteScript>>, TError,DeleteScriptMutationVariables, TContext> => {
+
+const mutationKey = getDeleteScriptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteScript>>, DeleteScriptMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteScript(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteScriptMutationResult = NonNullable<Awaited<ReturnType<typeof deleteScript>>>
+
+    export type DeleteScriptMutationError = ErrorType<Problem>
+    export type DeleteScriptMutationVariables = {id: string}
+
+    /** @summary Delete a script */
+export const useDeleteScript = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScript>>, TError,DeleteScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteScript>>,
+        TError,
+        DeleteScriptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteScriptMutationOptions(options), queryClient);
+    }
+
+export const getGetScriptUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/scripts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * @summary A script
+ */
+export const getScript = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<UserScript> => {
+
+  return apiFetch<UserScript>(getGetScriptUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetScriptQueryKey = (id: string,) => {
+    return [
+    `/api/v1/scripts/${id}`
+    ] as const;
+    }
+
+
+export const getGetScriptQueryOptions = <TData = Awaited<ReturnType<typeof getScript>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScript>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetScriptQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScript>>> = ({ signal }) => getScript(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScript>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetScriptQueryResult = NonNullable<Awaited<ReturnType<typeof getScript>>>
+export type GetScriptQueryError = ErrorType<Problem>
+
+
+/** @summary A script */
+export function useGetScript<TData = Awaited<ReturnType<typeof getScript>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScript>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScript>>,
+          TError,
+          Awaited<ReturnType<typeof getScript>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A script */
+export function useGetScript<TData = Awaited<ReturnType<typeof getScript>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScript>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScript>>,
+          TError,
+          Awaited<ReturnType<typeof getScript>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A script */
+export function useGetScript<TData = Awaited<ReturnType<typeof getScript>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScript>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary A script */
+export function useGetScript<TData = Awaited<ReturnType<typeof getScript>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScript>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetScriptQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateScriptUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/scripts/${encodeURIComponent(String(id))}`
+}
+
+/**
+ * Replaces the source; the new version starts enabled.
+ * @summary Change a script
+ */
+export const updateScript = async (id: string,
+    scriptSource: ScriptSource, options?: Parameters<typeof apiFetch>[1]): Promise<UserScript> => {
+
+  return apiFetch<UserScript>(getUpdateScriptUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scriptSource)
+  }
+);}
+
+
+
+
+
+export const getUpdateScriptMutationKey = () => ['updateScript'] as const;
+
+export const getUpdateScriptMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateScript>>, TError,UpdateScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateScript>>, TError,UpdateScriptMutationVariables, TContext> => {
+
+const mutationKey = getUpdateScriptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateScript>>, UpdateScriptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateScript(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateScriptMutationResult = NonNullable<Awaited<ReturnType<typeof updateScript>>>
+    export type UpdateScriptMutationBody = ScriptSource
+    export type UpdateScriptMutationError = ErrorType<Problem>
+    export type UpdateScriptMutationVariables = {id: string;data: ScriptSource}
+
+    /**
+ * Replaces the source; the new version starts enabled.
+ * @summary Change a script
+ */
+export const useUpdateScript = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateScript>>, TError,UpdateScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateScript>>,
+        TError,
+        UpdateScriptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateScriptMutationOptions(options), queryClient);
+    }
+
+export const getGetScriptSourceUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/scripts/${encodeURIComponent(String(id))}/source`
+}
+
+/**
+ * Downloads the script's source as a .star file, which imports back as it is.
+ * @summary Export a script
+ */
+export const getScriptSource = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<unknown> => {
+
+  return apiFetch<unknown>(getGetScriptSourceUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetScriptSourceQueryKey = (id: string,) => {
+    return [
+    `/api/v1/scripts/${id}/source`
+    ] as const;
+    }
+
+
+export const getGetScriptSourceQueryOptions = <TData = Awaited<ReturnType<typeof getScriptSource>>, TError = ErrorType<Problem>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScriptSource>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetScriptSourceQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScriptSource>>> = ({ signal }) => getScriptSource(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScriptSource>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetScriptSourceQueryResult = NonNullable<Awaited<ReturnType<typeof getScriptSource>>>
+export type GetScriptSourceQueryError = ErrorType<Problem>
+
+
+/**
+ * Downloads the script's source as a .star file, which imports back as it is.
+ * @summary Export a script
+ */
+export function useGetScriptSource<TData = Awaited<ReturnType<typeof getScriptSource>>, TError = ErrorType<Problem>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScriptSource>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScriptSource>>,
+          TError,
+          Awaited<ReturnType<typeof getScriptSource>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Downloads the script's source as a .star file, which imports back as it is.
+ * @summary Export a script
+ */
+export function useGetScriptSource<TData = Awaited<ReturnType<typeof getScriptSource>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScriptSource>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScriptSource>>,
+          TError,
+          Awaited<ReturnType<typeof getScriptSource>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Downloads the script's source as a .star file, which imports back as it is.
+ * @summary Export a script
+ */
+export function useGetScriptSource<TData = Awaited<ReturnType<typeof getScriptSource>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScriptSource>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Downloads the script's source as a .star file, which imports back as it is.
+ * @summary Export a script
+ */
+export function useGetScriptSource<TData = Awaited<ReturnType<typeof getScriptSource>>, TError = ErrorType<Problem>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getScriptSource>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetScriptSourceQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getValidateScriptUrl = () => {
+
+
+
+
+  return `/api/v1/scripts:validate`
+}
+
+/**
+ * Compiles a script without saving it, and returns it as an indicator, as an import shows it before saving.
+ * @summary Check a script
+ */
+export const validateScript = async (scriptSource: ScriptSource, options?: Parameters<typeof apiFetch>[1]): Promise<Descriptor> => {
+
+  return apiFetch<Descriptor>(getValidateScriptUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(scriptSource)
+  }
+);}
+
+
+
+
+
+export const getValidateScriptMutationKey = () => ['validateScript'] as const;
+
+export const getValidateScriptMutationOptions = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateScript>>, TError,ValidateScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof validateScript>>, TError,ValidateScriptMutationVariables, TContext> => {
+
+const mutationKey = getValidateScriptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof validateScript>>, ValidateScriptMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  validateScript(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ValidateScriptMutationResult = NonNullable<Awaited<ReturnType<typeof validateScript>>>
+    export type ValidateScriptMutationBody = ScriptSource
+    export type ValidateScriptMutationError = ErrorType<Problem>
+    export type ValidateScriptMutationVariables = {data: ScriptSource}
+
+    /**
+ * Compiles a script without saving it, and returns it as an indicator, as an import shows it before saving.
+ * @summary Check a script
+ */
+export const useValidateScript = <TError = ErrorType<Problem>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateScript>>, TError,ValidateScriptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof validateScript>>,
+        TError,
+        ValidateScriptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getValidateScriptMutationOptions(options), queryClient);
     }
 
 export const getSignOutUrl = () => {
