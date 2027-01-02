@@ -146,7 +146,7 @@ Job 2 starts only when the owner says so.
 |---|---|
 | `internal/script` | Domain: `Script` (owner, name, source, version, disabled reason), `Service` with owner checks, `Repository` port. Owns the `scripts` table. |
 | `internal/script/runtime` | The Starlark sandbox. Compiles a script, reads its declarations and runs `step`. Implements `indicator.Indicator`, with `Update` running on a copy of the state. Used directly only by tests and by the worker. |
-| `internal/script/worker` | The worker process (`wickframe script-worker`, the same binary) and the host side: a pool, one worker per owner, launched and supervised like ADR-0016 plugins through `hashicorp/go-plugin` over gRPC (`wickframe.script.v1`). |
+| `internal/script/worker` | The worker process (`wickframe script-worker`, the same binary) and the host side: a pool, one worker per owner, speaking `encoding/gob` over the worker's stdin and stdout (see the amendment below). |
 | `internal/api/httpapi` | `/scripts` operations. Scripts join the indicator catalogue as `script:<id>` for their owner. |
 | `migrations/{sqlite,postgres}` | The `scripts` table, same number in both. |
 | `web/src/features/scripts` | Editor route, loaded lazily (the editor alone is over the chart-route budget). |
@@ -155,7 +155,7 @@ Job 2 starts only when the owner says so.
 defines `init()` and `step(s)`:
 
 ```python
-indicator(title = "Bollinger Bands", pane = "price")
+indicator(title = "Bollinger Bands", pane = "overlay")
 length = param("length", 20, min = 2, max = 500)
 plot("basis")
 plot("upper")
@@ -184,11 +184,21 @@ def step(s):
   re-looping the window.
 * Predeclared: `nan`, `isnan`, `math`. There is no `load`, clock, randomness or
   I/O.
+* `indicator(lookback = n)`, 2,000 by default and at most 5,000, is how many bars
+  back the series can be read. A chart computes a script from that many bars
+  before the first one it shows, so its values there do not depend on where the
+  computation started.
 
 **Limits** (config keys with these defaults, exceeding one disables the script
 with the reason shown in the editor and on the chart):
 
 * Source at most 64 KiB.
+* One operation builds at most 1,048,576 list elements or 16 MiB of string: `+`,
+  `*` and their augmented forms, and `list`, `dict`, `sorted` and the other
+  builtins that copy, are checked before they allocate. This bounds the single
+  step that allocated 1.5 GiB in the spike on every OS, macOS included, whose
+  only other bound is the watchdog. An operand that can only be a float skips
+  the check, so numeric loops run at full speed.
 * Step budget per bar 100,000, about 0.75 ms at the spike's 7.5 ns per step,
   over 200× the Bollinger script. The budget per history run is 2×10^9.
 * State at most 10,000 elements after each `Close`, counted as it is copied. This
@@ -198,11 +208,11 @@ with the reason shown in the editor and on the chart):
   start on Linux, a job object on Windows, and the watchdog's own exit on macOS.
   A script that was running when its worker died twice is disabled.
 
-**Worker process.** The host sends `Compile`, then `History` with a batch of bars
-to compute a whole range, then `Update` and `Close` for live bars. When a worker
-dies, its scripts' series are marked errored on the chart. The supervisor
-restarts the worker with backoff, and each script is compiled again from its
-stored source and state snapshot. Scripts run in their own goroutine pool on the
+**Worker process.** The host sends `Compile`, then `Close` with batches of up to
+10,000 bars to compute a whole range, then `Update` and `Close` for live bars.
+When a worker dies, its scripts' series are computed again from their stored
+source and the bars, with the indicator cache's backoff, in a new worker
+started on first use. Scripts run in their own goroutine pool on the
 host side, never in the alert engine's loop (ADR-0011).
 
 **Import and export (FR-IND-07).** The file is the script source (`.star`),
@@ -229,6 +239,18 @@ new script owned by the importer. Nothing is fetched from a URL.
 * API and e2e: create, edit with `If-Match`, export and import round trip; the
   chart shows a script's plots.
 * Benchmarks: `BenchmarkScript/<name>` in the nightly benchstat job.
+
+## Amendment (2027-01-02, job 2)
+
+* **Protocol.** The worker speaks `encoding/gob` over its stdin and stdout
+  instead of `hashicorp/go-plugin` over gRPC. Neither go-plugin, gRPC nor protoc
+  is in the repository, and the worker is our own binary, so a versioned wire
+  contract for third parties (ADR-0016's reason for gRPC) does not apply: host
+  and worker always come from the same build. Snapshots stay in the worker and
+  the host holds their IDs, dropped when the host no longer references them.
+* **Restart.** A series whose worker died is computed again from history rather
+  than restored from a snapshot, since the worker held the snapshots.
+* **Pane.** The pane values are the descriptor's, `overlay` and `separate`.
 
 ## More Information
 

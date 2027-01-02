@@ -35,6 +35,7 @@ func TestAdversarialScriptsAreDisabled(t *testing.T) {
 		{"endless loop", "{}", "    for i in range(2147483647):\n        pass", "steps on one bar"},
 		{"state grows every bar", `{"h": []}`, "    s[\"h\"].append(1.0)", "state holds more than"},
 		{"big string in state", `{"h": []}`, "    s[\"h\"].append(\"x\" * 10000)", "state holds more than"},
+		{"deeply nested state", `{"h": None}`, "    x = []\n    for i in range(2000):\n        x = [x]\n    s[\"h\"] = x", "state holds more than"},
 		{"one huge list", "{}", "    x = [0.0] * 100000000", "cannot build"},
 		{"list of a range", "{}", "    x = list(range(1 << 30))", "cannot build"},
 		{"largest repeat Starlark allows", "{}", "    x = [0.0] * (1 << 30 - 1)", "cannot build"},
